@@ -33,18 +33,19 @@ STARTUP_SECONDS = 300
 SERVER_ENV = {"CAD_UPDATE_CHECK": "0", "CAD_TELEMETRY": "0", "CAD_STUDIO_ENGINE": "1",
               "CAD_MCP_PRESENTATION": "tabs", "PYTHONDONTWRITEBYTECODE": "1"}
 
-# The one sentence in every skill's Setup that installs cad (0.11.12+): "If `cad` is missing or older
-# than 0.11.12, run `uv tool install cad`, adding `--force` if uv says `cad` already exists."
+# Match both the original setup and 0.11.22's install-and-update instructions.
 INSTALL_SENTENCE = re.compile(
-    r"If `cad` is missing or older than\s+[0-9.]+,\s+run `uv tool install cad`,\s+adding `--force` if uv says\s+"
-    r"`cad` already exists\."
+    r"If (?:it fails, or )?`cad` is missing or older\s+than\s+[0-9.]+,\s+run "
+    r"(?:`uv tool install cad`,\s+adding `--force` if uv says\s+`cad` already exists\."
+    r"|`uv tool install --force cad`\.)"
+    r"(?:\s+If it is older than the release this skill was written for, run\s+`cad update`\.)?"
 )
 STUDIO_SENTENCE = (
     "`cad` is Studio's own, the release Studio was built with: never install, update or replace it here. "
     "If `cad` is missing or will not run, ask the person to restart Studio, which sets it up again."
 )
 # What no skill Studio carries may tell an agent to run.
-INSTALLS = ("uv tool install", "pip install cad", "pipx install cad", "texttocad.dev/install")
+INSTALLS = ("uv tool install", "pip install cad", "pipx install cad", "texttocad.dev/install", "cad update")
 # The cam skill's macOS step: FreeCAD dragged into Applications, then `open -a FreeCAD` for macOS's question about a
 # downloaded app, which nobody answers while an agent works, so every plan waited (0.1.19). Studio installs its own,
 # which macOS asks nothing about (scripts/studio_freecad.py).
