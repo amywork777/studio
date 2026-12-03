@@ -16,7 +16,8 @@ interface Box {
 /**
  * The workspace tour (`tourSteps.ts`), shown the first time one opens and not again on this
  * computer (⌘K's Take the tour brings it back). A step whose target is off screen centers its card.
- * It waits for a quiet chat (`chatBusy`) so it never covers a question or a reply being written.
+ * It waits for a quiet chat (`chatBusy`) so it never covers a question or a reply being written,
+ * and opens without taking focus, so a person typing in the composer keeps every keystroke.
  */
 export function StudioTour(props: {
   /** The agent is working, or a question waits for the person. */
@@ -127,7 +128,7 @@ export function StudioTour(props: {
               Skip
             </Button>
           )}
-          <Button size="sm" autoFocus onClick={last ? finish : next}>
+          <Button size="sm" onClick={last ? finish : next}>
             {last ? "Done" : "Next"}
           </Button>
         </div>
