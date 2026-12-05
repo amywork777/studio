@@ -8,6 +8,10 @@ import {
 import { studioImportBridge } from "./studioImportPreload.ts";
 
 export function exposeStudioBridges(): void {
+  contextBridge.exposeInMainWorld("studioLocalMcp", {
+    status: () => ipcRenderer.invoke("studio:local-mcp:status"),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("studio:local-mcp:set", enabled),
+  });
   // Plugin views stage their HTML on `mcp-app://` (apps/desktop/src/plugins/PluginViews.ts).
   contextBridge.exposeInMainWorld("pluginViewsBridge", {
     stage: (html: string, csp: unknown): Promise<string> =>
