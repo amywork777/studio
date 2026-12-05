@@ -1,3 +1,4 @@
+import { LocalMcpSettings } from "./LocalMcpSettings";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DRAFTING_STANDARDS,
@@ -62,6 +63,7 @@ export function EngineeringSettingsPanel() {
   const zoomToPointer = useClientSettings((settings) => settings.viewerZoomToPointer);
   return (
     <SettingsPageContainer>
+      <LocalMcpSettings />
       <SettingsSection id="engineering-mouse" title="Mouse and view">
         <SettingsRow
           id="viewer-mouse"
