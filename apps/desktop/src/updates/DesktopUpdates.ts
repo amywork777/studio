@@ -1,3 +1,4 @@
+import { stopBundledStudioEngine } from "../studio/studioShutdown.ts";
 import { appName } from "@t3tools/shared/appName";
 import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
@@ -977,6 +978,7 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
+          yield* Effect.promise(stopBundledStudioEngine);
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
             isForceRunAfter: true,

@@ -354,11 +354,11 @@ describe("stopStudioEngine", () => {
     return { python, runs };
   }
 
-  it("stops only Studio's engine, whichever engine the environment names", () => {
+  it("stops only Studio's engine, whichever engine the environment names", async () => {
     const { python, runs } = recordingPython();
     vi.stubEnv("CAD_ENGINE_DIR", "/Users/a/.cad/engine");
     try {
-      stopStudioEngine({ python, engineDir: "/Users/a/.text-to-cad-studio/cad/engine" });
+      await stopStudioEngine({ python, engineDir: "/Users/a/.text-to-cad-studio/cad/engine" });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -367,9 +367,9 @@ describe("stopStudioEngine", () => {
     ]);
   });
 
-  it("stops nothing without an engine folder, which would name the person's own engine", () => {
+  it("stops nothing without an engine folder, which would name the person's own engine", async () => {
     const { python, runs } = recordingPython();
-    stopStudioEngine({ python, engineDir: "" });
+    await stopStudioEngine({ python, engineDir: "" });
     expect(runs()).toEqual([]);
   });
 });
