@@ -1,3 +1,4 @@
+import { stopBundledStudioEngine } from "../studio/studioShutdown.ts";
 import { appName } from "@t3tools/shared/appName";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
@@ -429,6 +430,7 @@ const scopedProgram = Effect.scoped(
       // Quit can outrun layer finalizers; stop pooled backends here so they receive SIGTERM before OS teardown.
       stopAllPoolInstances().pipe(
         Effect.ensuring(rendererHistory.shutdown),
+        Effect.ensuring(Effect.promise(stopBundledStudioEngine)),
         Effect.ensuring(shutdown.markComplete),
         Effect.withSpan("desktop.app.shutdown"),
       ),

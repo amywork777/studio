@@ -306,6 +306,19 @@ class DetachedInstallTest(unittest.TestCase):
 
 
 class CamSkillTest(unittest.TestCase):
+    def test_bundled_skills_never_install_or_update_cad(self) -> None:
+        skills = Path(__file__).resolve().parents[1] / "text-to-cad" / "skills"
+        files = sorted(skills.glob("*/SKILL.md"))
+        self.assertTrue(files)
+        for skill in files:
+            with self.subTest(skill=skill.parent.name):
+                original = skill.read_text(encoding="utf-8")
+                studio = studio_cad_plugin.studio_skill(original)
+                self.assertIn(studio_cad_plugin.STUDIO_SENTENCE, studio)
+                self.assertIn("`cad --version`", studio)
+                self.assertNotIn("uv tool install", studio)
+                self.assertNotIn("`cad update`", studio)
+
     def test_studios_cam_skill_installs_freecad_with_studio_on_a_mac(self) -> None:
         skill = Path(__file__).resolve().parents[1] / "text-to-cad" / "skills" / "cam" / "SKILL.md"
         studio = studio_cad_plugin.studio_skill(skill.read_text(encoding="utf-8"))

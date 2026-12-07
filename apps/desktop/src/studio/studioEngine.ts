@@ -79,17 +79,30 @@ export interface StudioEngineStop {
 // The engine drains its documents to its cache and stops its workers before it exits.
 const ENGINE_STOP_TIMEOUT_MS = 20_000;
 
-/**
- * Stops Studio's CAD engine and its workers as the app quits: it runs detached from the agent that
- * started it. Only `engineDir`'s engine (its door, or Windows's port file), never the person's own.
- * Synchronous, for the "exit" event.
- */
-export function stopStudioEngine(stop: StudioEngineStop): void {
-  if (stop.engineDir.trim() === "") return;
-  NodeChildProcess.spawnSync(stop.python, ["-P", "-B", "-m", "cad_server.engine", "stop"], {
-    env: { ...process.env, CAD_ENGINE_DIR: stop.engineDir },
-    stdio: "ignore",
-    timeout: ENGINE_STOP_TIMEOUT_MS,
-    windowsHide: true,
+/** Stops only the engine at the captured directory, without blocking Electron's event loop. */
+export function stopStudioEngine(stop: StudioEngineStop): Promise<void> {
+  if (stop.engineDir.trim() === "") return Promise.resolve();
+  return new Promise((resolve) => {
+    const child = NodeChildProcess.spawn(
+      stop.python,
+      ["-P", "-B", "-m", "cad_server.engine", "stop"],
+      {
+        env: { ...process.env, CAD_ENGINE_DIR: stop.engineDir },
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    );
+    // @effect-diagnostics-next-line globalTimers:off - This Node-only boot module cannot depend on the Effect runtime.
+    const timer = setTimeout(() => {
+      // Only the command we spawned: never discover a daemon by name or signal a reused PID.
+      child.kill("SIGKILL");
+      resolve();
+    }, ENGINE_STOP_TIMEOUT_MS);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.once("error", done);
+    child.once("exit", done);
   });
 }
