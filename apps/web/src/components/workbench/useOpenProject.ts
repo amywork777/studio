@@ -14,9 +14,10 @@ import { useEffect } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { toastManager } from "../ui/toast";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { readProject } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { readOpened, rememberOpened, threadToOpen } from "./openedThreads";
-import { showChat, showProject } from "./overviewPanel";
+import { showProjectOverview } from "./projectTabs";
 import { waitingChat } from "./recentActivity";
 import { foldSidebarForPart } from "./sidebarFold";
 
@@ -47,9 +48,8 @@ export function missingFolderNotice(
 }
 
 /**
- * Opens in the thread last open, else the last worked on, else a new one in the first folder, with
- * `show` (or `showProject`) beside it. Without a `show`, a chat waiting on the person wins and
- * opens beside its own panel. A project whose folder Studio cannot find says so (`project` names it).
+ * Opens Overview with the project's saved tabs. An explicit file selection can supply its own
+ * view. The project uses a waiting chat when available, then a recent chat or a draft.
  */
 export function useOpenProject() {
   const navigate = useNavigate();
@@ -65,7 +65,11 @@ export function useOpenProject() {
     if (thread !== null) {
       foldSidebarForPart();
       const ref = scopeThreadRef(thread.environmentId, thread.id);
-      (asking !== null ? showChat : (show ?? showProject))(ref);
+      if (show !== undefined) show(ref);
+      else {
+        const owner = readProject(scopeProjectRef(thread.environmentId, thread.projectId));
+        showProjectOverview(ref, thread.worktreePath ?? owner?.workspaceRoot ?? null);
+      }
       await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       return;
     }
@@ -74,20 +78,22 @@ export function useOpenProject() {
       return;
     }
     const projectRef = scopeProjectRef(folder.environmentId, folder.id);
+    const showView =
+      show ?? ((ref: ScopedThreadRef) => showProjectOverview(ref, folder.workspaceRoot));
     // A project with only a chat not sent yet opens in it, with what was written in it.
     const unsent = unsentChat(
       useComposerDraftStore.getState().getDraftThreadByProjectRef(projectRef),
     );
     if (unsent !== null) {
       foldSidebarForPart();
-      (show ?? showProject)(scopeThreadRef(unsent.environmentId, unsent.threadId));
+      showView(scopeThreadRef(unsent.environmentId, unsent.threadId));
       await navigate({ to: "/draft/$draftId", params: { draftId: unsent.draftId } });
       return;
     }
     const draft = await handleNewThread(projectRef);
     if (draft !== null) {
       foldSidebarForPart();
-      (show ?? showProject)(scopeThreadRef(folder.environmentId, draft.threadId));
+      showView(scopeThreadRef(folder.environmentId, draft.threadId));
     }
   };
 }

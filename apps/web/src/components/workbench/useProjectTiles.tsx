@@ -12,8 +12,8 @@ import { useOpenProject } from "./useOpenProject";
 /**
  * Projects as tiles, the one way Home and the Projects page show them: each pictured by its part,
  * with when it was last opened or worked on, the chats waiting on the person, and its menu, as
- * Drive's on a file (`useProjectMenu`). Opening one goes where it was left, or to the chat waiting
- * on the person (`useOpenProject`). The page renders `dialogs` once, for the menu's.
+ * Drive's on a file (`useProjectMenu`). Opening one shows Overview (`useOpenProject`).
+ * The page renders `dialogs` once, for the menu's.
  */
 export function useProjectTiles(
   environmentId: EnvironmentId,
