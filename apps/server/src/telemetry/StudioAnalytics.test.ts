@@ -135,53 +135,54 @@ const forgetOwedPath = Effect.gen(function* () {
   return path.join(path.dirname(anonymousIdPath), "usage-forget-owed");
 });
 
-it("retryDelayMs doubles from 2s and stays under the 5 minute cap", () => {
-  assert.equal(StudioAnalytics.retryDelayMs(1, 0), 1_000);
-  assert.equal(StudioAnalytics.retryDelayMs(2, 0.999_999), 4_000);
-  assert.equal(StudioAnalytics.retryDelayMs(30, 0), 150_000);
-  assert.equal(StudioAnalytics.retryDelayMs(30, 0.999_999), 300_000);
-});
-
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("StudioAnalytics test", (it) => {
-  it.effect("a batch that keeps failing is retried with backoff, then dropped", () =>
-    Effect.gen(function* () {
-      const batches: Array<ReadonlyArray<{ readonly id: string }>> = [];
-      const layerRuntime = StudioAnalytics.layerSender.pipe(
-        Layer.provideMerge(
-          ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
-        ),
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              T3CODE_USAGE_URL: "http://localhost",
-            }),
+  it.effect(
+    "batches wait for the startup and daily flushes, and failed sends are not retried",
+    () =>
+      Effect.gen(function* () {
+        const batches: Array<ReadonlyArray<{ readonly id: string }>> = [];
+        const layerRuntime = StudioAnalytics.layerSender.pipe(
+          Layer.provideMerge(
+            ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
           ),
-        ),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.succeed(HostProcess.Platform, "win32"),
-            Layer.succeed(HostProcess.Architecture, "x64"),
-            layerAcceptThenFailClient(batches),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                T3CODE_USAGE_URL: "http://localhost",
+              }),
+            ),
           ),
-        ),
-      );
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(HostProcess.Platform, "win32"),
+              Layer.succeed(HostProcess.Architecture, "x64"),
+              layerAcceptThenFailClient(batches),
+            ),
+          ),
+        );
 
-      yield* Effect.gen(function* () {
-        const analytics = yield* AnalyticsService.AnalyticsService;
-        for (let index = 0; index < 20; index += 1) {
-          yield* analytics.record("test.retry", { index });
-        }
-        // Before the fix this loop sent the batch about once a second.
-        for (let second = 0; second < 600; second += 1) {
+        yield* Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          for (let index = 0; index < 100; index += 1) {
+            yield* analytics.record("test.retry", { index });
+          }
+          yield* TestClock.adjust("59 seconds");
+          assert.equal(batches.length, 0);
           yield* TestClock.adjust("1 second");
-        }
-      }).pipe(Effect.provide(layerRuntime));
+          assert.equal(batches.length, 1);
+          yield* analytics.record("test.retry", { index: 100 });
+          yield* TestClock.adjust("23 hours");
+          assert.equal(batches.length, 1);
+          yield* TestClock.adjust("1 hour");
+          assert.deepEqual(
+            batches.map((batch) => batch.length),
+            [100, 1],
+          );
+          assert.notEqual(batches[0]?.[0]?.id, batches[1]?.[0]?.id);
+        }).pipe(Effect.provide(layerRuntime));
 
-      assert.equal(batches.length, 5);
-      const ids = batches.map((batch) => batch.map((event) => event.id).join(","));
-      assert.equal(new Set(ids).size, 1, "every retry carries the same ids");
-      assert.equal(new Set(batches[0]?.map((event) => event.id)).size, 20);
-    }),
+        assert.equal(batches.length, 2);
+      }),
   );
 
   it.effect("flush drains all buffered events across multiple batches", () =>
@@ -468,6 +469,40 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("StudioAnalytics 
         assert.isFalse(yield* fileSystem.exists(markerPath));
       }).pipe(Effect.provide(receiverRuntime({ shareUsageData: true, usageDataAnswered: true })));
       assert.deepEqual(paths, ["/v1/forget", "/v1/events"]);
+    }),
+  );
+
+  it.effect("a failed deletion stays pending and only retries after its cooldown", () =>
+    Effect.gen(function* () {
+      const paths: Array<string> = [];
+      const client = HttpClient.make((request, url) => {
+        paths.push(url.pathname);
+        return Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, cause: "connection reset" }),
+          }),
+        );
+      });
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const markerPath = yield* forgetOwedPath;
+        yield* fileSystem.writeFileString(markerPath, "owed");
+        yield* Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* analytics.record("test.owed");
+          yield* TestClock.adjust("1 minute");
+          assert.deepEqual(paths, ["/v1/forget"]);
+          yield* TestClock.adjust("14 minutes");
+          assert.deepEqual(paths, ["/v1/forget"]);
+          yield* TestClock.adjust("1 minute");
+          assert.deepEqual(paths, ["/v1/forget", "/v1/forget"]);
+        }).pipe(
+          Effect.provide(StudioAnalytics.layerSender),
+          Effect.provideService(HttpClient.HttpClient, client),
+        );
+        assert.isTrue(yield* fileSystem.exists(markerPath));
+        assert.deepEqual(paths, ["/v1/forget", "/v1/forget"]);
+      }).pipe(Effect.provide(receiverRuntime({ shareUsageData: true, usageDataAnswered: true })));
     }),
   );
 
