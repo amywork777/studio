@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../ui/button";
-import { SidebarInset } from "../ui/sidebar";
+import { SidebarInset, useSidebarVisibility } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { NO_AGENT, OPEN_AGENTS } from "./agentWords";
@@ -32,6 +32,7 @@ import { canStart, nameOfPath, type StartAttachment } from "./startProject";
 import { droppedPath, readStudioImport } from "./studioImportBridge";
 import { MODULE_HEADING, SECTION_STACK } from "./studioLayout";
 import { StudioNew } from "./StudioNew";
+import { StudioSidebarFooter } from "./StudioSidebar";
 import { StudioTopBar } from "./StudioTopBar";
 import { useImportActions } from "./useImportActions";
 import { useNewPart } from "./useNewPart";
@@ -45,7 +46,7 @@ import { useExamples } from "./library/useSampleProject";
  * Studio's Home leads with the Start box, large, under Describe your part: words, with any sketch
  * or PDF dropped on it, make a project and start its first turn. Under it, with no projects
  * (`homeLayout`), New part, Import a STEP and the examples; with projects, the project tiles, last
- * worked on first, a project with a waiting chat ahead and opening on that chat.
+ * worked on first, with projects that have a waiting chat ahead.
  */
 export function StudioHome() {
   const environmentId = usePrimaryEnvironmentId();
@@ -54,6 +55,7 @@ export function StudioHome() {
 
 function StudioHomeFor(props: { readonly environmentId: EnvironmentId }) {
   const { environmentId } = props;
+  const sidebarVisible = useSidebarVisibility();
   const { list, cards } = useProjectList(environmentId);
   // Until the list arrives nothing shows under the box, and the start page waits (`homeLayout`).
   const loaded = list !== null;
@@ -142,6 +144,11 @@ function StudioHomeFor(props: { readonly environmentId: EnvironmentId }) {
             </WorkspacePageContainer>
           </div>
         </ImportDropZone>
+        {sidebarVisible ? null : (
+          <div className="w-full max-w-(--sidebar-width) shrink-0">
+            <StudioSidebarFooter />
+          </div>
+        )}
       </div>
       <ImportDialogHost environmentId={environmentId} />
       {dialogs}
