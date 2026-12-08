@@ -15,7 +15,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
@@ -42,7 +41,7 @@ export const USAGE_EVENT_PROPERTIES: ReadonlyMap<string, ReadonlySet<string>> = 
  * A recorded event as Studio sends it: undefined for one Studio does not list, else its properties
  * cut to those the event may carry (T3's own call sites add more than Studio sends).
  */
-export function listedUsageEvent(
+function listedUsageEvent(
   event: string,
   properties: Properties | undefined,
 ): { readonly properties: Properties | undefined } | undefined {
@@ -75,33 +74,14 @@ interface BufferedAnalyticsEvent {
   readonly capturedAt: string;
 }
 
-interface DeliveryState {
-  /** Batch that failed last. It is sent again before newer events. */
-  readonly failedBatch: ReadonlyArray<BufferedAnalyticsEvent>;
-  /** Failed sends of `failedBatch`. */
-  readonly batchAttempts: number;
-  /** Failed sends since the last success. Sets the backoff delay. */
-  readonly failures: number;
-  /** The background flush does not send before this time (epoch ms). */
-  readonly retryAt: number;
-}
-
-const FLUSH_INTERVAL_MS = 1_000;
+const STARTUP_FLUSH_DELAY = "1 minute";
+const DAILY_FLUSH_INTERVAL = "24 hours";
+const FORGET_CHECK_INTERVAL = "1 minute";
+const FORGET_RETRY_DELAY_MS = 15 * 60_000;
+// The receiver accepts at most 100 events per request.
+const MAX_BATCH_SIZE = 100;
 // A hung send would hold the flush lock, and with it the shutdown flush.
 const SEND_TIMEOUT = "10 seconds";
-const MAX_BATCH_ATTEMPTS = 5;
-const RETRY_BASE_DELAY_MS = 2_000;
-const RETRY_MAX_DELAY_MS = 300_000;
-
-/**
- * Delay before the next send after `failures` consecutive failed sends. The
- * ceiling doubles from 2s up to 5 minutes, and the delay is a random point in
- * its upper half. `random` is in [0, 1).
- */
-export function retryDelayMs(failures: number, random: number): number {
-  const ceiling = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** (failures - 1));
-  return Math.round(ceiling / 2 + (ceiling / 2) * random);
-}
 
 /** `record` when nothing may be sent: the event is dropped where it is made. */
 const recordNothing = Effect.fn("AnalyticsService.record")(() => Effect.void);
@@ -117,7 +97,9 @@ const TelemetryEnvConfig = Config.all({
   usageUrl: Config.String("T3CODE_USAGE_URL").pipe(Config.withDefault("")),
   // T3's own opt-out, still honoured: `false` sends nothing.
   enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.withDefault(true)),
-  flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
+  flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(
+    Config.withDefault(MAX_BATCH_SIZE),
+  ),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
     Config.withDefault(1_000),
   ),
@@ -175,7 +157,7 @@ export const usageId = Effect.flatMap(usageDataAvailable, (available) =>
 );
 
 /** Sends whatever it is given to Studio's receiver; `layer` puts the event list in front of it. */
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   const version = yield* appVersion;
   // A managed policy can switch usage counts off, never on.
@@ -197,14 +179,12 @@ export const make = Effect.gen(function* () {
   const forgetOwed = yield* Ref.make(
     yield* fileSystem.exists(forgetOwedPath).pipe(Effect.orElseSucceed(() => false)),
   );
-  const forgetDelivery = yield* Ref.make({ failures: 0, retryAt: 0 });
+  const forgetRetryAt = yield* Ref.make(0);
   const bufferRef = yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]);
-  const deliveryRef = yield* Ref.make<DeliveryState>({
-    failedBatch: [],
-    batchAttempts: 0,
-    failures: 0,
-    retryAt: 0,
-  });
+  const batchSize = Math.max(
+    1,
+    Math.min(MAX_BATCH_SIZE, Math.trunc(telemetryConfig.flushBatchSize)),
+  );
   // The background flush and the shutdown flush must not send the same batch at once.
   const flushLock = yield* Semaphore.make(1);
   const hostPlatform = yield* HostProcess.Platform;
@@ -263,87 +243,40 @@ export const make = Effect.gen(function* () {
       })),
     });
 
-  const takeBatch = Ref.modify(bufferRef, (current) => {
-    const nextBatch = current.slice(0, telemetryConfig.flushBatchSize);
-    return [nextBatch, current.slice(nextBatch.length)] as const;
-  });
-
-  // Sends batches until the buffer is empty or a send fails. A failed batch is
-  // kept for the next flush, and dropped after MAX_BATCH_ATTEMPTS failed sends.
   const flush: AnalyticsService["Service"]["flush"] = Effect.gen(function* () {
     // Nothing goes out while a deletion is owed: it would delete it too.
     if (yield* Ref.get(forgetOwed)) return;
-    while (true) {
-      const delivery = yield* Ref.get(deliveryRef);
-      const batch = delivery.failedBatch.length > 0 ? delivery.failedBatch : yield* takeBatch;
-      if (batch.length === 0) {
+    const events = yield* Ref.getAndSet(bufferRef, []);
+    for (let start = 0; start < events.length; start += batchSize) {
+      if (
+        Result.isFailure(yield* Effect.result(sendBatch(events.slice(start, start + batchSize))))
+      ) {
+        yield* Effect.logDebug("Stopped flushing usage data after a failed send");
         return;
       }
-
-      const sent = yield* Effect.result(sendBatch(batch));
-      if (Result.isSuccess(sent)) {
-        yield* Ref.set(deliveryRef, { failedBatch: [], batchAttempts: 0, failures: 0, retryAt: 0 });
-        continue;
-      }
-
-      const failures = delivery.failures + 1;
-      const batchAttempts = delivery.batchAttempts + 1;
-      const retryAt = (yield* Clock.currentTimeMillis) + retryDelayMs(failures, yield* Random.next);
-      if (batchAttempts < MAX_BATCH_ATTEMPTS) {
-        yield* Ref.set(deliveryRef, { failedBatch: batch, batchAttempts, failures, retryAt });
-        yield* Effect.logDebug("Failed to send telemetry batch; will retry", {
-          attempt: batchAttempts,
-          cause: sent.failure,
-        });
-        return;
-      }
-      yield* Ref.set(deliveryRef, { failedBatch: [], batchAttempts: 0, failures, retryAt });
-      yield* Effect.logWarning("Dropped telemetry batch after repeated send failures", {
-        events: batch.length,
-        attempts: batchAttempts,
-        cause: sent.failure,
-      });
-      return;
     }
   }).pipe(flushLock.withPermit);
 
   // Drops what is waiting and owes the receiver a deletion of everything sent under the install id.
   const owe = Effect.gen(function* () {
     yield* Ref.set(bufferRef, []);
-    yield* Ref.set(deliveryRef, { failedBatch: [], batchAttempts: 0, failures: 0, retryAt: 0 });
     yield* Ref.set(forgetOwed, true);
     yield* fileSystem.writeFileString(forgetOwedPath, install).pipe(Effect.ignore);
   }).pipe(flushLock.withPermit);
 
-  // Asks the receiver to delete, backing off like a batch while it refuses or cannot be reached.
   const forgetWhenOwed = Effect.gen(function* () {
     if (!(yield* Ref.get(forgetOwed))) return;
-    const { failures, retryAt } = yield* Ref.get(forgetDelivery);
-    if ((yield* Clock.currentTimeMillis) < retryAt) return;
+    if ((yield* Clock.currentTimeMillis) < (yield* Ref.get(forgetRetryAt))) return;
     const sent = yield* Effect.result(post("/v1/forget", { install }));
     if (Result.isSuccess(sent)) {
       yield* Ref.set(forgetOwed, false);
-      yield* Ref.set(forgetDelivery, { failures: 0, retryAt: 0 });
+      yield* Ref.set(forgetRetryAt, 0);
       yield* fileSystem.remove(forgetOwedPath).pipe(Effect.ignore);
       return;
     }
-    const next = failures + 1;
-    yield* Ref.set(forgetDelivery, {
-      failures: next,
-      retryAt: (yield* Clock.currentTimeMillis) + retryDelayMs(next, yield* Random.next),
-    });
-    yield* Effect.logDebug("Failed to ask for usage data to be deleted; will retry", {
-      attempt: next,
-      cause: sent.failure,
-    });
+    yield* Ref.set(forgetRetryAt, (yield* Clock.currentTimeMillis) + FORGET_RETRY_DELAY_MS);
+    yield* Effect.logDebug("Failed to ask for usage data to be deleted; will retry", sent.failure);
   }).pipe(flushLock.withPermit);
-
-  const flushWhenDue = Effect.gen(function* () {
-    const { retryAt } = yield* Ref.get(deliveryRef);
-    if ((yield* Clock.currentTimeMillis) >= retryAt) {
-      yield* flush;
-    }
-  });
 
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
     function* (event, properties) {
@@ -392,12 +325,14 @@ export const make = Effect.gen(function* () {
     );
   }
 
+  yield* Effect.sleep(STARTUP_FLUSH_DELAY).pipe(
+    Effect.andThen(flush),
+    Effect.andThen(Effect.forever(Effect.sleep(DAILY_FLUSH_INTERVAL).pipe(Effect.andThen(flush)))),
+    Effect.forkScoped,
+  );
+
   yield* Effect.forever(
-    Effect.sleep(FLUSH_INTERVAL_MS).pipe(
-      Effect.andThen(forgetWhenOwed),
-      Effect.andThen(flushWhenDue),
-    ),
-    { disableYield: true },
+    Effect.sleep(FORGET_CHECK_INTERVAL).pipe(Effect.andThen(forgetWhenOwed)),
   ).pipe(Effect.forkScoped);
 
   yield* Effect.addFinalizer(() => forgetWhenOwed.pipe(Effect.andThen(flush)));

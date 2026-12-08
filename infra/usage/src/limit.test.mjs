@@ -1,6 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
-import * as NodeFS from "node:fs";
 
 import { clientOf, EVENTS_LIMIT, FORGET_LIMIT, rateLimiter } from "./limit.mjs";
 
@@ -31,30 +30,19 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
-  "an address may send 120 batches a minute, twice what one Studio sends; the next is refused",
-  () => {
-    NodeAssert.deepEqual(EVENTS_LIMIT, { limit: 120, windowMs: 60_000, size: 1000 });
-    // What the allowance is counted from: Studio sends once every `FLUSH_INTERVAL_MS`.
-    const sender = NodeFS.readFileSync(
-      new URL("../../../apps/server/src/telemetry/StudioAnalytics.ts", import.meta.url),
-      "utf8",
-    );
-    const flushMs = Number(/\bFLUSH_INTERVAL_MS = ([\d_]+);/.exec(sender)?.[1].replaceAll("_", ""));
-    NodeAssert.equal(EVENTS_LIMIT.limit, 2 * (EVENTS_LIMIT.windowMs / flushMs));
-
-    const now = clock();
-    const limiter = rateLimiter({ ...EVENTS_LIMIT, now });
-    for (let i = 0; i < 120; i += 1) {
-      NodeAssert.deepEqual(limiter.take("a"), { ok: true });
-      now.advance(250);
-    }
-    NodeAssert.deepEqual(limiter.take("a"), { ok: false, retryAfter: 30 });
-    NodeAssert.deepEqual(limiter.take("b"), { ok: true });
-    now.advance(30_000);
+NodeTest.test("an address may send 120 batches a minute; the next is refused", () => {
+  NodeAssert.deepEqual(EVENTS_LIMIT, { limit: 120, windowMs: 60_000, size: 1000 });
+  const now = clock();
+  const limiter = rateLimiter({ ...EVENTS_LIMIT, now });
+  for (let i = 0; i < 120; i += 1) {
     NodeAssert.deepEqual(limiter.take("a"), { ok: true });
-  },
-);
+    now.advance(250);
+  }
+  NodeAssert.deepEqual(limiter.take("a"), { ok: false, retryAfter: 30 });
+  NodeAssert.deepEqual(limiter.take("b"), { ok: true });
+  now.advance(30_000);
+  NodeAssert.deepEqual(limiter.take("a"), { ok: true });
+});
 
 NodeTest.test("the map keeps at most its size, the oldest key evicted first", () => {
   const limiter = rateLimiter({ limit: 1, size: 3, now: clock() });
