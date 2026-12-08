@@ -592,19 +592,18 @@ as they were.
   one column so the box and the tiles line up. A picture that came back empty (the CAD plugin still
   starting) is asked for again (`usePictures.ts`). A project with a chat waiting on the person (a
   question, an approval) comes first, says Needs you (on Home, in the switcher's list and in Cmd+K),
-  and opens on that chat; Home lists no chats of its own. A tile's right-click, or the … on its
-  hover, is the project's menu, the switcher's own actions in its words (`ProjectMenu.tsx`). A
-  project opens in the thread last open in it on this device (else the one last worked on, else a
-  new one), on its part beside the chat in CAD mode: the part left open there, else the one its
-  tile pictures, else, with no part yet, its Overview across the window (Amy, 2026-10-28: getting
-  to the part was confusing; `showProject`, `useShowProjectPart.ts`). A part the person opens
+  and uses that chat when the project opens. A tile's right-click, or the … on its hover, is the
+  project's menu, the switcher's own actions in its words (`ProjectMenu.tsx`). Selecting a project
+  puts Overview in front and keeps its file tabs available. If no chat is waiting, Studio uses the
+  chat last open on this device, the one last worked on, or a new chat. A part the person opens
   anywhere (the Overview, Cmd+K, a sample's copy, Import, New part) opens the same way, in CAD
   (`openPartInCad`). Projects are listed as a
   recents list orders them, the one opened last on this device first (or worked on, if that came
   later), and the starred ones (kept on this computer) apart at the top of Home and the switcher.
   The sidebar is one column (`StudioSidebar.tsx`, `StudioNavLinks.tsx`): Home on top (with how
   many chats wait on you), then Toolbox, then every project with its chats nested under it, and
-  Feedback, Trash and Settings at its foot. Home lists the projects and the chats waiting on you;
+  Feedback, Trash and Settings at its foot. Home shows the same footer when the sidebar is folded.
+  Home lists the projects and the chats waiting on you;
   Toolbox opens the Toolbox's popup in a project and its page elsewhere (`toolboxOpen.ts`). On
   Settings the column shows its sections (T3's settings list inside Studio's frame,
   `StudioSidebarFrame`). Folding it (the panel button beside the window's controls, or its shortcut)
