@@ -7,11 +7,7 @@ import * as NodeCrypto from "node:crypto";
 
 export const FORGET_LIMIT = { limit: 5, windowMs: 10 * 60_000, size: 1000 };
 
-/**
- * Per client address. One Studio sends at most about 60 batches a minute (one a second, 20 events
- * each), a few in real use; 120 leaves room for several people behind one address or a backlog sent
- * after being offline. Studio retries a refused batch five times, each wait longer.
- */
+/** Per client address, with room for older builds and multiple installs behind one address. */
 export const EVENTS_LIMIT = { limit: 120, windowMs: 60_000, size: 1000 };
 
 /** Wrong passwords for the numbers page (`/`): ten per address every ten minutes. */
