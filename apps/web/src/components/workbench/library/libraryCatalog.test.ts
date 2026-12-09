@@ -156,7 +156,7 @@ describe("library catalog", () => {
   });
 
   it("says where it is", () => {
-    expect(findItIn(doc("doc:part"))).toEqual(["New › CAD"]);
+    expect(findItIn(doc("doc:part"))).toEqual(["New › CAD", "Analysis › Concepts"]);
     expect(findItIn(doc("doc:drawing"))).toEqual(["Documents › Drawings"]);
     expect(findItIn(doc("doc:simulation"))).toContain("Analysis › Simulation");
     expect(findItIn(doc("doc:order"))).toEqual(["Manufacturing › Sheet metal and cutting"]);

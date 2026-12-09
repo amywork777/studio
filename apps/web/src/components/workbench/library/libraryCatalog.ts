@@ -111,7 +111,7 @@ export const LIBRARY_DOCUMENTS: ReadonlyArray<LibraryDocument> = [
     id: "doc:part",
     name: "Part",
     templates: ["part"],
-    actions: [],
+    actions: ["implicit-model"],
     what: "One solid, made to change by its dimensions.",
     give: "What it is for, and any sizes you already know.",
     asks: "The material and how it will be made.",
