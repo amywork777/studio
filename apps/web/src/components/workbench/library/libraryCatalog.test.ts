@@ -59,6 +59,7 @@ const NOT_MADE = [
   "doc:concepts",
   "doc:print",
   "doc:render",
+  "skill:text-to-cad/implicits",
   "skill:text-to-cad/print3d",
   "skill:text-to-cad/render",
 ];
@@ -310,7 +311,7 @@ describe("library catalog", () => {
 
   it("asks something of the sample for each of text-to-cad's skills", () => {
     const skills = librarySkills([textToCad(true, "Use this skill.")]);
-    expect(skills).toHaveLength(10);
+    expect(skills).toHaveLength(11);
     expect(
       skills.filter((skill) => skill.tryAsking === null || skill.tryAsking === "Use this skill."),
     ).toEqual([]);
@@ -361,7 +362,7 @@ describe("library catalog", () => {
   });
 
   it("has a real example for every entry", () => {
-    expect(TEXT_TO_CAD_SKILLS).toHaveLength(10);
+    expect(TEXT_TO_CAD_SKILLS).toHaveLength(11);
     const entries = [...LIBRARY_DOCUMENTS, ...librarySkills([textToCad(true)])];
     expect(Object.keys(EXAMPLES).toSorted()).toEqual(entries.map((entry) => entry.id).toSorted());
     expect(entries.filter((entry) => entry.example === null).map((entry) => entry.id)).toEqual(
