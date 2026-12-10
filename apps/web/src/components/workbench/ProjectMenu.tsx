@@ -19,7 +19,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { BackupDialog } from "./BackupDialog";
-import { folderLabel } from "./folderLabel";
+import { folderLabel, showInFolderInput } from "./folderLabel";
 import type { ListedProject } from "./projectList";
 import { useStarredStore } from "./starredProjects";
 import { useTrash } from "./trash/useTrash";
@@ -162,7 +162,7 @@ export function useProjectMenu(props: {
           );
         } else if (choice === "backup") setBackingUp(card);
         else if (choice === "folder" && folder !== undefined) {
-          void openInEditor({ environmentId, input: { cwd: folder, editor: "file-manager" } });
+          void openInEditor({ environmentId, input: showInFolderInput(folder, "folder") });
         } else if (choice === "star") toggleStar(card.id);
         else if (choice === "trash") void trashProject(card.id, card.project.name);
       });
@@ -186,7 +186,7 @@ export function useProjectMenu(props: {
       )
       .then(async (choice) => {
         if (choice === "folder") {
-          void openInEditor({ environmentId, input: { cwd: root, editor: "file-manager" } });
+          void openInEditor({ environmentId, input: showInFolderInput(root, "folder") });
         } else if (choice === "trash") {
           // Trash holds projects: the folder becomes one on its way there, so Undo and Delete
           // forever work on it as on any other.
