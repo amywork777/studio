@@ -354,18 +354,17 @@ function ProjectsList(props: { readonly environmentId: EnvironmentId }) {
   );
 }
 
-export function StudioSidebarFooter() {
-  return (
-    <div className="border-t border-sidebar-border pt-1">
-      <SidebarChromeFooter />
-      <div className="px-2 pb-2">
-        <StudioFootLinks />
-      </div>
-    </div>
-  );
-}
-
-function StudioSidebarFrame(props: { readonly children: ReactNode }) {
+/**
+ * Studio's sidebar, one column: Home at its top (`StudioHomeLink`), then the column the page gives
+ * it, and under a hairline its foot: `foot`, then Trash and Settings. Settings puts its sections in
+ * the column (`AppSidebarLayout`); every other page, where the person is (`StudioSidebar`). It
+ * folds away whole from the sidebar's own toggle or its shortcut.
+ */
+function StudioSidebarFrame(props: {
+  readonly children: ReactNode;
+  /** What stands over Trash and Settings in the foot: the update, and Back inside Settings. */
+  readonly foot?: ReactNode;
+}) {
   const environmentId = usePrimaryEnvironmentId();
   return (
     <>
@@ -376,7 +375,12 @@ function StudioSidebarFrame(props: { readonly children: ReactNode }) {
         </div>
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{props.children}</div>
-      <StudioSidebarFooter />
+      <div className="border-t border-sidebar-border pt-1">
+        {props.foot}
+        <div className="px-2 pb-2">
+          <StudioFootLinks />
+        </div>
+      </div>
     </>
   );
 }
@@ -388,7 +392,7 @@ function StudioSidebarFrame(props: { readonly children: ReactNode }) {
 export function StudioSidebar() {
   const environmentId = usePrimaryEnvironmentId();
   return (
-    <StudioSidebarFrame>
+    <StudioSidebarFrame foot={<SidebarChromeFooter />}>
       <SidebarContent className="min-h-full">
         {environmentId === null ? null : <ProjectsList environmentId={environmentId} />}
       </SidebarContent>

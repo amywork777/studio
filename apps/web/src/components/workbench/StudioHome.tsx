@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../ui/button";
-import { SidebarInset, useSidebarVisibility } from "../ui/sidebar";
+import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { NO_AGENT, OPEN_AGENTS } from "./agentWords";
@@ -32,7 +32,6 @@ import { canStart, nameOfPath, type StartAttachment } from "./startProject";
 import { droppedPath, readStudioImport } from "./studioImportBridge";
 import { MODULE_HEADING, SECTION_STACK } from "./studioLayout";
 import { StudioNew } from "./StudioNew";
-import { StudioSidebarFooter } from "./StudioSidebar";
 import { StudioTopBar } from "./StudioTopBar";
 import { useImportActions } from "./useImportActions";
 import { useNewPart } from "./useNewPart";
@@ -55,7 +54,6 @@ export function StudioHome() {
 
 function StudioHomeFor(props: { readonly environmentId: EnvironmentId }) {
   const { environmentId } = props;
-  const sidebarVisible = useSidebarVisibility();
   const { list, cards } = useProjectList(environmentId);
   // Until the list arrives nothing shows under the box, and the start page waits (`homeLayout`).
   const loaded = list !== null;
@@ -144,11 +142,6 @@ function StudioHomeFor(props: { readonly environmentId: EnvironmentId }) {
             </WorkspacePageContainer>
           </div>
         </ImportDropZone>
-        {sidebarVisible ? null : (
-          <div className="w-full max-w-(--sidebar-width) shrink-0">
-            <StudioSidebarFooter />
-          </div>
-        )}
       </div>
       <ImportDialogHost environmentId={environmentId} />
       {dialogs}

@@ -602,8 +602,7 @@ as they were.
   later), and the starred ones (kept on this computer) apart at the top of Home and the switcher.
   The sidebar is one column (`StudioSidebar.tsx`, `StudioNavLinks.tsx`): Home on top (with how
   many chats wait on you), then Toolbox, then every project with its chats nested under it, and
-  Feedback, Trash and Settings at its foot. Home shows the same footer when the sidebar is folded.
-  Home lists the projects and the chats waiting on you;
+  Feedback, Trash and Settings at its foot. Home lists the projects and the chats waiting on you;
   Toolbox opens the Toolbox's popup in a project and its page elsewhere (`toolboxOpen.ts`). On
   Settings the column shows its sections (T3's settings list inside Studio's frame,
   `StudioSidebarFrame`). Folding it (the panel button beside the window's controls, or its shortcut)
