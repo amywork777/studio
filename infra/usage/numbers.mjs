@@ -1,5 +1,5 @@
 /**
- * Studio's usage numbers, read from the two views schema.sql makes, by whoever is logged in to the Supabase CLI:
+ * Studio's usage numbers, read through schema.sql's two `_since` functions, by whoever is logged in to the Supabase CLI:
  *
  *   node infra/usage/numbers.mjs [days]
  *
@@ -47,15 +47,15 @@ async function main(days) {
   const key = serviceKey();
   const since = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
   const view = async (name, order) => {
-    const response = await fetch(`${REST}/${name}?day=gte.${since}&order=${order}`, {
+    const response = await fetch(`${REST}/rpc/${name}?since=${since}&order=${order}`, {
       headers: { apikey: key, authorization: `Bearer ${key}` },
     });
     if (!response.ok) throw new Error(`${name} answered ${response.status}.`);
     return response.json();
   };
   const [installs, events] = await Promise.all([
-    view("usage_daily_installs", "day.desc"),
-    view("usage_daily_events", "day.desc,times.desc"),
+    view("usage_daily_installs_since", "day.desc"),
+    view("usage_daily_events_since", "day.desc,times.desc"),
   ]);
   console.log(reportOf(installs, events));
 }

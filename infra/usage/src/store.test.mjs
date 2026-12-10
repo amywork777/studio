@@ -87,7 +87,7 @@ NodeTest.test("names the settings a host lacks", () => {
 });
 
 NodeTest.test(
-  "reads the two daily views, counts and lists failed turns and pages through launches, nothing else",
+  "reads the two daily counts, counts and lists failed turns and pages through launches, nothing else",
   async () => {
     const launch = { version: "0.1.10", install: "a" };
     const { calls, fetch } = recorder((url, init) => {
@@ -108,8 +108,8 @@ NodeTest.test(
     const numbers = await databaseStore(SETTINGS, { fetch }).numbers("2026-11-04");
     const rest = "https://abc.supabase.co/rest/v1/";
     NodeAssert.deepEqual(calls.map((call) => call.url).sort(), [
-      `${rest}usage_daily_events?day=gte.2026-11-04&order=day.desc,times.desc`,
-      `${rest}usage_daily_installs?day=gte.2026-11-04&order=day.desc`,
+      `${rest}rpc/usage_daily_events_since?since=2026-11-04&order=day.desc,times.desc`,
+      `${rest}rpc/usage_daily_installs_since?since=2026-11-04&order=day.desc`,
       `${rest}usage_events?select=id&event=eq.provider.turn.completed&properties->>terminalStatus=eq.failed&at=gte.2026-11-04`,
       `${rest}usage_events?select=install,provider:properties->>provider,model:properties->>model&event=eq.provider.turn.completed&properties->>terminalStatus=eq.failed&at=gte.2026-11-04&order=id&limit=1000`,
       `${rest}usage_events?select=install,provider:properties->>provider,reason:properties->>reason&event=eq.provider.turn.failed&at=gte.2026-11-04&order=id&limit=1000`,

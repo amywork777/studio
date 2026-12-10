@@ -81,12 +81,12 @@ export function databaseStore({ url, key }, { fetch: send = fetch, now = Date.no
         headers: { prefer: "return=minimal" },
       });
     },
-    // Rows for page.mjs from `since` (`YYYY-MM-DD`): the daily views, failed-turn counts and the first
+    // Rows for page.mjs from `since` (`YYYY-MM-DD`): the daily counts (schema.sql's `_since` functions), failed-turn counts and the first
     // 1000 failed turns, and each launch's version, install and time (`client.connected`), read a page at a time since the
     // database answers 1000 rows a call.
     async numbers(since) {
       const view = (name, order) =>
-        call(`${url}/rest/v1/${name}?day=gte.${since}&order=${order}`).then((answer) =>
+        call(`${url}/rest/v1/rpc/${name}?since=${since}&order=${order}`).then((answer) =>
           answer.json(),
         );
       const failedTurns = call(
@@ -118,8 +118,8 @@ export function databaseStore({ url, key }, { fetch: send = fetch, now = Date.no
         return { rows, complete: false };
       };
       const [installs, events, failed, failedWhy, versions] = await Promise.all([
-        view("usage_daily_installs", "day.desc"),
-        view("usage_daily_events", "day.desc,times.desc"),
+        view("usage_daily_installs_since", "day.desc"),
+        view("usage_daily_events_since", "day.desc,times.desc"),
         failedTurns,
         failures,
         launches(),
