@@ -100,6 +100,7 @@ export const makeHandlers = Effect.fn("ws.makeStudioHandlers")(function* (
   const studioGitHubSignIn = yield* StudioGitHubSignIn.StudioGitHubSignIn;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+  const countedOnce = PluginUsageEvents.makeCountedOnce();
   return {
     [WS_METHODS.pluginsCatalog]: (input) => plugins.catalog(input),
     [WS_METHODS.pluginsList]: () => plugins.list,
@@ -118,9 +119,8 @@ export const makeHandlers = Effect.fn("ws.makeStudioHandlers")(function* (
       plugins.request(input).pipe(
         Effect.tap(({ result }) => {
           const usage = PluginUsageEvents.cadUsageEvent(input.method, input.params, result);
-          return usage === null
-            ? Effect.void
-            : analytics.record(usage.event, usage.properties).pipe(Effect.ignore);
+          if (usage === null || !countedOnce(input.pluginId, usage)) return Effect.void;
+          return analytics.record(usage.event, usage.properties).pipe(Effect.ignore);
         }),
       ),
     [WS_METHODS.pluginsModelPictures]: (input) => plugins.modelPictures(input),

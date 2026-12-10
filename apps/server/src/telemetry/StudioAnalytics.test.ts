@@ -572,6 +572,30 @@ const providerTurn = (usage: TurnTokenUsage): OrchestrationV2ProviderTurn => ({
   turnTokenUsage: usage,
 });
 
+it.effect("sends at most the hourly limit of any one event, and counts again the next hour", () => {
+  const recorded: Array<string> = [];
+  const analytics = StudioAnalytics.listedOnly(
+    AnalyticsService.AnalyticsService.of({
+      record: (event) => Effect.sync(() => void recorded.push(event)),
+      flush: Effect.void,
+      recordOwners: () => Effect.void,
+    }),
+  );
+  const count = (event: string) => recorded.filter((name) => name === event).length;
+  return Effect.gen(function* () {
+    for (let second = 0; second < 600; second += 1) {
+      yield* analytics.record("cad.model.opened");
+      yield* TestClock.adjust("1 second");
+    }
+    yield* analytics.record("studio.project.created", { template: "none", origin: "new" });
+    assert.equal(count("cad.model.opened"), StudioAnalytics.HOURLY_EVENT_LIMIT);
+    assert.equal(count("studio.project.created"), 1);
+    yield* TestClock.adjust("1 hour");
+    yield* analytics.record("cad.model.opened");
+    assert.equal(count("cad.model.opened"), StudioAnalytics.HOURLY_EVENT_LIMIT + 1);
+  });
+});
+
 it.effect("cuts T3's turn report to the properties Studio sends", () => {
   const recorded: Array<readonly [string, unknown]> = [];
   const capture = AnalyticsService.AnalyticsService.of({
