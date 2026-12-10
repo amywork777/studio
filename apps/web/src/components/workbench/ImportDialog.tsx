@@ -291,9 +291,14 @@ function ImportDialog(props: {
           if (part !== null) openFromOverview(plugins, threadRef, part);
         }
       }
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: "Import failed",
+        description: error instanceof Error ? error.message : "Studio could not finish the import.",
+      });
     }
+    setBusy(false);
   };
 
   const destinationLabel = (to: number | "new" | null) =>
