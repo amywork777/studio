@@ -1,10 +1,10 @@
 import type { StudioSample } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import { FileInputIcon, type LucideIcon } from "lucide-react";
 import { Children, type ComponentProps, type ReactNode, useState } from "react";
 
 import { cn } from "~/lib/utils";
-import { ExampleCard } from "./examples/ExampleCard";
+import { HomeExampleCard } from "./examples/HomeExampleCard";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { NEEDS_DESKTOP_APP } from "./examples/examples";
 import { readGetStartedFolded, writeGetStartedFolded } from "./homeStart";
 import { ImportMenu } from "./ImportMenu";
@@ -107,25 +107,21 @@ export function TileGroup(props: { readonly label: string | null; readonly child
 }
 
 /**
- * The examples as cards, each opening its page (`/library/examples/$id`), five across at the size
- * of project tiles, so the person's own work outweighs them.
+ * Home opens an editable copy; the Library keeps the view-only example pages.
  */
 function ExampleTiles(props: { readonly examples: ReadonlyArray<StudioSample> }) {
-  const navigate = useNavigate();
+  const environmentId = usePrimaryEnvironmentId();
+  if (environmentId === null) return null;
   return (
     <div className={projectTileGrid(5)}>
       {props.examples.map((sample) => (
-        <ExampleCard
-          key={sample.id}
-          sample={sample}
-          onOpen={() => void navigate({ to: "/library/examples/$id", params: { id: sample.id } })}
-        />
+        <HomeExampleCard key={sample.id} sample={sample} environmentId={environmentId} />
       ))}
     </div>
   );
 }
 
-/** The start page's examples, under its two big buttons and the Start box: every one, to open and make a copy of. */
+/** Finished examples to copy into a normal project in one press. */
 export function StartExamples(props: { readonly examples: ReadonlyArray<StudioSample> }) {
   if (props.examples.length === 0) return null;
   return (
