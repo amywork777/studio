@@ -33,6 +33,7 @@ const {
 
 vi.mock("electron", () => ({
   app: {
+    once: vi.fn(),
     setDesktopName: setDesktopNameMock,
     getVersion: () => "0.0.37",
     isPackaged: true,

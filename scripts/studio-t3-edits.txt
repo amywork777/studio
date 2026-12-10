@@ -457,3 +457,5 @@ scripts/release-smoke.ts
 scripts/tsconfig.json
 third-party-licenses.config.json
 vite.config.ts
+apps/desktop/src/app/DesktopPreReadyPlatform.test.ts
+apps/desktop/src/app/DesktopPreReadyPlatform.ts
