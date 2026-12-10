@@ -95,6 +95,20 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("keeps only an install's allowance of one event, and still answers 204", async () => {
+  const store = memoryStore();
+  const rowsLimiter = rateLimiter({ limit: 2, windowMs: 60 * 60_000 });
+  const opened = (n) => ({ ...EVENT, id: `01970000-0000-7000-8000-00000000000${n}` });
+  const edit = { ...opened(9), event: "cad.hand_edit" };
+  const send = (events) => handle(post("/v1/events", batchOf(events)), store, { rowsLimiter });
+  NodeAssert.equal((await send([opened(1), opened(2), opened(3), edit])).status, 204);
+  NodeAssert.equal((await send([opened(4)])).status, 204);
+  NodeAssert.deepEqual(
+    store.inserted.map(({ rows }) => rows.map((row) => row.id.slice(-1))),
+    [["1", "2", "9"]],
+  );
+});
+
 NodeTest.test(
   "a full allowance of batches leaves forgetting open, each with its own limit",
   async () => {

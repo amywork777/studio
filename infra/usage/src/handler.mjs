@@ -94,7 +94,7 @@ async function json(request) {
  */
 
 /**
- * @typedef {{ missing?: string[], country?: string | null, limiter?: Limiter, eventsLimiter?: Limiter,
+ * @typedef {{ missing?: string[], country?: string | null, limiter?: Limiter, eventsLimiter?: Limiter, rowsLimiter?: Limiter,
  *   client?: string | null, password?: string, passwordLimiter?: Limiter, now?: number }} Options
  */
 
@@ -112,6 +112,7 @@ export async function handle(
     country,
     limiter,
     eventsLimiter,
+    rowsLimiter,
     client,
     password = "",
     passwordLimiter,
@@ -172,8 +173,13 @@ export async function handle(
         const refused = limited(eventsLimiter, `address ${client}`);
         if (refused) return refused;
       }
-      const rows = rowsOf(await json(request));
-      await store.insert(rows, { country: COUNTRY.test(country ?? "") ? country : null });
+      // Past an install's allowance of one event, rows are taken (204, so nothing is sent again) and not kept.
+      const rows = rowsOf(await json(request)).filter(
+        (row) => !rowsLimiter || rowsLimiter.take(`rows ${row.install} ${row.event}`).ok,
+      );
+      if (rows.length > 0) {
+        await store.insert(rows, { country: COUNTRY.test(country ?? "") ? country : null });
+      }
       return reply(204);
     }
     // The id rides in the body, never the path: the host's request logs keep each path beside the
