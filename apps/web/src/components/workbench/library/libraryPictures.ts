@@ -103,6 +103,7 @@ const SKILL_COVERS: Readonly<Record<string, string>> = {
   cam: "cam",
   "engineering-drawing": "drawing",
   fea: "fea",
+  implicits: "mesh",
   pcb: "board",
   print3d: "print3d",
   render: "render",

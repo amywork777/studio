@@ -474,6 +474,19 @@ export const HARDWARE_ACTIONS: ReadonlyArray<HardwareAction> = [
     files: isoFitsSkillFiles,
   },
   {
+    id: "implicit-model",
+    group: "Evaluate",
+    section: "concepts",
+    label: "Implicit model",
+    gets: "A signed-distance model with adjustable parameters.",
+    skill: "implicits",
+    kinds: null,
+    checks: false,
+    prompt: (file) =>
+      `Use the implicits skill to make an adjustable signed-distance version of ${file}. Validate it and open it in the viewer.`,
+    short: (name) => `Implicit model for ${name}`,
+  },
+  {
     id: "parts-list",
     group: "Document",
     section: "building",

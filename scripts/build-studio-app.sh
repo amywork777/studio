@@ -138,7 +138,7 @@ else
   cp -R "$(cd "$(dirname "$python")/.." && pwd -P)" "$BUNDLE/python"
 fi
 # The library with its kernel and the integrations a part, a strength check and a manufacturing
-# check run on (`cad[build123d,netgen,calculix,trimesh]`: 0.11 counts an integration present only when
+# check run on (`cad[build123d,netgen,calculix,trimesh,omega]`: 0.11 counts an integration present only when
 # its extra is installed, else it makes an environment for it). From 0.11.12 the one `cad` wheel holds
 # the server (its packaged runtime, which bundle.sh just built) and the agent apps' stdio transport
 # (`cad_mcp`) too; `cad-server` and `cad-mcp` on PyPI are empty aliases of it.
@@ -158,7 +158,7 @@ uv pip freeze --python "$(native "$venv_python")" | grep -v -E '^-e |^cad(-serve
 # With them, what Studio's own skills' part scripts import (scripts/studio-python-requirements.txt).
 uv pip install --python "$(native "$bundle_python")" --break-system-packages \
   -c "$(native "$work/constraints.txt")" \
-  "cad[build123d,netgen,calculix,trimesh] @ $(wheel_url cad)" \
+  "cad[build123d,netgen,calculix,trimesh,omega] @ $(wheel_url cad)" \
   -r "$(native "$ROOT/scripts/studio-python-requirements.txt")"
 "$bundle_python" -c "import cad_mcp.shim, cad_server.cli, OCP, netgen, cad_ccx, trimesh, bd_warehouse.fastener"
 # An integration made on first use (kicad's) installs the library again in an environment of its own,
