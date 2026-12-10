@@ -42,9 +42,11 @@ A `POST` with an `Origin` header (any browser) is refused, and the receiver keep
 1. Create a Supabase project and run [`schema.sql`](schema.sql) in its SQL editor. It makes the
    table, with row-level security on and no policy, so only the service role key reaches it. It
    also makes two views to read: `usage_daily_installs` (installs per day) and
-   `usage_daily_events` (what got used each day, and by how many installs). The numbers page and `numbers.mjs`
-   read the same counts through `usage_daily_installs_since` and `usage_daily_events_since`, which
-   take only the span's rows, so the page stays inside its 8-second database limit as the table grows.
+   `usage_daily_events` (what got used each day, and by how many installs). Then run [`rollup.sql`](rollup.sql): the
+   page and `numbers.mjs` read the same counts through `usage_daily_installs_since` and
+   `usage_daily_events_since`, which take past days from `usage_daily`, a table of counts per day that
+   pg_cron refreshes every 10 minutes, and count only today live, so any span loads inside the
+   receiver's 8-second database limit. Deleting an install's rows deletes its counts there too.
 2. Create a Vercel project from this repository with Root Directory `infra/usage` and framework
    "Other". `vercel.json` turns off deploy-on-push, so it deploys only when asked.
 3. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the Vercel project. Deploy with
