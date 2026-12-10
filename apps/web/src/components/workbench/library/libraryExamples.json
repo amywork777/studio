@@ -96,6 +96,7 @@
   "skill:text-to-cad/fea": {
     "example": "studies/servo_bracket/result.glb"
   },
+  "skill:text-to-cad/implicits": null,
   "skill:text-to-cad/pcb": {
     "example": "electronics/servo_power.kicad_pcb"
   },

@@ -131,7 +131,11 @@ describe("project files", () => {
       group: "CAD",
     });
     // A SolidCraft design, as SolidCraft saves it now and as it did before 0.25.1.
-    for (const design of ["parts/l_bracket.sc", "parts/l_bracket.solidcraft"]) {
+    for (const design of [
+      "parts/l_bracket.sc",
+      "parts/l_bracket.solidcraft",
+      "parts/l_bracket.GSL",
+    ]) {
       expect(classifyProjectFile(design)).toMatchObject({
         title: "L bracket",
         kind: "Design",

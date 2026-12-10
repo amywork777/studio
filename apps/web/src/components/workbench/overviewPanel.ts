@@ -57,7 +57,7 @@ export const useOpeningProjects = create<{ readonly threads: ReadonlySet<string>
  * Opens a project the way an engineer picks up a part: its part beside the chat, in CAD mode. A
  * viewer left open in the chat comes back to the front; else the workspace opens the project's
  * main part once its files are read, or its Overview across the window when it has no part yet
- * (`useShowProjectPart`). From Home's and the Projects page's tiles, the switcher and Cmd+K.
+ * (`useShowProjectPart`). Used after importing or restoring a project.
  */
 export function showProject(threadRef: ScopedThreadRef): void {
   const panels = useRightPanelStore.getState();

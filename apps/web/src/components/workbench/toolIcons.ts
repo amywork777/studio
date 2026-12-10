@@ -32,6 +32,7 @@ import {
   SyringeIcon,
   TargetIcon,
   TruckIcon,
+  WavesIcon,
   WeightIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -54,6 +55,7 @@ const JOB_ICONS: Partial<Record<string, LucideIcon>> = {
   "drawing-check": FileCheckIcon,
   // Concepts
   brainstorm: LightbulbIcon,
+  "implicit-model": WavesIcon,
   // Manufacture: printing, one picture per way of printing
   fdm: SpoolIcon,
   slice: LayersIcon,

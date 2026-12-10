@@ -3,7 +3,7 @@ import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
-import { followFolderTabs } from "./projectTabs";
+import { followFolderTabs, showProjectOverview } from "./projectTabs";
 
 const chat = (id: string) => scopeThreadRef("env-1" as EnvironmentId, ThreadId.make(id));
 const first = chat("first");
@@ -43,6 +43,22 @@ describe("a project's tabs", () => {
     stopSecond();
     followFolderTabs(scopedThreadKey(first), "/projects/clip")();
     expect(tabs(first)).toContain("file:drawings/clip.dxf");
+  });
+
+  it("opens a project on Overview and keeps the files from its previous chat", () => {
+    const folder = "/projects/mount";
+    const stopFirst = followFolderTabs(scopedThreadKey(first), folder);
+    useRightPanelStore.getState().openFile(first, "parts/mount.step");
+
+    showProjectOverview(second, folder);
+    stopFirst();
+    const stopSecond = followFolderTabs(scopedThreadKey(second), folder);
+    stopSecond();
+
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, second);
+    expect(panel.activeSurfaceId).toBe("files");
+    expect(panel.maximized).toBe(true);
+    expect(tabs(second)).toContain("file:parts/mount.step");
   });
 
   it("stay their own folder's", () => {

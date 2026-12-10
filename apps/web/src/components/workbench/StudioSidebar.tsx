@@ -102,7 +102,7 @@ function ProjectActions(props: {
           onClick={() => {
             done();
             if (panelRef !== null) showOverview(panelRef);
-            else void openProject(folder, entry.threads, showOverview, entry.card?.project ?? null);
+            else void openProject(folder, entry.threads, undefined, entry.card?.project ?? null);
           }}
         >
           <LayoutDashboardIcon aria-hidden="true" />

@@ -7,6 +7,7 @@ export type StudioImportKind = "model" | "drawing" | "partsList" | "datasheet" |
 const MODEL_EXTENSIONS = new Set([
   "step",
   "stp",
+  "gsl",
   "iges",
   "igs",
   "stl",

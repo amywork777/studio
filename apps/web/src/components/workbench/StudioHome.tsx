@@ -45,7 +45,7 @@ import { useExamples } from "./library/useSampleProject";
  * Studio's Home leads with the Start box, large, under Describe your part: words, with any sketch
  * or PDF dropped on it, make a project and start its first turn. Under it, with no projects
  * (`homeLayout`), New part, Import a STEP and the examples; with projects, the project tiles, last
- * worked on first, a project with a waiting chat ahead and opening on that chat.
+ * worked on first, with projects that have a waiting chat ahead.
  */
 export function StudioHome() {
   const environmentId = usePrimaryEnvironmentId();

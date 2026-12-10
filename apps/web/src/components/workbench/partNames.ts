@@ -169,6 +169,7 @@ const ENDINGS: ReadonlyArray<{
   { ending: /\.(?:step|stp|xbf)$/i, kind: "Part", suffix: "" },
   // A SolidCraft design: the part itself, as the engineer edits it in SolidCraft.
   { ending: SOLIDCRAFT_DESIGN, kind: "Design", suffix: "" },
+  { ending: /\.gsl$/i, kind: "Design", suffix: "" },
   { ending: /\.(?:stl|3mf|obj|glb)$/i, kind: "Mesh", suffix: (match) => meshFormat(match[0]) },
   { ending: /\.urdf$/i, kind: "Robot", suffix: "robot description" },
   { ending: /\.srdf$/i, kind: "Planning groups", suffix: "planning groups" },

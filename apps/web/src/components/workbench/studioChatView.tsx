@@ -255,7 +255,7 @@ export function useStudioChatView(input: {
     threadRef: activeThreadRef,
     serverThread: isServerThread,
   });
-  // A project opened from Home, the switcher or Cmd+K shows its part in CAD (`showProject`).
+  // Import and restore show the project’s part in CAD (`showProject`).
   useShowProjectPart({
     environmentId,
     threadRef: engineeringInterface && !embedded ? activeThreadRef : null,
