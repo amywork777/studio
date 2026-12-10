@@ -67,7 +67,7 @@ const NOTHING_FOUND = (root: string): ScannedRoot => ({ root, files: [] });
 /** The Import dialog, wherever it was asked for (`importDialogStore.ts`). */
 
 /** The models the server can picture, by their endings (as `modelPictures.ts` renders them). */
-const PICTURED = /\.(?:step|stp|xbf|stl|3mf|glb|dxf)$/i;
+const PICTURED = /\.(?:step|stp|xbf|stl|3mf|glb|dxf|gsl)$/i;
 
 /**
  * A found project's picture, as its tile on Home will show it: its first model, rendered where it
@@ -249,16 +249,11 @@ function ImportDialog(props: {
   const newProjectName =
     typedName ?? (onlyNew === undefined ? "Imported files" : partLabel(onlyNew.path));
 
-  // What the import brings in when it makes one project: that project's files, or the loose ones.
-  const importedPaths = (chosen.length === 1 ? chosen[0]!.files : newFiles).map(
-    (file) => file.path,
-  );
-
   const finish = async () => {
     if (busy || total === 0) return;
     setBusy(true);
     try {
-      const { made, first } = await runImport({
+      const { made, first, firstFiles } = await runImport({
         projects: chosen,
         placements: placed,
         newProjectName,
@@ -287,13 +282,18 @@ function ImportDialog(props: {
           const threadRef = scopeThreadRef(environmentId, draft.threadId);
           showProject(threadRef);
           // One part brought in opens on its own, as a CAD tool opens the STEP it imports.
-          const part = total === 1 ? importedToOpen(importedPaths) : null;
+          const part = total === 1 ? importedToOpen(firstFiles) : null;
           if (part !== null) openFromOverview(plugins, threadRef, part);
         }
       }
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: "Import failed",
+        description: error instanceof Error ? error.message : "Studio could not finish the import.",
+      });
     }
+    setBusy(false);
   };
 
   const destinationLabel = (to: number | "new" | null) =>

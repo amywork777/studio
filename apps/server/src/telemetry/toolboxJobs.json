@@ -125,6 +125,11 @@
     "skill": "cad"
   },
   {
+    "id": "implicit-model",
+    "label": "Implicit model",
+    "skill": "implicits"
+  },
+  {
     "id": "parts-list",
     "label": "Parts list",
     "skill": null

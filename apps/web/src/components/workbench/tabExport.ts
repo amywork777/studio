@@ -18,6 +18,7 @@ const BY_ENDING: ReadonlyArray<readonly [RegExp, ReadonlyArray<ExportFormat>]> =
   [/\.stl$/i, ["3mf"]],
   [/\.3mf$/i, ["stl"]],
   [/\.glb$/i, ["stl", "3mf"]],
+  [/\.gsl$/i, ["stl", "3mf"]],
 ];
 
 export interface ExportPlan {

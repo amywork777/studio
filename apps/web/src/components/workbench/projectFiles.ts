@@ -62,7 +62,7 @@ const RULES: ReadonlyArray<{ readonly test: RegExp; readonly group: ProjectGroup
   { test: /(?:^|\/)FEA\/[^/]+\.(?:glb|json)$/i, group: "Analysis" },
   { test: /\.cam\.(?:glb|json)$/i, group: "Manufacturing" },
   { test: /\.(?:nc|gcode|ngc|tap|gco)$/i, group: "Manufacturing" },
-  { test: /\.(?:step|stp|xbf)$/i, group: "CAD" },
+  { test: /\.(?:step|stp|xbf|gsl)$/i, group: "CAD" },
   { test: SOLIDCRAFT_DESIGN, group: "CAD" },
   { test: /\.(?:stl|3mf|obj|glb)$/i, group: "CAD" },
   { test: /\.(?:urdf|srdf)$/i, group: "CAD" },

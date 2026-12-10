@@ -55,7 +55,7 @@ const OPEN_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\.(?:heic|heif|png|jpe?g|gif|tiff?|webp)$/i, "Open the picture"],
   [/\.zip$/i, "Open the zip"],
   [
-    /\.(?:txt|md|pdf|svg|dwg|dxf|step|stp|iges|igs|stl|3mf|obj|glb|f3d|sldprt|sldasm|gbr|drl|gcode|gco|nc|ngc|tap|mp4|mov)$/i,
+    /\.(?:txt|md|pdf|svg|dwg|dxf|step|stp|gsl|iges|igs|stl|3mf|obj|glb|f3d|sldprt|sldasm|gbr|drl|gcode|gco|nc|ngc|tap|mp4|mov)$/i,
     "Open",
   ],
 ];

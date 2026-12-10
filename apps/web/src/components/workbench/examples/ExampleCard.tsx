@@ -29,7 +29,12 @@ export function ExamplePicture(props: { readonly sampleId: string; readonly clas
  * tile's (`ProjectTile`), its name and what it shows. A press opens its page
  * (`/library/examples/$id`). Home lists these.
  */
-export function ExampleCard(props: { readonly sample: StudioSample; readonly onOpen: () => void }) {
+export function ExampleCard(props: {
+  readonly sample: StudioSample;
+  readonly onOpen: () => void;
+  readonly note?: string;
+  readonly disabled?: boolean;
+}) {
   return (
     <LibraryCard
       picture={
@@ -39,7 +44,9 @@ export function ExampleCard(props: { readonly sample: StudioSample; readonly onO
         />
       }
       name={props.sample.name}
-      note={null}
+      note={props.note ?? null}
+      disabled={props.disabled ?? false}
+      blurb={props.sample.purpose}
       tags={props.sample.shows}
       onOpen={props.onOpen}
     />

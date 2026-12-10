@@ -4,6 +4,7 @@ import { studioFolderKey } from "@t3tools/shared/studioProjects";
 import { useEffect } from "react";
 
 import { type ThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { showOverview, takeOpeningProject } from "./overviewPanel";
 
 type Tabs = Pick<ThreadRightPanelState, "isOpen" | "surfaces" | "activeSurfaceId">;
 
@@ -38,7 +39,19 @@ export function followFolderTabs(threadKey: string, folderKey: string): () => vo
     byFolder.set(folderKey, { isOpen, surfaces, activeSurfaceId });
   };
   keep(useRightPanelStore.getState());
-  return useRightPanelStore.subscribe(keep);
+  return useRightPanelStore.subscribe((state, previous) => {
+    if (state.byThreadKey[threadKey] !== previous.byThreadKey[threadKey]) keep(state);
+  });
+}
+
+export function showProjectOverview(threadRef: ScopedThreadRef, folder: string | null): void {
+  takeOpeningProject(threadRef);
+  const stop =
+    folder === null
+      ? undefined
+      : followFolderTabs(scopedThreadKey(threadRef), studioFolderKey(folder));
+  showOverview(threadRef);
+  stop?.();
 }
 
 /**

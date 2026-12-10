@@ -18,7 +18,7 @@ const HEIGHT = 360;
 const RUN_MS = 4 * 60_000;
 
 /** The files the CAD server renders, by ending. */
-const RENDERABLE = /\.(?:step|stp|xbf|stl|3mf|glb|dxf|urdf|srdf)$/i;
+const RENDERABLE = /\.(?:step|stp|xbf|stl|3mf|glb|dxf|urdf|srdf|gsl)$/i;
 
 /** The files drawn on their own paper. */
 const DRAWING = /\.dxf$/i;
@@ -30,6 +30,7 @@ const DOCUMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const DOCUMENT_TYPES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\.(?:step|stp)$/i, "step"],
   [/\.xbf$/i, "xbf"],
+  [/\.gsl$/i, "gsl"],
   [/\.stl$/i, "stl"],
   [/\.3mf$/i, "threemf"],
   [/\.glb$/i, "glb"],
