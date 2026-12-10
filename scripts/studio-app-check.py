@@ -127,7 +127,7 @@ def main() -> int:
                 return 1
             # Omega ships for macOS/Linux only; exercise the bundled mesher, not a developer's cache.
             if sys.platform != "win32":
-                implicit = home / "implicit-sphere.gsl"
+                implicit = home / "sample" / "implicit-sphere.gsl"
                 implicit.write_text("@scene(30)\n@range(3, 8) radius = 5.0;\nreturn sphere(radius);\n", encoding="utf-8")
                 if cad_command("cad_server.cli", "gsl", "validate", str(implicit), cwd=home, timeout=300).returncode:
                     return 1

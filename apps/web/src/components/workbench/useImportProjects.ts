@@ -35,9 +35,15 @@ export function useImportProjects(environmentId: EnvironmentId) {
 
   return async (
     choice: ImportChoice,
-  ): Promise<{ readonly made: number; readonly first: ProjectId | null }> => {
+  ): Promise<{
+    readonly made: number;
+    readonly first: ProjectId | null;
+    readonly firstFiles: ReadonlyArray<string>;
+  }> => {
     let made = 0;
     let first: ProjectId | null = null;
+    let firstFolder: string | null = null;
+    const firstFiles: string[] = [];
     const saveProject = async (
       name: string,
       folder: string,
@@ -57,7 +63,10 @@ export function useImportProjects(environmentId: EnvironmentId) {
         brief === EMPTY_STUDIO_BRIEF ? "imported" : "restored",
       );
       if (id !== null) made += 1;
-      if (id !== null && first === null) first = projectId;
+      if (id !== null && first === null) {
+        first = projectId;
+        firstFolder = folder;
+      }
       return id !== null;
     };
 
@@ -86,6 +95,8 @@ export function useImportProjects(environmentId: EnvironmentId) {
           ? project.folder
           : null,
       );
+      if (project.folder === firstFolder)
+        firstFiles.push(...project.files.map((file) => file.path));
     }
 
     const copies = new Map<string, string[]>();
@@ -109,8 +120,11 @@ export function useImportProjects(environmentId: EnvironmentId) {
     }
     const bridge = readStudioImport();
     if (bridge !== null) {
-      for (const [folder, sources] of copies) await bridge.copy(sources, folder).catch(() => []);
+      for (const [folder, sources] of copies) {
+        const copied = await bridge.copy(sources, folder).catch(() => []);
+        if (folder === firstFolder) firstFiles.push(...copied);
+      }
     }
-    return { made, first };
+    return { made, first, firstFiles };
   };
 }
