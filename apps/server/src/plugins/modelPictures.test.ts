@@ -94,6 +94,7 @@ describe("model pictures", () => {
     expect(
       [
         "parts/bracket.STEP",
+        "parts/knob.GSL",
         "parts/clip.stp",
         "XBF/plate.xbf",
         "out/plate.3mf",
@@ -103,7 +104,7 @@ describe("model pictures", () => {
         "0b9c3c1e-5d0a-5f8e-9a43-2f1d6c7b8a90",
         "notes.md",
       ].map(documentType),
-    ).toEqual(["step", "step", "xbf", "threemf", "glb", "dxf", "urdf", "model", null]);
+    ).toEqual(["step", "gsl", "step", "xbf", "threemf", "glb", "dxf", "urdf", "model", null]);
   });
 
   it("draws one batch a document type, each with its own type's command", async () => {

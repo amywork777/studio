@@ -6,6 +6,7 @@ describe("studioImportKind", () => {
   it("knows CAD models, drawings and photos by their extension", () => {
     expect(studioImportKind("/p/Kawarobo/Mini/Spur gear 30T.STEP")).toBe("model");
     expect(studioImportKind("bracket.sldprt")).toBe("model");
+    expect(studioImportKind("knob.GSL")).toBe("model");
     expect(studioImportKind("plate.dxf")).toBe("drawing");
     expect(studioImportKind("IMG_2041.HEIC")).toBe("photo");
   });

@@ -12,4 +12,4 @@ export function hiddenTabs<Id>(
 }
 
 /** A tab's file draws a picture on hover where the CAD tools render its kind. */
-export const PREVIEWABLE = /\.(?:step|stp|stl|3mf|glb|xbf)$/i;
+export const PREVIEWABLE = /\.(?:step|stp|stl|3mf|glb|xbf|gsl)$/i;
