@@ -236,9 +236,8 @@ export function SketchDialog({
         title: "Couldn't attach the sketch",
         description: error instanceof Error ? error.message : undefined,
       });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   // Shows the shape under the pointer before it is dropped, without touching the undo steps.

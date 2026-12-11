@@ -851,13 +851,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return state;
           }
           // Keep an existing PR tab where the user left it when revisiting a thread.
-          if (
-            !activateExisting &&
-            selectThreadRightPanelState(state.byThreadKey, ref).surfaces.some(
-              (entry) => entry.id === request.id,
-            )
-          ) {
-            return state;
+          const existing = selectThreadRightPanelState(state.byThreadKey, ref).surfaces;
+          if (!activateExisting && existing.some((entry) => entry.id === request.id)) {
+            return existing.some((entry) => sameSurfaceUpdated(entry, request))
+              ? automaticUpdate(state, threadKey, (current) => ({
+                  ...current,
+                  surfaces: current.surfaces.map((entry) =>
+                    sameSurfaceUpdated(entry, request) ? request : entry,
+                  ),
+                }))
+              : state;
           }
           opened = true;
           return automaticUpdate(state, threadKey, (current) => upsertSurface(current, request));

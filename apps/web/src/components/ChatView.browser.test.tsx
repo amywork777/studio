@@ -30,7 +30,6 @@ import { usePromptStashStore } from "~/promptStashStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { primaryServerKeybindingsAtom } from "~/state/server";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   ENVIRONMENT_ID,
@@ -611,12 +610,7 @@ it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel"
   await toggle.click();
   await page.getByRole("button", { name: /^Files/ }).click();
   await composer.click();
-  console.log("KB", JSON.stringify(appAtomRegistry.get(primaryServerKeybindingsAtom).filter((k) => k.command.startsWith("rightPanel") || k.shortcut.key === "t")));
-  console.log("ACTIVE", document.activeElement?.outerHTML.slice(0, 150));
-  document.addEventListener("keydown", (e) => console.log("KD", e.key, e.ctrlKey, e.defaultPrevented, (e.target as Element).tagName), true);
   await userEvent.keyboard("{Control>}t{/Control}");
-  await new Promise((r) => setTimeout(r, 500));
-  console.log("MENU", [...document.querySelectorAll("[role=menuitem]")].map((m) => m.textContent), [...document.querySelectorAll("[role=menu],[role=dialog]")].map((m) => m.outerHTML.slice(0,120)));
   await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
   await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
 });
