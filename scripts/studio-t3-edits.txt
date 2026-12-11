@@ -70,6 +70,9 @@ apps/desktop/src/app/DesktopConfig.ts
 apps/desktop/src/app/DesktopEnvironment.ts
 apps/desktop/src/app/DesktopLegacyLocalStorage.ts
 apps/desktop/src/app/DesktopLifecycle.test.ts
+apps/desktop/src/app/DesktopLinuxUrlHandler.test.ts
+apps/desktop/src/app/DesktopPreReadyPlatform.test.ts
+apps/desktop/src/app/DesktopPreReadyPlatform.ts
 apps/desktop/src/app/DesktopStartupRecovery.ts
 apps/desktop/src/app/DesktopUserData.test.ts
 apps/desktop/src/app/DesktopUserData.ts
@@ -151,11 +154,13 @@ apps/server/src/os-jank.ts
 apps/server/src/peer/PeerLinks.ts
 apps/server/src/persistence/DatabaseStorage.ts
 apps/server/src/persistence/Sqlite.ts
+apps/server/src/preview/PortScanner.ts
 apps/server/src/preview/PreviewBrowser.test.ts
 apps/server/src/preview/PreviewBrowser.ts
 apps/server/src/preview/ServerBrowserPage.ts
 apps/server/src/project/ManagedProjectFolders.test.ts
 apps/server/src/project/ManagedProjectFolders.ts
+apps/server/src/project/ProjectSetupScriptRunner.test.ts
 apps/server/src/provider/acp/AntigravityAcpSupport.ts
 apps/server/src/provider/AcpRegistrySessions.ts
 apps/server/src/provider/agentContextBudget.json
@@ -167,6 +172,7 @@ apps/server/src/provider/CodexAuthCallbackPage.ts
 apps/server/src/provider/CodexInstallation.ts
 apps/server/src/provider/CodexManagedRuntime.ts
 apps/server/src/provider/CodexProvider.ts
+apps/server/src/provider/Drivers/ClaudeSkills.test.ts
 apps/server/src/provider/Drivers/ClaudeSkills.ts
 apps/server/src/provider/ProviderAuthService.ts
 apps/server/src/provider/providerCompatibility.ts
@@ -175,10 +181,13 @@ apps/server/src/provider/providerMaintenanceRunner.ts
 apps/server/src/resourceTelemetry/DesktopTelemetryReceiver.ts
 apps/server/src/server.ts
 apps/server/src/serverOwnership.ts
+apps/server/src/serverRuntimeState.test.ts
 apps/server/src/sourceControl/SourceControlRepositoryService.ts
 apps/server/src/textGeneration/textGeneratorDrivers.ts
 apps/server/src/vcs/GitVcsDriver.test.ts
 apps/server/src/vcs/GitVcsDriver.ts
+apps/server/src/vcs/VcsProcess.test.ts
+apps/server/src/vcs/VcsProcess.ts
 apps/server/src/workspace/WorkspaceFileSystem.test.ts
 apps/server/src/workspace/WorkspaceFileSystem.ts
 apps/server/src/ws.test.ts
@@ -310,6 +319,7 @@ apps/web/src/components/settings/useAvailableSettingsSearchItems.ts
 apps/web/src/components/Sidebar.tsx
 apps/web/src/components/sidebar/SidebarChrome.tsx
 apps/web/src/components/sidebar/SidebarThreadRow.tsx
+apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx
 apps/web/src/components/sidebar/SidebarUpdatePill.tsx
 apps/web/src/components/sidebar/updateEverything.logic.ts
 apps/web/src/components/sidebar/UpdateEverythingDialog.tsx
@@ -326,6 +336,7 @@ apps/web/src/components/ui/tooltip.tsx
 apps/web/src/components/WorkspacePageContainer.tsx
 apps/web/src/composerDraftStore.ts
 apps/web/src/connection/clientMetadata.ts
+apps/web/src/contextMenuSource.ts
 apps/web/src/desktopAppActivation.ts
 apps/web/src/hooks/useHandleNewThread.test.ts
 apps/web/src/hooks/useHandleNewThread.ts
@@ -360,6 +371,7 @@ apps/web/src/state/threads.ts
 apps/web/src/timestampFormat.ts
 apps/web/src/versionSkew.test.ts
 apps/web/src/vite-env.d.ts
+apps/web/test/fakeEnvironment.ts
 apps/web/vite.config.ts
 CONTRIBUTING.md
 docs/internals/product-analytics.md
@@ -442,6 +454,7 @@ packages/source-control-forgejo/src/server/ForgejoPullRequestProvider.ts
 packages/source-control-gitcafe/src/server/GitCafePullRequestProvider.ts
 packages/source-control-github/package.json
 packages/source-control-github/src/server/githubStackRebase.ts
+packages/ssh/src/tunnel.test.ts
 packaging/aur/.gitignore
 packaging/aur/README.md
 packaging/aur/scripts/release.sh
@@ -457,5 +470,3 @@ scripts/release-smoke.ts
 scripts/tsconfig.json
 third-party-licenses.config.json
 vite.config.ts
-apps/desktop/src/app/DesktopPreReadyPlatform.test.ts
-apps/desktop/src/app/DesktopPreReadyPlatform.ts
