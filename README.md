@@ -83,6 +83,10 @@ list differ):
   `cad.versions.compared`, `cad.version.restored`
 - `cad.action.failed`: one of those the CAD tools refused or could not do, named by which it was
 
+At most 30 of any one event are sent in an hour, and a model counts as opened once each launch,
+however often its view opens it again, so the counts say how much was used, not how busy a view
+was.
+
 With each batch go the app's version, the platform (Mac or Windows), the chip type and the mode
 (desktop app or browser), and each event has a random id of its own and the time it was counted.
 The receiver adds the country the request came from and keeps no address. What an event may carry
