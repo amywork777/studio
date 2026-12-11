@@ -31,7 +31,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
-import { folderLabel } from "./folderLabel";
+import { folderLabel, showInFolderInput } from "./folderLabel";
 import { readStudioImport } from "./studioImportBridge";
 import {
   backupFolder,
@@ -166,7 +166,7 @@ export function BackupDialog(props: {
             onClick: () =>
               void openInEditor({
                 environmentId,
-                input: { cwd: place.folder, editor: "file-manager" },
+                input: showInFolderInput(place.folder, "folder"),
               }),
           }
         : undefined;

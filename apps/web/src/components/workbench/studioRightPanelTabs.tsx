@@ -15,7 +15,7 @@ import { serverEnvironment } from "~/state/server";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { FileKindIcon } from "./FileKindIcon";
-import { folderLabel } from "./folderLabel";
+import { folderLabel, showInFolderInput } from "./folderLabel";
 import { KIND_ICONS, KIND_TINT } from "./kinds";
 import { partLabel, partName, resultTabLabel } from "./partNames";
 import { PinnedProjectTab } from "./PinnedProjectTab";
@@ -94,7 +94,7 @@ export function useStudioTabFileMenu(
   const reveals = serverConfig?.availableEditors.includes("file-manager") === true;
   const label = folderLabel(serverConfig?.environment.platform.os);
   const reveal = (path: string) =>
-    void openInEditor({ environmentId, input: { cwd: path, editor: "file-manager" } });
+    void openInEditor({ environmentId, input: showInFolderInput(path, "file") });
   const runExport = async (plan: ExportPlan, format: ExportFormat) => {
     if (folder === null) return;
     const file = plan.destination(format);

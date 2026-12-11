@@ -31,7 +31,7 @@ import type { ListedProject } from "./projectList";
 import { StarButton } from "./StarButton";
 import { useAskNewProject } from "./StudioNew";
 import { BackupDialog } from "./BackupDialog";
-import { folderLabel, folderPlace } from "./folderLabel";
+import { folderLabel, folderPlace, showInFolderInput } from "./folderLabel";
 import { backupPlaceLabel, useLastBackup } from "./useBackup";
 import { useDuplicateProject } from "./useDuplicateProject";
 import { useOpenProject } from "./useOpenProject";
@@ -134,7 +134,7 @@ export function ProjectSwitcher(props: {
   };
   const showFolder = () => {
     if (props.folder !== null) {
-      void openInEditor({ environmentId, input: { cwd: props.folder, editor: "file-manager" } });
+      void openInEditor({ environmentId, input: showInFolderInput(props.folder, "folder") });
     }
   };
 
