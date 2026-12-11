@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cadUsageEvent } from "./usageEvents.ts";
+import { cadUsageEvent, makeCountedOnce } from "./usageEvents.ts";
 
 const post = (url: string) => ({
   name: "cad_http",
@@ -18,11 +18,29 @@ describe("cadUsageEvent", () => {
     ).toStrictEqual({ event: "cad.versions.compared" });
     expect(cadUsageEvent("tools/call", post("/api/v1/documents"), answered(201))).toStrictEqual({
       event: "cad.model.opened",
+      once: "e30=",
     });
   });
 
   it("counts a model opened once, not each time it is asked while still reading", () => {
     expect(cadUsageEvent("tools/call", post("/api/v1/documents"), answered(202))).toBeNull();
+  });
+
+  it("counts a model opened once per document, however often the view opens it again", () => {
+    const countedOnce = makeCountedOnce();
+    const opened = (body: string) =>
+      cadUsageEvent(
+        "tools/call",
+        { name: "cad_http", arguments: { method: "POST", url: "/api/v1/documents", body } },
+        answered(200),
+      )!;
+    const edit = cadUsageEvent("tools/call", post("/api/v1/local/edit/change"), answered(200))!;
+    expect(
+      [opened("a"), opened("a"), opened("b"), opened("a"), edit, edit].map((usage) =>
+        countedOnce("cad", usage),
+      ),
+    ).toStrictEqual([true, false, true, false, true, true]);
+    expect(countedOnce("other-cad", opened("a"))).toBe(true);
   });
 
   it("counts an action the CAD server refused or failed by the action it was", () => {

@@ -1,7 +1,8 @@
 /**
  * Usage counts for CAD view actions: `cad_http` routes that change or open something, named by a
  * fixed event and nothing of the request. Reads, the build-state long poll and pending answers (202)
- * are not counted; a refused or failed one counts as `cad.action.failed` with its action.
+ * are not counted; a refused or failed one counts as `cad.action.failed` with its action. A model
+ * counts as opened once per document (`once`): the viewer opens it again after each lost wait.
  */
 import { isRecord } from "@t3tools/plugins";
 
@@ -23,6 +24,8 @@ export const CAD_ACTION_FAILED = "cad.action.failed";
 export interface CadUsage {
   readonly event: string;
   readonly properties?: { readonly action: string };
+  /** The request's document, never sent: the same one counts once (`cad.model.opened`). */
+  readonly once?: string;
 }
 
 /** What a plugin request and its result count as, or null for one that is not counted. */
@@ -35,7 +38,30 @@ export function cadUsageEvent(method: string, params: unknown, result: unknown):
   if (action === undefined) return null;
   const reply = isRecord(result) ? result.structuredContent : null;
   const status = isRecord(reply) && typeof reply.status === "number" ? reply.status : null;
-  if (status === 200 || status === 201) return { event: action };
+  if (status === 200 || status === 201) {
+    return action === "cad.model.opened" && typeof args.body === "string"
+      ? { event: action, once: args.body }
+      : { event: action };
+  }
   if (status !== null && status >= 400) return { event: CAD_ACTION_FAILED, properties: { action } };
   return null;
+}
+
+const MAX_REMEMBERED = 1_000;
+
+/**
+ * Whether a usage counts: true unless it names a document (`once`) already counted this run. The
+ * viewer opens a document again after every wait it loses, about once a second while the engine is
+ * away, and each open would otherwise count.
+ */
+export function makeCountedOnce(): (pluginId: string, usage: CadUsage) => boolean {
+  const counted = new Set<string>();
+  return (pluginId, usage) => {
+    if (usage.once === undefined) return true;
+    const key = `${pluginId}\n${usage.once}`;
+    if (counted.has(key)) return false;
+    if (counted.size >= MAX_REMEMBERED) counted.clear();
+    counted.add(key);
+    return true;
+  };
 }

@@ -56,16 +56,33 @@ function listedUsageEvent(
 /** Owners (T3's account ids) are never sent. */
 const recordNoOwners = Effect.fn("AnalyticsService.recordOwners")(() => Effect.void);
 
-/** Studio's listed events only, sent through `sender`. */
-export const listedOnly = (sender: AnalyticsService["Service"]): AnalyticsService["Service"] =>
-  AnalyticsService.of({
+/**
+ * The most of any one event sent in a clock hour. A person makes a few a minute at most; a loop that
+ * records one each second (a view reopening its model) must not reach the receiver as thousands.
+ */
+export const HOURLY_EVENT_LIMIT = 30;
+const HOUR_MS = 60 * 60_000;
+
+/** Studio's listed events only, at most `HOURLY_EVENT_LIMIT` of each an hour, sent through `sender`. */
+export const listedOnly = (sender: AnalyticsService["Service"]): AnalyticsService["Service"] => {
+  const counted = new Map<string, { readonly hour: number; readonly count: number }>();
+  const withinLimit = (event: string, now: number) => {
+    const hour = Math.floor(now / HOUR_MS);
+    const last = counted.get(event);
+    const count = last !== undefined && last.hour === hour ? last.count + 1 : 1;
+    counted.set(event, { hour, count });
+    return count <= HOURLY_EVENT_LIMIT;
+  };
+  return AnalyticsService.of({
     record: Effect.fn("AnalyticsService.record")(function* (event, properties) {
       const listed = listedUsageEvent(event, properties);
-      if (listed !== undefined) yield* sender.record(event, listed.properties);
+      if (listed === undefined || !withinLimit(event, yield* Clock.currentTimeMillis)) return;
+      yield* sender.record(event, listed.properties);
     }),
     flush: sender.flush,
     recordOwners: recordNoOwners,
   });
+};
 
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
