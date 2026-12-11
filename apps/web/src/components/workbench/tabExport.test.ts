@@ -22,7 +22,11 @@ describe("a part tab's Export", () => {
     ]);
     expect(files("share/arm.xbf")).toEqual(["share/arm.step", "share/arm.stl", "share/arm.3mf"]);
     expect(files("scan.stl")).toEqual(["scan.3mf"]);
-    expect(files("parts/knob.gsl")).toEqual(["parts/knob.stl", "parts/knob.3mf"]);
+    expect(files("parts/knob.gsl")).toEqual([
+      "parts/knob.step",
+      "parts/knob.stl",
+      "parts/knob.3mf",
+    ]);
   });
 
   it("offers nothing for a drawing, a document, a file outside the project or an unread model", () => {
