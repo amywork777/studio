@@ -26,7 +26,7 @@ import { type CheckResult, parseCheckResult } from "./checkResults";
 import { DrawingCheckReport } from "./DrawingCheckReport";
 import { gradeDrawingCheck, isDrawingCheckPath, parseDrawingCheck } from "./drawingCheck";
 import { FileKindIcon } from "./FileKindIcon";
-import { folderLabel } from "./folderLabel";
+import { folderLabel, showInFolderInput } from "./folderLabel";
 import { partLabel } from "./partNames";
 import { readStudioImport } from "./studioImportBridge";
 import { openInPanel } from "./useOpenInWorkbench";
@@ -227,7 +227,7 @@ export function StudioFilePage(props: {
               onClick={() =>
                 void openInEditor({
                   environmentId,
-                  input: { cwd: props.absolutePath ?? "", editor: "file-manager" },
+                  input: showInFolderInput(props.absolutePath ?? "", "file"),
                 })
               }
             >

@@ -89,7 +89,10 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-skills-" });
+      // Claude records projectPath from process.cwd(), which resolves macOS's /var symlink.
+      const tempDir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-skills-" }),
+      );
       const configDir = path.join(tempDir, "claude-home");
       const workspace = path.join(tempDir, "workspace");
       const nestedWorkspace = path.join(workspace, "packages", "app");
@@ -488,6 +491,8 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
         ["a_b", undefined, "renamed"],
         ["PSTACK", "PSTACK", "shouted"],
       ] as const) {
+        // A case-insensitive disk (macOS, Windows) holds PSTACK and pstack as one folder.
+        if (yield* fs.exists(path.join(bucket, directory))) continue;
         yield* writeSkill(path.join(bucket, directory, "skills"), skill, "# Synced");
         if (prefix === undefined) continue;
         yield* fs.makeDirectory(path.join(bucket, directory, ".claude-plugin"));

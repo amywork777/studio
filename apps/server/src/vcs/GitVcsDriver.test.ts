@@ -240,8 +240,12 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
         filter,
         `const s = require('node:net').connect(${address.port}, '127.0.0.1'); s.resume(); process.stdin.resume(); s.on('end', () => process.exit(0));`,
       );
-      yield* git(["config", "filter.barrier.clean", `"${process.execPath}" "${filter}"`]);
-      yield* git(["config", "filter.barrier.required", "true"]);
+      const globalConfig = path.join(sandbox, "gitconfig");
+      const globalGit = (key: string, value: string) =>
+        git(["config", "--file", globalConfig, key, value]);
+      yield* globalGit("filter.barrier.clean", `"${process.execPath}" "${filter}"`);
+      yield* globalGit("filter.barrier.required", "true");
+      yield* withGlobalGitConfig(globalConfig);
       yield* fs.writeFileString(path.join(cwd, ".gitattributes"), "z-gate filter=barrier\n");
       yield* fs.writeFileString(path.join(cwd, "z-gate"), "gate\n");
       const sharedPack = path.join(cwd, ".git/objects/pack/tmp_pack_other_operation");
@@ -270,12 +274,13 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
           ),
         ),
       );
-      const packs = (yield* fs.readDirectory(path.join(objectDirectory, "pack"))).filter(
-        (name) => name.startsWith("tmp_pack_") && name !== "tmp_pack_other_operation",
+      // Batch fsync (macOS, Windows) writes the pack inside Git's own temporary store within it.
+      const packs = (yield* fs.readDirectory(objectDirectory, { recursive: true })).filter((name) =>
+        path.basename(name).startsWith("tmp_pack_"),
       );
       assert.strictEqual(packs.length, 1);
       assert.isAbove(
-        Number((yield* fs.stat(path.join(objectDirectory, "pack", packs[0]!))).size),
+        Number((yield* fs.stat(path.join(objectDirectory, packs[0]!))).size),
         1024 * 1024,
       );
       // An overlapping capture publishes the same large blob while the first
@@ -319,7 +324,7 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
         sharedPackBytes,
       );
       assert.strictEqual((yield* git(["rev-parse", concurrentRef])).stdout, concurrentOid);
-      assert.isFalse(yield* fs.exists(path.join(objectDirectory, "pack", packs[0]!)));
+      assert.isFalse(yield* fs.exists(path.join(objectDirectory, packs[0]!)));
       assert.isFalse(yield* fs.exists(objectDirectory));
       assert.strictEqual(yield* fs.readFileString(sharedPack), "owned by another Git operation");
       if (stop !== "success")
@@ -328,7 +333,7 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
       assert.strictEqual((yield* git(["rev-parse", "HEAD"])).stdout, originalHead);
       assert.deepEqual(yield* fs.readFile(path.join(cwd, "a-media.bin")), payload);
 
-      yield* git(["config", "filter.barrier.clean", "cat"]);
+      yield* globalGit("filter.barrier.clean", "cat");
       yield* captureDriver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
       assert.isFalse(yield* fs.exists(objectDirectory));
       const blob = (yield* git(["hash-object", "a-media.bin"])).stdout.trim();

@@ -30,6 +30,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { AddFolderMenu } from "./AddFolderMenu";
 import { EMPTY_BRIEF } from "./briefFolder";
 import { useDocumentTemplates } from "./documentTemplates";
+import { showInFolderInput } from "./folderLabel";
 import { handToChat } from "./handToChat";
 import { NewDialog } from "./NewDialog";
 import { useNewDialogStore } from "./newDialogStore";
@@ -684,7 +685,7 @@ export function ProjectPage(props: {
                     onShowFolder: () =>
                       void openInEditor({
                         environmentId,
-                        input: { cwd, editor: "file-manager" },
+                        input: showInFolderInput(cwd, "folder"),
                       }),
                     cwd,
                   }

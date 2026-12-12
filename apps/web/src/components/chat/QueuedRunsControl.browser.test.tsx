@@ -340,8 +340,8 @@ it("names a tile's job with its tool's chip and leaves words typed by hand as th
 
   await expect.element(page.getByText("Check the bracket at 40 N.")).toBeVisible();
   await expect.element(page.getByText(/Tool: a caliper/)).toBeVisible();
-  expect(screen.container.querySelectorAll('[data-slot="context-chip"]')).toHaveLength(1);
-  expect(screen.container.textContent).toContain("Strength under load");
+  await expect.element(page.getByText("Strength under load", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("a caliper", { exact: true })).not.toBeInTheDocument();
   expect(screen.container.textContent).not.toContain("Tool: Strength");
 });
 
