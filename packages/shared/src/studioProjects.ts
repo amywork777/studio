@@ -66,7 +66,7 @@ export interface StudioProjectKind {
 }
 
 const MECHANICAL: StudioProjectKind["layout"] = [
-  ["parts/", "model scripts and the STEP parts they build"],
+  ["parts/", "model scripts, the STEP parts they build and implicit models (`.gsl`)"],
   ["assemblies/", "assemblies of the parts"],
   ["drawings/", "engineering drawings and cut files (DXF)"],
   ["studies/", "FEA studies and their results"],
@@ -162,7 +162,8 @@ const EDITABLE_SKETCHES = [
 /** A part is its script (AGENTS.md, law 3): what the person sees is built from it, nowhere else. */
 const BUILDING_A_PART = [
   "A part is its script. Build it with `cad run parts/<part>.py`, which runs the script with Studio's `cad` library and build123d. This computer's own `python3` has neither (`No module named 'cad'`), so never build, check or export a part with it: `from cad import model` and `cad.sketch` run under `cad run`, from any folder.",
-  "The part's STEP always comes from building the part's own script: after each build, `cad model export <id> parts/<part>.step`, with the `id:` that script's run printed, so the STEP Studio shows is the script's. Never export it from another script, a copy of the geometry or build123d's `export_step`. When the script will not build, fix the script and say what stopped it.",
+  "A lattice, gyroid infill or organic, blended shape is an implicit model instead, `parts/<part>.gsl`, made with the implicits skill as the cad skill says: a mesh with no STEP. On Windows, which has no implicit models, every part is a build123d script.",
+  "An exact part's STEP always comes from building the part's own script: after each build, `cad model export <id> parts/<part>.step`, with the `id:` that script's run printed, so the STEP Studio shows is the script's. Never export it from another script, a copy of the geometry or build123d's `export_step`. When the script will not build, fix the script and say what stopped it.",
 ].join("\n\n");
 
 const TALKING_TO_THE_PERSON = [
