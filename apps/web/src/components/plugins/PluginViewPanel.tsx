@@ -4,7 +4,12 @@ import { useState } from "react";
 
 import type { PluginAppSurface } from "~/rightPanelStore";
 import { TitleBlock } from "../workbench/TitleBlock";
+import { pluginFileHandlers } from "@t3tools/client-runtime/state/plugins";
+import { useSimpleView } from "../workbench/simpleView";
+import { PartEditor, PartEditorBar, usePartEditable } from "../workbench/solidcraft/PartEditor";
 import { useOpenInWorkbench, useSwapViewForDocument } from "../workbench/useOpenInWorkbench";
+import { pluginEnvironment } from "~/state/plugins";
+import { useEnvironmentQuery } from "~/state/query";
 import { pluginViewKey } from "../workbench/viewerEditState";
 import { viewerFocusPlace } from "../workbench/references/viewerFocus";
 import { PluginViewFrame } from "./PluginViewFrame";
@@ -51,6 +56,42 @@ export default function PluginViewPanel(props: {
   const threadRef = scopeThreadRef(props.environmentId, props.threadId);
   const openInWorkbench = useOpenInWorkbench(threadRef);
   const swapViewForDocument = useSwapViewForDocument(threadRef);
+  // A part with a script beside it opens in the part editor (SolidCraft's) in place of the CAD
+  // view's edit mode; the AI layout keeps the CAD view, and either way is one press from the other.
+  const plugins = useEnvironmentQuery(
+    pluginEnvironment.list({ environmentId: props.environmentId, input: {} }),
+  ).data?.plugins;
+  const cadPluginId =
+    plugins === undefined ? undefined : pluginFileHandlers(plugins, "part.step")[0]?.pluginId;
+  const simple = useSimpleView();
+  const editable = usePartEditable(
+    props.environmentId,
+    props.threadId,
+    !simple && file !== undefined && surface.pluginId === cadPluginId ? file : null,
+  );
+  const [inViewer, setInViewer] = useState(false);
+  if (editable === true && !inViewer && file !== undefined) {
+    return (
+      <>
+        <TitleBlock
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          pluginId={surface.pluginId}
+          cwd={props.workspaceRoot}
+          mutationId={props.workspaceMutationId}
+        />
+        <PartEditor
+          key={surface.id}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          file={file}
+          front={props.front ?? true}
+          onAddContext={props.onAddContext}
+          onShowViewer={() => setInViewer(true)}
+        />
+      </>
+    );
+  }
   return (
     <>
       <TitleBlock
@@ -60,6 +101,9 @@ export default function PluginViewPanel(props: {
         cwd={props.workspaceRoot}
         mutationId={props.workspaceMutationId}
       />
+      {editable === true ? (
+        <PartEditorBar switchLabel="Back to the part editor" onSwitch={() => setInViewer(false)} />
+      ) : null}
       <PluginViewFrame
         key={surface.id}
         target={{
