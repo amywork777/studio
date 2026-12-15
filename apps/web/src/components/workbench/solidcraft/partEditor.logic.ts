@@ -31,7 +31,7 @@ export interface EditorSize {
   readonly unit: string;
 }
 
-/** A user parameter as SolidCraft's `parameters.list` gives it. */
+/** A user parameter as SolidCraft's `parameters.list` gives it: `value` in millimetres for a length. */
 export interface ListedParameter {
   readonly name: string;
   readonly expression: string;
@@ -126,10 +126,9 @@ const parsed = (text: string): Design | null => {
  * kept a whole number where the script wrote one, so `range(COUNT)` still reads an int.
  */
 export function scriptText(size: EditorSize, value: number): string {
-  const whole = Number.isInteger(value);
-  if (whole && !/[.eE]/.test(size.text)) return String(value);
   const rounded = Number(value.toPrecision(12));
-  return whole ? rounded.toFixed(1) : String(rounded);
+  if (!Number.isInteger(rounded)) return String(rounded);
+  return /[.eE]/.test(size.text) ? rounded.toFixed(1) : String(rounded);
 }
 
 /**
@@ -162,7 +161,8 @@ export function judgeEdit(input: {
     const value = listed.get(param.name)?.value;
     if (size === undefined || typeof value !== "number" || !Number.isFinite(value))
       return { kind: "other" };
-    const text = scriptText(size, value);
+    // SolidCraft lists every length in millimetres, whatever unit the parameter shows.
+    const text = scriptText(size, size.unit === "in" ? value / 25.4 : value);
     if (text !== size.text) changes.push({ size, text });
   }
   return changes.length === 0 ? { kind: "none" } : { kind: "sizes", changes };

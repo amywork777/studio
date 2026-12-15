@@ -86,6 +86,18 @@ describe("judgeEdit", () => {
     expect(judgeEdit({ before, after: featured, sizes, listed: listed(40) }).kind).toBe("other");
   });
 
+  it("writes an inch script's size in inches, though SolidCraft lists it in millimetres", () => {
+    const inches = editorSizes([traced("WIDTH", "2.0", "in")]);
+    const was = designText({ name: "a", stepFile: "a.step", step: "S", sizes: inches });
+    const after = JSON.stringify({
+      ...JSON.parse(was),
+      params: [{ name: "WIDTH", expr: "3 in", unit: "in", model: false }],
+    });
+    expect(
+      judgeEdit({ before: was, after, sizes: inches, listed: listed(76.19999999999999) }),
+    ).toMatchObject({ kind: "sizes", changes: [{ text: "3.0" }] });
+  });
+
   it("reads the same number written another way as no edit", () => {
     const after = withParams([{ name: "WIDTH", expr: "4 cm", unit: "mm", model: false }]);
     expect(judgeEdit({ before, after, sizes, listed: listed(40) }).kind).toBe("none");
