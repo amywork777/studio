@@ -5,6 +5,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { NewTemplate } from "./newTemplates";
+import { showInFolderInput } from "./folderLabel";
 import { humanName } from "./partNames";
 import { readStudioImport } from "./studioImportBridge";
 import { useStudioProjectsList } from "./useStudioProjects";
@@ -81,7 +82,7 @@ export function useDocumentTemplates(environmentId: EnvironmentId): {
     if (folder === null) return;
     // Made first, empty, so there is a folder to open and drop templates into.
     if (bridge !== null) await bridge.copy([], folder);
-    await openInEditor({ environmentId, input: { cwd: folder, editor: "file-manager" } });
+    await openInEditor({ environmentId, input: showInFolderInput(folder, "folder") });
   };
   return {
     folder,

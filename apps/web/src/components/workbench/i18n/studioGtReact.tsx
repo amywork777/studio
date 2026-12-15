@@ -58,13 +58,13 @@ const brandGT = (gt: GTFunction): GTFunction => {
   return branded;
 };
 
-export function useGT(...args: Parameters<typeof useT3GT>): GTFunction {
-  return brandGT(useT3GT(...args));
+export function useGT(source?: Parameters<typeof useT3GT>[0]): GTFunction {
+  return brandGT(useT3GT(source));
 }
 
 // gt-react's own useMessages, over the useGT above.
-export function useMessages(...args: Parameters<typeof useT3GT>) {
-  const realGT = useT3GT(...args);
+export function useMessages(source?: Parameters<typeof useT3GT>[0]) {
+  const realGT = useT3GT(source);
   let messages = brandedMessages.get(realGT);
   if (messages === undefined) {
     const gt = brandGT(realGT);

@@ -238,6 +238,11 @@ describe("VcsProcess.run", () => {
         "fatal: update_ref failed for ref 'refs/t3/checkpoints/x': cannot update ref 'refs/t3/checkpoints/x': couldn't write '/Volumes/share/.git/refs/t3/checkpoints/x.lock'",
       fsyncMethods: ["batch", "writeout-only"],
     },
+    {
+      stderr:
+        "error: unable to write file /r/.git/objects/pack/pack-1a.pack: No such file or directory\nfatal: unable to rename temporary file to '/r/.git/objects/pack/pack-1a.pack'",
+      fsyncMethods: ["batch", "fsync"],
+    },
   ] as const)(
     "falls back to writeout-only only for unsupported flushes on macOS ($fsyncMethods): $stderr",
     ({ stderr, fsyncMethods, ...scenario }) =>

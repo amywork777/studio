@@ -37,7 +37,8 @@ export function usePendingStart(
     const begin = () => {
       const composer = composerRef.current;
       if (composer === null) {
-        if (++waited < FRAMES) frame = requestAnimationFrame(begin);
+        waited += 1;
+        if (waited < FRAMES) frame = requestAnimationFrame(begin);
         return;
       }
       const start = takePendingStart(folder);

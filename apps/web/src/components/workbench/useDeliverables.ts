@@ -8,11 +8,11 @@ import { serverEnvironment } from "~/state/server";
 import { shellEnvironment } from "~/state/shell";
 import { studioProjectsEnvironment } from "~/state/studioProjects";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { folderLabel } from "./folderLabel";
+import { folderLabel, showInFolderInput } from "./folderLabel";
 
 /**
  * The Overview's Export (`deliverables.ts`): one press writes it, a toast says how it went, and
- * Show in Finder opens the zip. One at a time, as each export runs the CAD tools.
+ * Show in Finder selects the zip. One at a time, as each export runs the CAD tools.
  */
 export function useDeliverables(environmentId: EnvironmentId) {
   const pack = useAtomCommand(studioProjectsEnvironment.deliverablesPack, { reportFailure: false });
@@ -59,7 +59,7 @@ export function useDeliverables(environmentId: EnvironmentId) {
             actionProps: {
               children: label,
               onClick: () =>
-                void openInEditor({ environmentId, input: { cwd: zip, editor: "file-manager" } }),
+                void openInEditor({ environmentId, input: showInFolderInput(zip, "file") }),
             },
           }
         : {}),

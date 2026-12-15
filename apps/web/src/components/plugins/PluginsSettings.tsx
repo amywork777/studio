@@ -128,7 +128,11 @@ function PluginsSettings({ environmentId }: { environmentId: EnvironmentId }) {
     setActionError(null);
     setPending((current) => ({ ...current, [key]: label }));
     const result = await action();
-    setPending(({ [key]: _done, ...rest }) => rest);
+    setPending((current) => {
+      const rest = { ...current };
+      delete rest[key];
+      return rest;
+    });
     if (result._tag === "Success") return;
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       setActionError(failureMessage(result));

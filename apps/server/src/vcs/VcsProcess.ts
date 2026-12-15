@@ -310,6 +310,24 @@ export const make = Effect.gen(function* () {
 
     let result = yield* spawn(input, baseError);
 
+    // Git 2.54 batch fsync moves a big file's unfinished pack away when the same add also
+    // writes loose objects, then fails to publish it; per-object fsync does not.
+    if (
+      result.code !== null &&
+      result.code !== 0 &&
+      input.command === "git" &&
+      input.args.includes(BATCH_FSYNC_ARG) &&
+      /unable to rename temporary file to '[^'\r\n]+\.pack'/.test(result.stderr)
+    ) {
+      result = yield* spawn(
+        {
+          ...input,
+          args: input.args.map((arg) => (arg === BATCH_FSYNC_ARG ? FULL_FSYNC_ARG : arg)),
+        },
+        baseError,
+      );
+    }
+
     if (
       hostPlatform === "darwin" &&
       input.operation === CHECKPOINT_CAPTURE_OPERATION &&
