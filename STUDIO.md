@@ -909,10 +909,9 @@ as they were.
   through `/api/v1/local/edit/change` (refused when the file changed since it was read), the part
   rebuilt and handed back, and the AI hears of it as a Hand edit note. Anything else changed there
   (a feature, a parameter added, the body moved) is undone with a line saying so, and the script
-  changed elsewhere (the AI, the code) comes back on its own. `PluginViewPanel.tsx` chooses it;
+  changed elsewhere (the AI, the code) is built and comes back on its own. `PluginViewPanel.tsx` chooses it;
   `components/workbench/solidcraft/partEditorSync.ts` keeps the two in step. Not yet: features
-  drawn in SolidCraft written as build123d, parts over 1 MB as STEP, a part opened by its document
-  id, or the web client (the editor is served by Studio's own web app, same origin, so it reaches
+  drawn in SolidCraft written as build123d, parts over 1 MB as STEP, or the web client (the editor is served by Studio's own web app, same origin, so it reaches
   `window.solidcraft`). **Setup:** `scripts/studio-solidcraft-web.sh` builds SolidCraft (MIT OR
   Apache-2.0) at a pinned commit of its main (0.65.0-dev) into `apps/web/public/solidcraft` (ignored by git). It
   needs rustup and about 25 minutes on a 14-core Mac (the app is about 270 MB), and builds it with every brand-licensed icon (LICENSE-BRAND)
