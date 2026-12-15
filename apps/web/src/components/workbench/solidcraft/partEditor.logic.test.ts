@@ -66,7 +66,15 @@ describe("judgeEdit", () => {
   ];
 
   it("reads a changed size as the number to write", () => {
-    const after = withParams([{ name: "WIDTH", expr: "55 mm", unit: "mm", model: false }]);
+    // SolidCraft names the bodies a feature made on recompute: not an edit.
+    const recomputed = JSON.parse(before).features.map((feature: object) => ({
+      ...feature,
+      body_names: ["a"],
+    }));
+    const after = withParams(
+      [{ name: "WIDTH", expr: "55 mm", unit: "mm", model: false }],
+      recomputed,
+    );
     expect(judgeEdit({ before, after, sizes, listed: listed(55) })).toMatchObject({
       kind: "sizes",
       changes: [{ text: "55.0" }],

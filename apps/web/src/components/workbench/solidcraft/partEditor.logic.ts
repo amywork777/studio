@@ -131,6 +131,14 @@ export function scriptText(size: EditorSize, value: number): string {
   return /[.eE]/.test(size.text) ? rounded.toFixed(1) : String(rounded);
 }
 
+// What SolidCraft writes onto a feature itself on recompute (the bodies it made), not an edit.
+const DERIVED_FEATURE_KEYS = new Set(["body_names"]);
+
+const featuresText = (design: Design) =>
+  JSON.stringify(design.features ?? [], (key, value: unknown) =>
+    DERIVED_FEATURE_KEYS.has(key) ? undefined : value,
+  );
+
 /**
  * The edit between the design handed over (`before`) and SolidCraft's design now (`after`), with
  * its user parameters as listed: only sizes changed (each with the number to write), anything else
@@ -145,7 +153,7 @@ export function judgeEdit(input: {
   const before = parsed(input.before);
   const after = parsed(input.after);
   if (before === null || after === null) return { kind: "other" };
-  if (JSON.stringify(before.features) !== JSON.stringify(after.features)) return { kind: "other" };
+  if (featuresText(before) !== featuresText(after)) return { kind: "other" };
   const names = (design: Design) =>
     (design.params ?? [])
       .map((param) => param.name)
