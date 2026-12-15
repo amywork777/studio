@@ -2,8 +2,9 @@
 # Builds SolidCraft's browser app (MIT OR Apache-2.0, https://github.com/tangency-labs/solidcraft) at a
 # pinned commit into apps/web/public/solidcraft, where Studio's part editor frames it (`?embed=editor`).
 # SolidCraft's code is built as it is; three things differ from their release, all in the build copy:
-#   - every brand-licensed icon master (crates/look/icons/design/svg, LICENSE-BRAND) is a placeholder,
-#     and the page carries no SolidCraft name, logo or app icon (the brand licence needs permission);
+#   - every brand-licensed icon master (crates/look/icons/design/svg, LICENSE-BRAND) is Studio's own
+#     (`studio-solidcraft-icons.ts`: lucide's where it has one, drawn for Studio where not), and the
+#     page carries no SolidCraft name, logo or app icon (the brand licence needs permission);
 #   - no anonymous usage statistics (`usage-stats` off): Studio itself sends only its own counts (law 9);
 #   - the splash does not hold for its logo's animation.
 # Needs git, curl, rustup (SolidCraft pins its own Rust) and about 10 GB free. A cold build took 25
@@ -37,12 +38,9 @@ if ! trunk --version 2>/dev/null | grep -q "$TRUNK_VERSION"; then
   curl -fsSL "https://github.com/trunk-rs/trunk/releases/download/v$TRUNK_VERSION/trunk-$triple.tar.gz" | tar -xz -C "$WORK/bin" trunk
 fi
 
-# Placeholder icons: every master keeps its name (aliases and accents name them), drawn as one square.
-PLACEHOLDER='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M14 14L50 14L50 50L14 50Z" fill="none" stroke="currentColor" stroke-width="4"/></svg>'
-find "$SRC/crates/look/icons/design/svg" -name '*.svg' -print0 | while IFS= read -r -d '' svg; do
-  printf '%s\n' "$PLACEHOLDER" >"$svg"
-done
-printf '%s\n' "$PLACEHOLDER" >"$SRC/assets/styles/web/loading-logo.svg"
+# Studio's icons: every master keeps its name (aliases and accents name them); a name Studio has no
+# icon for stops the build. The loading logo is Studio's mark.
+node "$HERE/scripts/studio-solidcraft-icons.ts" "$SRC"
 
 # The page: no SolidCraft name or app icon, no telemetry, no splash hold.
 page="$SRC/apps/solidcraft-web/index.html"
@@ -71,6 +69,8 @@ cp -R "$SRC/dist/web/." "$OUT/"
 rm -f "$OUT/manifest.webmanifest" "$OUT/sw.js"
 rm -rf "$OUT/icons"
 cp "$SRC/LICENSE-MIT" "$SRC/LICENSE-APACHE" "$SRC/NOTICE" "$OUT/"
+# The icons drawn from lucide's (ISC).
+cp "$(dirname "$(node -p 'require.resolve("lucide-react/package.json", { paths: [process.argv[1]] })' "$HERE/apps/web")")/LICENSE" "$OUT/LICENSE-lucide"
 printf '%s\n' "$REV" >"$OUT/REVISION"
 printf '*\n' >"$OUT/.gitignore" # built, never committed
 echo "SolidCraft $REV built into $OUT"

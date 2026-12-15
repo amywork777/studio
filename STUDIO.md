@@ -914,9 +914,11 @@ as they were.
   drawn in SolidCraft written as build123d, parts over 1 MB as STEP, or the web client (the editor is served by Studio's own web app, same origin, so it reaches
   `window.solidcraft`). **Setup:** `scripts/studio-solidcraft-web.sh` builds SolidCraft (MIT OR
   Apache-2.0) at a pinned commit of its main (0.65.0-dev) into `apps/web/public/solidcraft` (ignored by git). It
-  needs rustup and about 25 minutes on a 14-core Mac (the app is about 270 MB), and builds it with every brand-licensed icon (LICENSE-BRAND)
-  as a placeholder, without SolidCraft's name or app icon on the page and without its usage
-  statistics (law 9). Without that build, parts open in edit mode as before. The build is the same
+  needs rustup and about 25 minutes on a 14-core Mac (the app is about 270 MB). It builds it with
+  Studio's icons in place of every brand-licensed one (LICENSE-BRAND): `studio-solidcraft-icons.ts`
+  draws each of SolidCraft's icon names in Studio's look, lucide's shapes where lucide has the thing
+  and CAD ones drawn for Studio where not, in one colour, and stops on a name it has no icon for.
+  The page carries Studio's mark, not SolidCraft's name or app icon, and no usage statistics (law 9). Without that build, parts open in edit mode as before. The build is the same
   for Mac and Windows; it was run on a Mac only, and the part editor was tried on the Mac's
   desktop app only.
 - **SolidCraft, on request.** `STUDIO_SOLIDCRAFT=1`, with SolidCraft (a parametric CAD engine,
