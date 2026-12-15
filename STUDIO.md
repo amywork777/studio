@@ -899,6 +899,27 @@ as they were.
   edge, an extrude can end Up To Surface or Up To Vertex, and a revolve and a drafted extrude are
   previewed as they will be made. In a sketch, Convert Entities brings the model's edges in, held On
   Edge so they follow the part as it changes.
+- **Part editor (SolidCraft's editor, a proof of concept).** In CAD layout, a part with a script
+  beside it opens in SolidCraft's browser editor (`?embed=editor`: no app bar, no start page, and no
+  agent chat, which SolidCraft compiles out of its browser build) in place of edit mode, with CAD
+  viewer and Back to the part editor to move between them. AI layout keeps the CAD view. The script stays the
+  source (law 3): Studio builds the part as usual, exports it as STEP into the project's `.studio/`
+  and hands SolidCraft one Import feature holding that STEP, with the script's named sizes (the
+  tracer's `params`) as user parameters. A size changed there is written into the script, one number,
+  through `/api/v1/local/edit/change` (refused when the file changed since it was read), the part
+  rebuilt and handed back, and the AI hears of it as a Hand edit note. Anything else changed there
+  (a feature, a parameter added, the body moved) is undone with a line saying so, and the script
+  changed elsewhere (the AI, the code) comes back on its own. `PluginViewPanel.tsx` chooses it;
+  `components/workbench/solidcraft/partEditorSync.ts` keeps the two in step. Not yet: features
+  drawn in SolidCraft written as build123d, parts over 1 MB as STEP, a part opened by its document
+  id, or the web client (the editor is served by Studio's own web app, same origin, so it reaches
+  `window.solidcraft`). **Setup:** `scripts/studio-solidcraft-web.sh` builds SolidCraft (MIT OR
+  Apache-2.0) at a pinned commit of its main (0.65.0-dev) into `apps/web/public/solidcraft` (ignored by git). It
+  needs rustup and about 25 minutes on a 14-core Mac (the app is about 270 MB), and builds it with every brand-licensed icon (LICENSE-BRAND)
+  as a placeholder, without SolidCraft's name or app icon on the page and without its usage
+  statistics (law 9). Without that build, parts open in edit mode as before. The build is the same
+  for Mac and Windows; it was run on a Mac only, and the part editor was tried on the Mac's
+  desktop app only.
 - **SolidCraft, on request.** `STUDIO_SOLIDCRAFT=1`, with SolidCraft (a parametric CAD engine,
   Apache-2.0) in Applications, adds `studio-plugins/solidcraft`: its engine headless per thread
   behind an editor page of its own, for `.sc` and `.solidcraft` designs (the overview lists a design
