@@ -26,6 +26,8 @@ export interface PartState {
 export interface PartService {
   readonly state: (body: Record<string, unknown>) => Promise<PartState | null>;
   readonly change: (body: Record<string, unknown>) => Promise<PartState | null>;
+  /** Builds the part from its script as it is now (a script changed outside the editor). */
+  readonly rebuild: () => Promise<void>;
   /** The part's document as STEP text, once the engine has built it. */
   readonly step: (
     state: PartState,
@@ -90,7 +92,8 @@ export class PartEditorSync {
       if (revision !== this.handed.revision) return this.edited();
       const state = await this.service.state({ file: this.file, files: this.files });
       if (state === null || state.unchanged === true) return;
-      this.events.status({ kind: "syncing", what: "The script changed; showing it" });
+      this.events.status({ kind: "syncing", what: "The script changed; building it" });
+      await this.service.rebuild();
       await this.show(state);
     });
   }

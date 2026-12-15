@@ -6,7 +6,12 @@ import type { PluginAppSurface } from "~/rightPanelStore";
 import { TitleBlock } from "../workbench/TitleBlock";
 import { pluginFileHandlers } from "@t3tools/client-runtime/state/plugins";
 import { useSimpleView } from "../workbench/simpleView";
-import { PartEditor, PartEditorBar, usePartEditable } from "../workbench/solidcraft/PartEditor";
+import {
+  PartEditor,
+  PartEditorBar,
+  usePartEditable,
+  usePartScript,
+} from "../workbench/solidcraft/PartEditor";
 import { useOpenInWorkbench, useSwapViewForDocument } from "../workbench/useOpenInWorkbench";
 import { pluginEnvironment } from "~/state/plugins";
 import { useEnvironmentQuery } from "~/state/query";
@@ -64,13 +69,20 @@ export default function PluginViewPanel(props: {
   const cadPluginId =
     plugins === undefined ? undefined : pluginFileHandlers(plugins, "part.step")[0]?.pluginId;
   const simple = useSimpleView();
+  const script = usePartScript({
+    environmentId: props.environmentId,
+    file,
+    source: surface.arguments.source,
+    folder: workspace ?? props.workspaceRoot,
+    mutationId: props.workspaceMutationId,
+  });
   const editable = usePartEditable(
     props.environmentId,
     props.threadId,
-    !simple && file !== undefined && surface.pluginId === cadPluginId ? file : null,
+    !simple && script !== undefined && surface.pluginId === cadPluginId ? script : null,
   );
   const [inViewer, setInViewer] = useState(false);
-  if (editable === true && !inViewer && file !== undefined) {
+  if (editable === true && !inViewer && script !== undefined) {
     return (
       <>
         <TitleBlock
@@ -84,7 +96,7 @@ export default function PluginViewPanel(props: {
           key={surface.id}
           environmentId={props.environmentId}
           threadId={props.threadId}
-          file={file}
+          file={script}
           front={props.front ?? true}
           onAddContext={props.onAddContext}
           onShowViewer={() => setInViewer(true)}

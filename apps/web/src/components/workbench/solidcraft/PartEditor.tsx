@@ -9,6 +9,7 @@ import { pluginEnvironment } from "~/state/plugins";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { useProjectModels } from "../useFolderModels";
 import { useCadService, type CadPost } from "../useVersions";
 import type { ListedParameter } from "./partEditor.logic";
 import {
@@ -131,6 +132,10 @@ export function PartEditor(props: {
     const service: PartService = {
       state: async (body) => asState(await post("/api/v1/local/edit/state", body)),
       change: async (body) => asState(await post("/api/v1/local/edit/change", body)),
+      // As New part builds a script (`buildPart`): the engine does not build on a file's change.
+      rebuild: async () => {
+        await post("/api/v1/local/edit/change", { file, build: true });
+      },
       step: async (state) => {
         if (state.document === undefined || state.root === undefined)
           return { error: "The part has no build to show yet." };
@@ -272,4 +277,27 @@ export function usePartEditable(
     };
   }, [file, ready]);
   return file !== null && known?.file === file ? known.editable : null;
+}
+
+/**
+ * The script of the part a CAD tab shows: its file, or for a tab that opens a model by its
+ * document id (a new part's), that model's script as the project's model list holds it.
+ */
+export function usePartScript(input: {
+  readonly environmentId: EnvironmentId;
+  readonly file: string | undefined;
+  readonly source: unknown;
+  readonly folder: string | undefined;
+  readonly mutationId?: string | null | undefined;
+}): string | undefined {
+  const id = input.file === undefined && typeof input.source === "string" ? input.source : null;
+  const folder = id === null ? undefined : input.folder?.replace(/[\\/]+$/, "");
+  const models = useProjectModels({
+    environmentId: input.environmentId,
+    folders: folder === undefined ? [] : [folder],
+    mutationId: input.mutationId,
+  });
+  if (id === null || folder === undefined) return input.file;
+  const model = models.get(folder)?.find((entry) => entry.id === id);
+  return model === undefined ? undefined : `${folder}/${model.script}`;
 }

@@ -11,15 +11,16 @@ import {
 
 /**
  * The CAD service as its edit routes answer for one script (`cad/edit/service.py`): named sizes read
- * from the text, a change written at the literal's place and refused when the file moved on, and the
- * part "built" as a STEP that records the sizes it was made from.
+ * from the text, a change written at the literal's place (and built) and refused when the file
+ * moved on, and the part's last build as a STEP that records the sizes it was made from. A script
+ * written outside the editor is built only when asked.
  */
 function cadService(initial: string) {
-  const project = { script: initial };
+  const project = { script: initial, built: initial };
   const hash = (text: string) =>
     `h${[...text].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7)}`;
-  const read = (): PartState => {
-    const params = project.script.split("\n").flatMap((line, index) => {
+  const read = (script = project.script): PartState => {
+    const params = script.split("\n").flatMap((line, index) => {
       const found = /^([A-Z_][A-Z0-9_]*) = ([0-9.]+)/.exec(line);
       if (found === null) return [];
       const [, name = "", text = ""] = found;
@@ -64,14 +65,18 @@ function cadService(initial: string) {
       const from = /^[0-9.]+/.exec(row.slice(at))?.[0] ?? "";
       lines[Number(line) - 1] = row.slice(0, at) + String(body.text) + row.slice(at + from.length);
       project.script = lines.join("\n");
+      project.built = project.script;
       const name = row.split(" ")[0];
       return {
         ...read(),
         change: { name, from, to: body.text, file: "parts/plate.py", line: Number(line) },
       };
     },
+    rebuild: async () => {
+      project.built = project.script;
+    },
     step: async () => ({
-      text: `ISO-10303-21; built from ${read()
+      text: `ISO-10303-21; built from ${read(project.built)
         .params?.map((p) => `${p.name}=${p.text}`)
         .join(",")}`,
     }),
