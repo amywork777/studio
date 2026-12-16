@@ -83,6 +83,16 @@ export function createBridge() {
       post({ method: "ui/notifications/initialized", params: {} });
       return context;
     },
+    async readChunk(uri: string): Promise<string> {
+      const result = await request<ToolResult & { contents?: { blob: string }[] }>(
+        "resources/read",
+        { uri },
+      );
+      const blob = result.contents?.[0]?.blob;
+      if (blob === undefined)
+        throw new Error(result.content?.[0]?.text || "Missing SolidCraft runtime.");
+      return blob;
+    },
     /** A tool on this page's server; its structured reply, or an Error with the tool's message. */
     async call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
       const result = await request<ToolResult>("tools/call", { name, arguments: args });

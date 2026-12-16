@@ -1,3 +1,5 @@
+import { useScriptPart } from "../workbench/solidcraft/useScriptPart";
+import type { ScriptPart } from "../workbench/solidcraft/scriptPart";
 import { viewFailure, viewFailureRequest } from "../workbench/cadToolsCause";
 import { partLabel } from "../workbench/partNames";
 import { hasEngineeringSurfaces, isEngineeringInterface } from "../workbench/studioInterface";
@@ -23,6 +25,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { readMcpAppCsp } from "@t3tools/shared/mcpApp";
 import * as Schema from "effect/Schema";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { APP_BASE_NAME, APP_VERSION } from "~/branding";
@@ -129,6 +132,7 @@ type Loaded =
  */
 export function PluginViewFrame(props: {
   readonly target: PluginViewTarget;
+  readonly scriptPart?: ScriptPart;
   /** Sends text to the thread as the user, after the user approves it. */
   readonly onSendMessage?: ((text: string) => Promise<void>) | undefined;
   /**
@@ -267,7 +271,18 @@ export function PluginViewFrame(props: {
   }, [document_]);
 
   // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
-  const editLayout = viewerEditLayout(useSimpleView());
+  const simple = useSimpleView();
+  const add = props.onAddContext;
+  const note = useStableCallback((text: string) =>
+    add?.([{ type: "text", text, _meta: { "openai/title": "Hand edit · SolidCraft" } }]),
+  );
+  const { part, setModel } = useScriptPart(
+    target,
+    props.editStateKey,
+    !simple,
+    add ? note : undefined,
+  );
+  const editLayout = viewerEditLayout(simple || part !== null);
   // Studio: where a reference opens this part's view (`workbench/references/viewerFocus.ts`), and
   // its script, where no feature of the part holds the cited line.
   const focus = useViewerFocus(props.focusPlace);
@@ -393,6 +408,15 @@ export function PluginViewFrame(props: {
       // The user opened this view of a plugin they installed, so its calls to
       // its own server run without a prompt each.
       callTool: async (input) => {
+        const editor = latest.current.props.scriptPart;
+        if (editor) {
+          const structuredContent = await editor.call(input.name, input.arguments ?? {});
+          return { content: [], structuredContent };
+        }
+        if (input.name === "cad_sync") {
+          const model = input.arguments?.model;
+          setModel(typeof model === "string" && !input.arguments?.closed ? model : null);
+        }
         const result = (await call("tools/call", {
           name: input.name,
           arguments: input.arguments,
@@ -591,14 +615,33 @@ export function PluginViewFrame(props: {
         </div>
       ) : (
         <>
-          {"srcdoc" in frame ? (
+          {"srcdoc" in frame && !props.scriptPart ? (
             // Outside the desktop app a view has no origin of its own, so views that start
             // workers from blob: URLs (the CAD viewer does) fail to load their content.
             <p className="text-muted-foreground border-b px-3 py-1.5 text-xs">
               If this view stays blank, open it in the {APP_BASE_NAME} desktop app.
             </p>
           ) : null}
+          {part && props.front !== false ? (
+            <div className="absolute inset-0 z-10 flex flex-col bg-background">
+              <PluginViewFrame
+                key={part.document}
+                scriptPart={part}
+                target={{
+                  environmentId: target.environmentId,
+                  threadId: target.threadId,
+                  pluginId: target.pluginId,
+                  server: "solidcraft",
+                  tool: "script_editor",
+                  title: "SolidCraft",
+                  resourceUri: "ui://studio/solidcraft",
+                  arguments: {},
+                }}
+              />
+            </div>
+          ) : null}
           <iframe
+            inert={part !== null}
             ref={frameRef}
             aria-label={target.title}
             className="block min-h-0 w-full flex-1 border-0"

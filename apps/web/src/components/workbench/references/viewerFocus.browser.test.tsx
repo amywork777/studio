@@ -10,7 +10,29 @@ const mocks = vi.hoisted(() => ({
     _tag: "Success" as const,
     value: { html: "<html></html>", csp: undefined, toolInput: {}, toolResult: undefined },
   }),
-  request: async () => ({ _tag: "Success" as const, value: { result: {} } }),
+  request: async ({
+    input,
+  }: {
+    input: { params: { name: string; arguments: { body?: string } } };
+  }) => {
+    const { name, arguments: args } = input.params;
+    if (name === "cad_http" && args.body) {
+      const { file } = JSON.parse(atob(args.body));
+      const body = btoa(
+        JSON.stringify({
+          ok: true,
+          document: file,
+          files: { "part.py": "revision" },
+          components: file === "assembly" ? [{}] : [],
+        }),
+      );
+      return {
+        _tag: "Success" as const,
+        value: { result: { structuredContent: { status: 200, body } } },
+      };
+    }
+    return { _tag: "Success" as const, value: { result: {} } };
+  },
 }));
 vi.mock("~/state/plugins", () => ({
   // No plugins listed: a script the view sends back to opens as a document, as it would with them.
@@ -31,6 +53,7 @@ vi.mock("../../plugins/pluginViewHost", async (importOriginal) => ({
 }));
 
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { setSimpleView } from "../simpleView";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
 import { useViewerFocusStore, viewerFocusOf } from "./viewerFocus";
 
@@ -144,4 +167,36 @@ it("opens the part's script at the cited line when the view finds no feature the
   expect(tabs().surfaces).toEqual([
     expect.objectContaining({ relativePath: "parts/bracket.py", revealLine: 3 }),
   ]);
+});
+
+it("opens SolidCraft over the synced part and gives Quick Edit and assemblies their viewer back", async () => {
+  setup();
+  setSimpleView(false);
+  await using screen = await render(
+    <PluginViewFrame target={target} editStateKey="part" onAddContext={() => {}} />,
+  );
+  await settle();
+  const frame = screen.container.querySelector("iframe");
+  const send = (method: string, params: unknown) =>
+    act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame?.contentWindow ?? null,
+          data: { jsonrpc: "2.0", method, params, ...(method === "tools/call" ? { id: 1 } : {}) },
+        }),
+      );
+    });
+  const sync = (model: string) => send("tools/call", { name: "cad_sync", arguments: { model } });
+  const editor = () => screen.container.querySelector('iframe[aria-label="SolidCraft"]');
+  await send("studio/notifications/edit-state", { editable: true, busy: false });
+  await sync("part");
+  await vi.waitFor(() => expect(editor()).not.toBeNull());
+  expect(frame?.inert).toBe(true);
+  await act(async () => setSimpleView(true));
+  expect(editor()).toBeNull();
+  expect(frame?.inert).toBe(false);
+  await sync("assembly");
+  await act(async () => setSimpleView(false));
+  await settle();
+  expect(editor()).toBeNull();
 });

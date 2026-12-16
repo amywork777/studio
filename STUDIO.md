@@ -822,7 +822,14 @@ as they were.
   it touches; a shape said as what it is on the face, so a rectangle drawn on a face slanted to the
   view is the polygon of its four corners there), as a text part after the references, in every way
   Quick Edit goes.
-- **Edit mode in the CAD view.** A model with a part script beside it opens in edit mode, the full
+- **Edit a part in SolidCraft.** With CAD tools shown, a script-backed part opens in Studio's
+  SolidCraft editor. Double-click a named parameter or a dimension on the model, enter a number
+  and press Enter. Text2CAD changes the source number, rebuilds the part and queues a Hand edit
+  note for the agent's next turn. Edits to the script reload the sizes, timeline and model.
+  Structural changes in the editor are discarded. Ask the agent to change the features instead.
+  Hide CAD tools returns to the Text2CAD viewer for Quick Edit. Assemblies and documents without
+  a part script keep their existing viewer.
+- **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its
   features numbered as SolidWorks numbers them, and the selected feature's inputs, each with the
@@ -862,8 +869,7 @@ as they were.
   routes, and `commands.py`, which matches a selection to the part by its geometry and writes a
   command's line); the frame is `text-to-cad/packages/ui/src/renderers/xbf/edit/`. The CAD skill's
   `references/edit-mode.md` tells the agent how to write parts that edit well.
-- **Hide CAD tools.** One view: a part opens with its CAD tools (the full workspace, edit mode),
-  where the pick bar's Quick Edit opens Quick Edit. Hide CAD tools on Studio's bar (Show CAD tools
+- **Hide CAD tools.** Hide CAD tools on Studio's bar (Show CAD tools
   once hidden; `workbench/CadToolsButton.tsx`) puts them away: the viewer's ai layout, text-to-cad's
   view exactly as it ships, where a selection opens Quick Edit. Either way a selection goes to the
   agent. One choice for the person, across projects, kept on this device (`studio:simple-view`,
@@ -899,35 +905,24 @@ as they were.
   edge, an extrude can end Up To Surface or Up To Vertex, and a revolve and a drafted extrude are
   previewed as they will be made. In a sketch, Convert Entities brings the model's edges in, held On
   Edge so they follow the part as it changes.
-- **Part editor (SolidCraft's editor, a proof of concept).** In CAD layout, a part with a script
-  beside it opens in SolidCraft's browser editor (`?embed=editor`: no app bar, no start page, and no
-  agent chat, which SolidCraft compiles out of its browser build) in place of edit mode, with CAD
-  viewer and Back to the part editor to move between them. AI layout keeps the CAD view. The script stays the
-  source (law 3): Studio builds the part as usual, exports it as STEP into the project's `.studio/`
-  and hands SolidCraft one Import feature holding that STEP, with the script's named sizes (the
-  tracer's `params`) as user parameters. A size changed there is written into the script, one number,
-  through `/api/v1/local/edit/change` (refused when the file changed since it was read), the part
-  rebuilt and handed back, and the AI hears of it as a Hand edit note. Anything else changed there
-  (a feature, a parameter added, the body moved) is undone with a line saying so, and the script
-  changed elsewhere (the AI, the code) is built and comes back on its own. `PluginViewPanel.tsx` chooses it;
-  `components/workbench/solidcraft/partEditorSync.ts` keeps the two in step. Not yet: features
-  drawn in SolidCraft written as build123d, parts over 1 MB as STEP, or the web client (the editor is served by Studio's own web app, same origin, so it reaches
-  `window.solidcraft`). **Setup:** `scripts/studio-solidcraft-web.sh` builds SolidCraft (MIT OR
-  Apache-2.0) at a pinned commit of its main (0.65.0-dev) into `apps/web/public/solidcraft` (ignored by git). It
-  needs rustup and about 25 minutes on a 14-core Mac (the app is about 270 MB). It builds it with
-  Studio's icons in place of every brand-licensed one (LICENSE-BRAND): `studio-solidcraft-icons.ts`
-  draws each of SolidCraft's icon names in Studio's look, lucide's shapes where lucide has the thing
-  and CAD ones drawn for Studio where not, in one colour, and stops on a name it has no icon for.
-  The page carries Studio's mark, not SolidCraft's name or app icon, and no usage statistics (law 9). Without that build, parts open in edit mode as before. The build is the same
-  for Mac and Windows; it was run on a Mac only, and the part editor was tried on the Mac's
-  desktop app only.
-- **SolidCraft, on request.** `STUDIO_SOLIDCRAFT=1`, with SolidCraft (a parametric CAD engine,
-  Apache-2.0) in Applications, adds `studio-plugins/solidcraft`: its engine headless per thread
-  behind an editor page of its own, for `.sc` and `.solidcraft` designs (the overview lists a design
-  and its STEP as one part). `STUDIO_SOLIDCRAFT_APP=1` bridges it to the SolidCraft app instead.
-  Bundled plugins come from several marketplace folders (`T3CODE_PLUGIN_MARKETPLACE`, separated as
-  PATH is), and one whose folder changed is updated at the next start, so its tools and views are
-  listed again; one the app stops offering is uninstalled, and offered again if it is offered again.
+- **SolidCraft runtime.** This editor uses the OCCT adapter from SolidCraft's
+  `occt-naming-fix` branch. With the OCCT C API shim in `OCCT_CAPI_LIB_DIR`, build there with
+  `cargo build --locked -j 2 -p solidcraft-cli -p solidcraft-kernel --bin solidcraft-cli --features solidcraft-kernel/backend-occt`.
+  Copy `target/debug/solidcraft-cli` to `~/.local/share/studio/solidcraft-occt/` and on Mac put
+  `libocct_capi.dylib` and its matching OCCT libraries in `lib/` beside it.
+  Record the SolidCraft commit in `revision` beside the CLI. From Studio, run
+  `scripts/studio-solidcraft-web.sh ~/code/solidcraft-occt` with the Rust target
+  `wasm32-unknown-unknown` and the wasm-bindgen CLI version in SolidCraft's Cargo.lock
+  (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts
+  and shaders and all files listed in the crates' package-inputs.txt. Restart Studio.
+  The app-only MCP server (`scripts/studio_solidcraft.py`) checks the native CLI's OCCT
+  route and serves the compressed local editor in bounded chunks. The native CLI converts
+  a temporary STEP export and evaluates sizes. The web editor uses SolidCore to display
+  the resulting SolidCraft design in its non-persistent editor mode. Its tree contains the
+  imported part. Dimensions shows the script's features and sketch information from the
+  Text2CAD trace. A single numeric change goes through the edit service with the file hashes
+  from that trace. Other design changes reload the projection. The project has no second
+  editable design and the agent keeps Text2CAD's skills and tools.
 - **Setup, as a CAD tool shows it.** Under the project's name, its units, material (from a library
   of common grades, or any name typed), process and quantity. Picking a value sends the request
   to the chat ("Change the project's material to PETG."); the agent changes the project's

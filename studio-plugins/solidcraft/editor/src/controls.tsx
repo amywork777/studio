@@ -104,9 +104,24 @@ export function EditableValue(props: {
 }
 
 export function featureIcon(kind: string): ReactNode {
-  const props = { size: 14, "aria-hidden": true } as const;
+  const props = { size: 15, strokeWidth: 1.5, "aria-hidden": true } as const;
   if (kind === "Sketch") return <PencilRuler {...props} />;
-  if (/extrude/i.test(kind)) return <Box {...props} />;
+  if (/extrude/i.test(kind))
+    return (
+      <svg
+        {...props}
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <path d="m3 11 9-4 9 4-9 4zM3 11v6l9 4 9-4v-6m-9 4v6M12 10V2m-3 3 3-3 3 3" />
+      </svg>
+    );
+  if (/box/i.test(kind)) return <Box {...props} />;
   if (/revolve/i.test(kind)) return <RotateCw {...props} />;
   if (/hole|thread/i.test(kind)) return <CircleDot {...props} />;
   if (/pattern/i.test(kind)) return <Grid3x3 {...props} />;

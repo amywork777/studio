@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -206,7 +207,12 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
         if path.is_file() and path.name not in ("plugin.json", "marketplace.json"):
             shutil.copy2(path, plugin / ".codex-plugin" / path.name)
     write_json(plugin / ".codex-plugin" / "plugin.json", manifest)
-    write_json(plugin / "codex.mcp.json", {"mcpServers": {"cad": server(python)}})
+    here = Path(__file__).resolve().parent
+    shutil.copy2(here / "studio_solidcraft.py", plugin)
+    subprocess.run(["node", str(here / "editor-pages.ts"), str(plugin / "editor.html")], check=True)
+    editor = {"command": python, "args": ["-P", "-B", "${PLUGIN_ROOT}/studio_solidcraft.py"],
+              "env": dict(SERVER_ENV)}
+    write_json(plugin / "codex.mcp.json", {"mcpServers": {"cad": server(python), "solidcraft": editor}})
     refuse_installs(plugin)
     return manifest["name"]
 
