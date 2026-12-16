@@ -53,15 +53,25 @@ function semantic(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) => !["camera", "view", "selection", "revision"].includes(key))
+      .filter(([key, item]) =>
+        key === "view"
+          ? !!(item && typeof item === "object" && "three_d" in item && item.three_d)
+          : !["camera", "selection", "revision"].includes(key),
+      )
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, item]) => [key, semantic(item)]),
+      .map(([key, item]) => [key, key === "view" ? { three_d: true } : semantic(item)]),
   );
 }
 
 export function nativeDelta(before: string, after: string, bindings: NativeBindings): NativeDelta {
   const original = JSON.parse(before);
   const current = JSON.parse(after);
+  // Drawing sheets are native workspace state, not build123d solid features.
+  for (const document of [original, current]) {
+    delete document.drawings;
+    delete document.next_id;
+    delete document.next_component_color_index;
+  }
   const changes: {
     name: string;
     expression: string;

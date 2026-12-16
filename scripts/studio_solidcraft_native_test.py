@@ -20,6 +20,22 @@ def plate():
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_unconsumed_sketch_stays_in_native_history(self):
+        from studio_solidcraft import cli, invoke
+        trace = plate()
+        extra = copy.deepcopy(trace['sketches'][0])
+        extra.update(name='Extra sketch', line=12, consumed=None)
+        trace['sketches'].append(extra)
+        trace['features'].append({'kind': 'Sketch', 'key': 'sketch@plate.py:12', 'file': 'plate.py', 'line': 12})
+        result = projection(trace)
+        with tempfile.TemporaryDirectory() as tmp:
+            commands, native = Path(tmp)/'commands.json', Path(tmp)/'native.json'
+            commands.write_text(json.dumps(result['commands']))
+            invoke(cli(), 'run', str(commands), '--save', str(native))
+            features = json.loads(native.read_text())['features']
+            self.assertEqual([f['type'] for f in features], ['sketch', 'extrude', 'sketch'])
+            self.assertEqual(features[-1]['name'], 'Extra sketch')
+
     def test_builds_actual_native_sketch_and_extrude(self):
         from studio_solidcraft import cli, invoke
         result = projection(plate())

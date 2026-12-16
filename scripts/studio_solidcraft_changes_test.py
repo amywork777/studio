@@ -30,6 +30,18 @@ class NativeChanges(unittest.TestCase):
         with self.assertRaises(ValueError):
             classify({}, before, hostile, self.bindings, replay=replay)
 
+    def test_finishing_edit_tolerates_roundoff_but_not_changed_reference(self):
+        before = {'features': [{'id': 4, 'type': 'fillet', 'radius': 'sc_radius', 'edge_refs': [{'max': [0.0, 20.0, 4.000000000000001]}]}]}
+        after = copy.deepcopy(before)
+        after['features'][0].update(radius='0.8', edge_refs=[{'max': [0.0, 20.0, 4.0]}])
+        trace = {'features': [{'key': 'part.py:12', 'edit': {'values': {'radius': '1'}}}]}
+        bindings = {'features': {'4': {'key': 'part.py:12'}}}
+        change = classify(trace, before, after, bindings)['change']
+        self.assertEqual(change['command']['inputs']['radius'], '0.8')
+        after['features'][0]['edge_refs'][0]['max'][2] = 4.1
+        with self.assertRaises(ValueError):
+            classify(trace, before, after, bindings)
+
     def test_native_extrude_distance(self):
         old = {'features': [{'id': 2, 'type': 'extrude', 'extent': {'distance': '4', 'direction': 'negative'}}]}
         new = copy.deepcopy(old)
@@ -46,6 +58,27 @@ class NativeChanges(unittest.TestCase):
         trace = {'params': [{'id': 'part.py:4:8', 'name': 'SPACING', 'text': '50.0', 'value': 50}]}
         bindings = {'parameters': {'alias': {'literal': 'part.py:4:8'}}}
         self.assertEqual(classify(trace, before, after, bindings)['note'], 'Changed SPACING from 50.0 to 60 in SolidCraft.')
+
+    def test_session_drawings_do_not_block_geometry_edits(self):
+        after = {**copy.deepcopy(self.old), 'drawings': [{'id': 9, 'sheets': []}]}
+        self.assertEqual(classify({}, self.old, after, self.bindings), {'unchanged': True})
+        after['params'][0]['expr'] = '6'
+        self.assertEqual(classify({}, self.old, after, self.bindings)['change'], {'literal': 'part.py:4:8', 'text': '6.0'})
+
+    def test_palette_allocator_is_not_a_model_edit(self):
+        after = {**copy.deepcopy(self.old), 'next_component_color_index': 7}
+        self.assertEqual(classify({}, self.old, after, self.bindings), {'unchanged': True})
+        after['params'][0]['expr'] = '6'
+        self.assertEqual(classify({}, self.old, after, self.bindings)['change']['text'], '6.0')
+
+    def test_sketch_palette_display_is_not_geometry_but_3d_mode_is(self):
+        before = {'features': [{'type': 'sketch', 'sketch': {'points': []}}]}
+        after = copy.deepcopy(before)
+        after['features'][0]['sketch']['view'] = {'slice': True, 'hide_grid': True}
+        self.assertEqual(classify({}, before, after), {'unchanged': True})
+        after['features'][0]['sketch']['view']['three_d'] = True
+        with self.assertRaises(ValueError):
+            classify({}, before, after)
 
     def test_view_does_not_write_source(self):
         after = {**self.old, 'visibility': {'hidden_bodies': ['Body1']}}

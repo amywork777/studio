@@ -88,10 +88,20 @@ async function load(next: ScriptSnapshot) {
     part?.path === next.path
       ? await app.request<Record<string, unknown>>("ui.camera")
       : { fit: true };
+  let design = next.design;
+  if (part?.path === next.path) {
+    const previous = JSON.parse((await app.request<{ text: string }>("document.export")).text);
+    if (previous.drawings?.length) {
+      // Preserve session drawing sheets while their source model is regenerated.
+      const projected = JSON.parse(design);
+      projected.drawings = previous.drawings;
+      design = JSON.stringify(projected);
+    }
+  }
   const timing = (window.__solidcraftLoad ??= {});
   timing.importStart = performance.now();
   const { errors } = await app.request<{ errors: number }>("document.import", {
-    text: next.design,
+    text: design,
     name: next.name,
   });
   if (errors) throw new Error("SolidCraft could not rebuild the native features.");

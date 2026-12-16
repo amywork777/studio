@@ -51,11 +51,32 @@ def cli():
     return program
 
 
+_HELPERS = ("studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
+            "studio_solidcraft_history_writeback", "studio_solidcraft_native", "studio_solidcraft_changes")
+_HELPER_IDENTITY = None
+_HELPER_MODULES = {}
+
+
 def local_module(name):
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    global _HELPER_IDENTITY, _HELPER_MODULES
+    if name not in _HELPERS:
+        raise ValueError("Unknown SolidCraft helper.")
+    identity = tuple(_fingerprint(Path(__file__).with_name(item + ".py")) for item in _HELPERS)
+    # Tracing a script evicts modules outside its baseline. Content fingerprints
+    # alone do not prove our helpers are still registered (or still our modules).
+    if identity != _HELPER_IDENTITY or any(sys.modules.get(item) is not _HELPER_MODULES.get(item) or item not in _HELPER_MODULES for item in _HELPERS):
+        for item in _HELPERS:
+            sys.modules.pop(item, None)
+        # Fixed sibling paths only: -P remains enabled and no project directory is
+        # added to sys.path. Register before execution for ordinary sibling imports.
+        for item in _HELPERS:
+            spec = importlib.util.spec_from_file_location(item, Path(__file__).with_name(item + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[item] = module
+            spec.loader.exec_module(module)
+        _HELPER_MODULES = {item: sys.modules[item] for item in _HELPERS}
+        _HELPER_IDENTITY = identity
+    return sys.modules[name]
 
 
 _DESIGNS = OrderedDict()
@@ -80,6 +101,7 @@ def _design_key(document, trace, values, labels, program):
     runtime = program.parent
     inputs = [Path(__file__), Path(__file__).with_name("studio_solidcraft_native.py"), program,
               runtime / "revision", runtime / "web/solidcraft.js", runtime / "web/solidcraft_bg.wasm.gz"]
+    inputs.extend(Path(__file__).with_name(name + ".py") for name in _HELPERS)
     inputs.extend(sorted((runtime / "lib").glob("*")))
     identity = [(str(path), _fingerprint(path)) for path in inputs if not path.is_dir()]
     return hashlib.sha256(json.dumps([document, trace, values, labels, identity, "occt"],

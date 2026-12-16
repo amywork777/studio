@@ -49,11 +49,41 @@ def projection(trace, steps=None, *, bindings_only=False):
     for number, feature in enumerate(trace['features']):
         if feature.get('suppressed'):
             raise Unsupported('Suppressed source features are not supported yet.')
+        if feature['kind'] == 'Pattern':
+            if not bindings_only:
+                from studio_solidcraft_history_writeback import pattern_projection
+                name, params = pattern_projection(feature, trace, features)
+                command(name, params)
+            features[str(next_id)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            next_id += 1
+            continue
+        if feature['kind'] in ('Fillet', 'Chamfer'):
+            row = rows[feature['key']]
+            field = 'radius' if feature['kind'] == 'Fillet' else 'distance'
+            label = 'Radius' if field == 'radius' else 'Distance'
+            matches = [(i, item) for i, item in enumerate(row['inputs']) if item['label'] == label]
+            if len(matches) != 1:
+                raise Unsupported('Finishing size has no unique source binding.')
+            index, item = matches[0]
+            value = parameter(f'sc_f{number}_{field}', expression(item), binding(item, row, index))
+            if not bindings_only:
+                from studio_solidcraft_finishing import finishing_projection
+                if steps is None:
+                    raise Unsupported('Finishing projection requires executed edge selections.')
+                name, params = finishing_projection(feature, row, steps)
+                params[field] = value
+                command(name, params)
+            features[str(next_id)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            next_id += 1
+            continue
         if feature['kind'] == 'Hole':
             if steps is None and not bindings_only:
                 raise Unsupported('Hole projection requires the exact executed cutter placement.')
             row = rows[feature['key']]
             edit = feature.get('edit', {})
+            if edit.get('command') != 'hole':
+                from studio_solidcraft_history_writeback import pattern_seed_hole_edit
+                edit = pattern_seed_hole_edit(feature, row)
             if edit.get('command') != 'hole' or edit.get('values', {}).get('type') != 'simple':
                 raise Unsupported('Only simple cylindrical holes round-trip currently.')
             params = {'name': feature.get('named') or 'Hole', 'type': 'simple', 'targets': ['Part']}
@@ -86,10 +116,11 @@ def projection(trace, steps=None, *, bindings_only=False):
             next_id += 1
             features[str(hid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
             continue
-        if feature['kind'] not in ('Boss-Extrude', 'Cut-Extrude'):
+        standalone = feature['kind'] == 'Sketch'
+        if feature['kind'] not in ('Sketch', 'Boss-Extrude', 'Cut-Extrude', 'Boss-Revolve', 'Cut-Revolve'):
             raise Unsupported(f"Native projection does not support {feature['kind']} yet.")
-        row = rows[feature['key']]
-        candidates = [s for s in trace['sketches'] if s.get('consumed') == row['key']]
+        row = rows.get(feature['key'], {'key': feature['key'], 'inputs': []})
+        candidates = [s for s in trace['sketches'] if s['file'] == feature['file'] and s['line'] == feature['line']] if standalone else [s for s in trace['sketches'] if s.get('consumed') == row['key']]
         if len(candidates) != 1:
             raise Unsupported('An extrusion must consume exactly one traced sketch.')
         view = candidates[0]
@@ -97,7 +128,7 @@ def projection(trace, steps=None, *, bindings_only=False):
         if not state or state.get('errors'):
             raise Unsupported('Sketch did not solve.')
         sid, eid = next_id, next_id + 1
-        next_id += 2
+        next_id += 1 if standalone else 2
         points = [{'id': 'origin' if p['id'] == 'Origin' else p['id'], 'pos': [p['x'], p['y']], 'fixed': p['fixed']} for p in state['points']]
         pi = {p['id']: i for i, p in enumerate(state['points'])}
         ci = {c['id']: i for i, c in enumerate(state['curves'])}
@@ -131,11 +162,11 @@ def projection(trace, steps=None, *, bindings_only=False):
         for di, d in enumerate(state['dimensions']):
             kind, refs = d['kind'], d['refs']
             index = next((i for i, x in enumerate(row['inputs']) if x['label'] == f"{d['id']}@{view['name']}"), None)
-            if index is None:
+            if index is None and not standalone:
                 raise Unsupported('Sketch dimension has no source input binding.')
             sign = d.get('data', {}).get('sign', 1) if kind in ('horizontal_distance', 'vertical_distance') else 1
             formula = expression(d)
-            name = parameter(f'sc_s{sid}_d{di+1}', formula if sign == 1 else f'-({formula})', binding(d, row, index, sign))
+            name = parameter(f'sc_s{sid}_d{di+1}', formula if sign == 1 else f'-({formula})', (binding(d, row, index, sign) if not standalone or d.get('literal') else None))
             data = {'param': name, 'value': d['value'] * sign}
             if kind == 'length':
                 constraint('length', l=ci[refs[0]], **data)
@@ -159,14 +190,25 @@ def projection(trace, steps=None, *, bindings_only=False):
         sketch = {'points': points, 'curves': curves, 'constraints': constraints, 'counters': {'p': len(points), 'l': len(curves), 'a': len(curves), 'c': len(curves), 'k': len(constraints)}}
         plane = {'type': 'placed', 'origin': frame['origin'], 'x_dir': frame['x'], 'y_dir': frame['y']}
         command('timeline.add', {'feature': {'id': sid, 'name': view['name'], 'type': 'sketch', 'plane': plane, 'sketch': sketch, 'suppressed': False}})
+        if standalone:
+            features[str(sid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            continue
+        if feature['kind'] in ('Boss-Revolve', 'Cut-Revolve'):
+            from studio_solidcraft_history_writeback import revolve_projection
+            name, params = revolve_projection(feature, row, view, sid, steps)
+            command(name, params)
+            features[str(sid)] = {'key': row['key'], 'file': view['file'], 'line': view['line'], 'kind': 'Sketch'}
+            features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            continue
         height = row['inputs'][0]
         if height['label'] != 'Height' or not math.isfinite(height['value']) or height['value'] == 0:
             raise Unsupported('Only finite distance extrusions are supported.')
         scale = -1 if height['value'] < 0 else 1
         expr = expression(height)
         distance = parameter(f'sc_f{eid}_depth', f'-({expr})' if scale == -1 else expr, binding(height, row, 0, scale))
-        operation = 'cut' if feature['kind'] == 'Cut-Extrude' else ('new_body' if number == 0 else 'join')
-        command('timeline.add', {'feature': {'id': eid, 'name': feature.get('named') or f"{feature['kind']} {number+1}", 'type': 'extrude', 'sketch': sid, 'extent': {'convention': 'total_distance', 'direction': 'negative' if scale == -1 else 'positive', 'distance': distance}, 'operation': operation, 'profiles': {'type': 'all'}, 'body_names': ['Part'] if number == 0 else [], 'participants': [] if number == 0 else ['Part'], 'suppressed': False}})
+        first_body = not any(item['kind'] != 'Sketch' for item in features.values())
+        operation = 'cut' if feature['kind'] == 'Cut-Extrude' else ('new_body' if first_body else 'join')
+        command('timeline.add', {'feature': {'id': eid, 'name': feature.get('named') or f"{feature['kind']} {number+1}", 'type': 'extrude', 'sketch': sid, 'extent': {'convention': 'total_distance', 'direction': 'negative' if scale == -1 else 'positive', 'distance': distance}, 'operation': operation, 'profiles': {'type': 'all'}, 'body_names': ['Part'] if first_body else [], 'participants': [] if first_body else ['Part'], 'suppressed': False}})
         features[str(sid)] = {'key': row['key'], 'file': view['file'], 'line': view['line'], 'kind': 'Sketch'}
         features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
     if not features:

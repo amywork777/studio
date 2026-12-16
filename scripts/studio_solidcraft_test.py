@@ -12,6 +12,20 @@ import studio_solidcraft as editor
 
 
 class EditorRuntime(unittest.TestCase):
+    def test_helpers_reload_after_tracer_evicts_module_registry(self):
+        import sys
+        first = editor.local_module('studio_solidcraft_changes')
+        sys.modules.pop('studio_solidcraft_changes')
+        loaded = editor.local_module('studio_solidcraft_changes')
+        self.assertIs(loaded, sys.modules['studio_solidcraft_changes'])
+        self.assertTrue(callable(loaded.classify))
+        # A project may also reuse a helper's module name. Never return that module.
+        sys.modules['studio_solidcraft_changes'] = type(first)('studio_solidcraft_changes')
+        loaded = editor.local_module('studio_solidcraft_changes')
+        self.assertTrue(callable(loaded.classify))
+        self.assertEqual(Path(loaded.__file__).resolve(), Path(editor.__file__).with_name('studio_solidcraft_changes.py').resolve())
+
+
     def test_never_uses_stock_cli(self):
         editor.cli.cache_clear()
         self.addCleanup(editor.cli.cache_clear)

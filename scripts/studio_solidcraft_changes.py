@@ -19,8 +19,17 @@ def number(value):
 
 def semantic(document):
     result = copy.deepcopy(document)
-    for key in ('visibility', 'camera', 'view', 'selected', 'next_id', 'name'):
+    for key in ('visibility', 'camera', 'view', 'selected', 'next_id', 'name', 'drawings', 'next_component_color_index'):
         result.pop(key, None)
+    for feature in result.get('features', []):
+        sketch = feature.get('sketch') if feature.get('type') == 'sketch' else None
+        if isinstance(sketch, dict) and isinstance(sketch.get('view'), dict):
+            # Palette display options are session presentation; 3D sketch mode is
+            # retained because it changes what geometry the editor can create.
+            three_d = sketch['view'].get('three_d', False)
+            sketch.pop('view')
+            if three_d:
+                sketch['view'] = {'three_d': True}
     if isinstance(result.get('kernel'), dict):
         result['kernel'].pop('names', None)
     return result
@@ -68,23 +77,54 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
                 label = source.get('name', p['name']) if source else p['name']
                 previous = source.get('text', source.get('value')) if source else original[p['name']]['expr']
                 return {'change': {**operation, 'text': str(value)}, 'note': f"Changed {label} from {previous} to {value:g} in SolidCraft."}
+    from studio_solidcraft_history_writeback import classify_history
+    history = classify_history(trace, a, b, bindings)
+    if history is not None:
+        return history
     previous = a.get('features', [])
     following = b.get('features', [])
     added = following[len(previous):]
     if len(previous) == len(following):
-        differing = [(left, right) for left, right in zip(previous, following) if left != right]
+        differing = [(left, right) for left, right in zip(previous, following) if not equivalent(left, right)]
         if len(differing) == 1:
             left, right = differing[0]
             binding = bindings.get('features', {}).get(str(left.get('id')))
+            if binding and left.get('type') in ('fillet', 'chamfer') and right.get('type') == left.get('type'):
+                field = 'radius' if left['type'] == 'fillet' else 'distance'
+                candidate = copy.deepcopy(b)
+                candidate['features'][previous.index(left)][field] = left.get(field)
+                if equivalent(candidate, a):
+                    value = number(right[field])
+                    if value <= 0:
+                        raise ValueError('Finishing size must be positive.')
+                    source_feature = next((f for f in trace.get('features', []) if f['key'] == binding['key']), None)
+                    if source_feature is None:
+                        raise ValueError('The finishing source feature changed.')
+                    inputs = {**source_feature.get('edit', {}).get('values', {}), field: str(value)}
+                    return {'change': {'command': {'command': left['type'], 'replace': {'row': binding['key']}, 'inputs': inputs}}, 'note': f"Changed {left['type']} {field} to {value:g}."}
             if binding and left.get('type') == 'extrude' and right.get('type') == 'extrude':
                 candidate = copy.deepcopy(b)
                 index = previous.index(left)
                 replacement = candidate['features'][index]
                 replacement.setdefault('extent', {})['distance'] = left.get('extent', {}).get('distance')
-                if candidate == a:
+                if equivalent(candidate, a):
                     distance = number(right.get('extent', {}).get('distance'))
                     sign = -1 if right.get('extent', {}).get('direction') == 'negative' else 1
                     return {'change': {'input': {'row': binding['key'], 'index': 0}, 'text': str(sign * distance)}}
+    if following[:len(previous)] == previous and added and added[0].get('type') == 'sketch':
+        from studio_solidcraft_sketch_writeback import proposal
+        candidate = copy.deepcopy(b)
+        candidate['features'] = previous
+        existing = {p['name'] for p in a.get('params', [])}
+        owned = {name for f in added for name in f.get('param_names', [])}
+        owned.update(c['param'] for c in added[0].get('sketch', {}).get('constraints', []) if c.get('param'))
+        if any(p['name'] not in existing | owned for p in b.get('params', [])):
+            raise ValueError('The new sketch changes unrelated parameters.')
+        candidate['params'] = [p for p in candidate.get('params', []) if p['name'] in existing]
+        if candidate != a:
+            raise ValueError('The new sketch changes unrelated native state.')
+        operation = proposal(trace, document, added, {p['name']: p['expr'] for p in b.get('params', [])})
+        return {'change': operation, 'note': 'Added a native sketch and its supported feature to the script.'}
     if following[:len(previous)] == previous and len(added) == 1:
         feature = added[0]
         candidate = copy.deepcopy(b)
@@ -94,6 +134,21 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
         candidate['params'] = [p for p in candidate.get('params', []) if p['name'] not in names]
         if candidate != a:
             raise ValueError('The native edit changes more than one feature; atomic write-back is not supported yet.')
+        if feature.get('type') in ('extrude', 'revolve'):
+            from studio_solidcraft_sketch_writeback import proposal
+            sketch = next((f for f in previous if f.get('id') == feature.get('sketch') and f.get('type') == 'sketch'), None)
+            mapped = bindings.get('features', {}).get(str(feature.get('sketch')))
+            if sketch is None or not mapped or mapped.get('kind') != 'Sketch':
+                raise ValueError('The feature sketch has no source mapping.')
+            operation = proposal(trace, document, [sketch, feature], {p['name']: p['expr'] for p in b.get('params', [])}, existing_sketch=mapped)
+            return {'change': operation, 'note': f"Added a native {feature['type']} from its source sketch."}
+        if feature.get('type') == 'pattern':
+            from studio_solidcraft_history_writeback import pattern_command
+            return {'change': {'command': pattern_command(feature, bindings, trace)}, 'note': 'Added a native pattern to the script.'}
+        if feature.get('type') in ('fillet', 'chamfer'):
+            from studio_solidcraft_finishing import finishing_command
+            shape = source_shape(trace, document)
+            return {'change': {'command': finishing_command(feature, shape)}, 'note': f"Added a native {feature['type']} to the script."}
         if feature.get('type') == 'hole':
             shape = source_shape(trace, document)
             return {'change': {'command': hole_command(feature, shape)}, 'note': 'Added a native hole to the script.'}

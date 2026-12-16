@@ -79,3 +79,36 @@ it("requires kernel verification when a dimension edit also moves solved sketch 
     types: ["sketch"],
   });
 });
+
+it("keeps drawing sheets separate from solid feature writeback", () => {
+  const before = JSON.stringify({ params: [{ name: "T", expr: "4" }], features: [], next_id: 2 });
+  const withDrawing = {
+    params: [{ name: "T", expr: "4" }],
+    features: [],
+    next_id: 9,
+    drawings: [{ id: 8, name: "Sheet 1" }],
+  };
+  const bindings = { parameters: { T: { literal: "part.py:4:2" } } };
+  expect(nativeDelta(before, JSON.stringify(withDrawing), bindings)).toEqual({ kind: "unchanged" });
+  withDrawing.params[0]!.expr = "6";
+  expect(nativeDelta(before, JSON.stringify(withDrawing), bindings)).toMatchObject({
+    kind: "size",
+    expression: "6",
+  });
+});
+
+it("retains sketch 3D mode while ignoring palette display settings", () => {
+  const before = JSON.stringify({ features: [{ type: "sketch", view: { grid: true } }] });
+  expect(
+    nativeDelta(before, JSON.stringify({ features: [{ type: "sketch", view: { grid: false } }] }), {
+      parameters: {},
+    }).kind,
+  ).toBe("unchanged");
+  expect(
+    nativeDelta(
+      before,
+      JSON.stringify({ features: [{ type: "sketch", view: { three_d: true } }] }),
+      { parameters: {} },
+    ).kind,
+  ).toBe("structural");
+});
