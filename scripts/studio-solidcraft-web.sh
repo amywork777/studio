@@ -12,6 +12,6 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_DEBUG=0
 cargo build --locked -j2 --release -p solidcraft-web --no-default-features --features solidcore --target wasm32-unknown-unknown --bin solidcraft-web
-wasm-bindgen --target web --out-name solidcraft --out-dir "$runtime/web" \
+wasm-bindgen --target web --remove-name-section --remove-producers-section --out-name solidcraft --out-dir "$runtime/web" \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/solidcraft-web.wasm"
 gzip -f "$runtime/web/solidcraft_bg.wasm"

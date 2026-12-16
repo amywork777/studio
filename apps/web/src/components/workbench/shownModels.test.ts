@@ -19,6 +19,14 @@ const sync = (model: string, revision: string) => ({
 });
 
 describe("shown models", () => {
+  it("keeps a background viewer's sync from replacing the active part", () => {
+    noteViewCall(sync("/work/bracket.step", "1"));
+    noteViewCall({ ...sync("/work/assembly.step", "2"), front: false });
+    expect(shownView(ref)?.path).toBe("/work/bracket.step");
+    noteViewCall({ ...sync("/work/assembly.step", "2"), front: true });
+    expect(shownView(ref)?.path).toBe("/work/assembly.step");
+  });
+
   it("follows what the thread's viewer syncs, waking only on a change", () => {
     noteViewCall(sync("/work/bracket.step", "1"));
     const first = shownView(ref);

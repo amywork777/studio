@@ -29,6 +29,10 @@ export class StudioContext {
   }
 
   async sync(app: SolidCraft, part: ScriptSnapshot, busy: boolean) {
+    const epoch = this.host["studio/nativeLease"];
+    const scope = this.host["studio/nativeScope"];
+    const owns = () =>
+      epoch === this.host["studio/nativeLease"] && scope === this.host["studio/nativeScope"];
     const execute = <T>(command: string, params: Record<string, unknown> = {}) =>
       app.request<T>("engine.execute", { command, params });
     const focus = this.host["studio/focus"];
@@ -40,6 +44,7 @@ export class StudioContext {
       );
       if (match)
         await execute("select.set", { items: [{ type: "feature", id: Number(match[0]) }] });
+      if (!owns()) return;
       this.bridge.notify("studio/notifications/focus-taken", {
         nonce: focus.nonce,
         found: !!match,
@@ -61,6 +66,7 @@ export class StudioContext {
             "editor_source_selection",
             { selectors: faces },
           );
+          if (!owns()) return;
           await execute("select.set", {
             items: mapped.picks.map((pick) => ({ type: "face", body: "Part", point: pick.point })),
           });
@@ -69,6 +75,7 @@ export class StudioContext {
           console.warn("[SolidCraft] Source selection cannot be mapped", e);
         }
       } else if (matches.length) await execute("select.set", { items: matches });
+      if (!owns()) return;
       this.bridge.notify("studio/notifications/select-taken", {
         nonce: select.nonce,
         found: matches.length,
@@ -90,6 +97,7 @@ export class StudioContext {
         sketches: false,
       }),
     ]);
+    if (!owns()) return;
     this.bridge.notify("studio/notifications/edit-state", {
       editable: true,
       busy: busy || inspect.active_sketch != null,
@@ -107,12 +115,14 @@ export class StudioContext {
             "editor_selection",
             { picks },
           );
+          if (!owns()) return;
           this.mappedSelection = mapped.selection.map((item) => `${part.path}#${item.selector}`);
         } catch (e) {
           console.warn("[SolidCraft] Native selection cannot be mapped", e);
         }
       }
     }
+    if (!owns()) return;
     const focused = this.touched;
     this.touched = false;
     const reply = await this.bridge.call<{
@@ -134,14 +144,19 @@ export class StudioContext {
       },
       watch: { file: part.path },
     });
+    if (!owns()) return;
     for (const event of reply?.events ?? []) {
+      if (!owns()) return;
       if (event.type === "capture" && event.requestId) {
         try {
+          const png = await captureCanvas();
+          if (!owns()) return;
           await this.bridge.call("editor_capture_reply", {
             requestId: event.requestId,
-            png: await captureCanvas(),
+            png,
           });
         } catch (e) {
+          if (!owns()) return;
           await this.bridge.call("editor_capture_reply", {
             requestId: event.requestId,
             error: String(e),

@@ -1,18 +1,50 @@
-import asyncio,base64,time,json
+"""Capture the real Studio Electron window's content using its local CDP endpoint."""
+import argparse
+import asyncio
+import base64
+import json
 from pathlib import Path
+import time
+
 from playwright.async_api import async_playwright
-out=Path('/Users/amyzhou/Desktop/Code/studio-feedback-shots/solidcraft-workflow/walkthrough-raw')
-async def main():
- async with async_playwright() as p:
-  b=await p.chromium.connect_over_cdp('http://127.0.0.1:9347');page=next(pg for c in b.contexts for pg in c.pages if pg.url.startswith('t3code-dev:'));s=await page.context.new_cdp_session(page);start=time.time();n=0
-  (out/'start').write_text(str(start))
-  async def frame(e):
-   nonlocal n
-   n+=1;(out/f'{n:06}.jpg').write_bytes(base64.b64decode(e['data']))
-   with (out/'frames.jsonl').open('a') as f:f.write(json.dumps({'n':n,'t':time.time()-start})+'\n')
-   await s.send('Page.screencastFrameAck',{'sessionId':e['sessionId']})
-  s.on('Page.screencastFrame',frame)
-  await s.send('Page.startScreencast',{'format':'jpeg','quality':85,'maxWidth':1600,'maxHeight':1200,'everyNthFrame':2})
-  while not (out/'stop').exists():await asyncio.sleep(.2)
-  await s.send('Page.stopScreencast')
-asyncio.run(main())
+
+
+async def capture(out: Path, endpoint: str) -> None:
+    out.mkdir(parents=True)
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(endpoint)
+        page = next(
+            page for context in browser.contexts for page in context.pages
+            if page.url.startswith("t3code-dev:")
+        )
+        session = await page.context.new_cdp_session(page)
+        start = time.time()
+        (out / "start").write_text(str(start))
+        number = 0
+
+        async def frame(event):
+            nonlocal number
+            number += 1
+            (out / f"{number:06}.jpg").write_bytes(base64.b64decode(event["data"]))
+            with (out / "frames.jsonl").open("a") as log:
+                log.write(json.dumps({"n": number, "t": time.time() - start}) + "\n")
+            await session.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+
+        session.on("Page.screencastFrame", frame)
+        await session.send("Page.startScreencast", {
+            "format": "jpeg", "quality": 85, "maxWidth": 1600,
+            "maxHeight": 1200, "everyNthFrame": 2,
+        })
+        try:
+            while not (out / "stop").exists():
+                await asyncio.sleep(0.2)
+        finally:
+            await session.send("Page.stopScreencast")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="New folder for the screencast")
+    parser.add_argument("--endpoint", default="http://127.0.0.1:9347")
+    args = parser.parse_args()
+    asyncio.run(capture(args.output, args.endpoint))

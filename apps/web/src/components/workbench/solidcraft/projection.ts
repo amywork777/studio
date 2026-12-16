@@ -26,6 +26,7 @@ export interface NativeBindings {
   parameters: Record<
     string,
     {
+      expression?: string;
       literal?: string;
       dimension?: string;
       input?: { row: string; index: number };

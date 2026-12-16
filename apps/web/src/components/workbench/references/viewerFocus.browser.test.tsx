@@ -22,8 +22,8 @@ const mocks = vi.hoisted(() => ({
         JSON.stringify({
           ok: true,
           document: file,
-          files: { "part.py": "revision" },
-          components: file === "assembly" ? [{}] : [],
+          files: file === "unsupported" ? undefined : { "part.py": "revision" },
+          components: [],
         }),
       );
       return {
@@ -169,7 +169,7 @@ it("opens the part's script at the cited line when the view finds no feature the
   ]);
 });
 
-it("opens SolidCraft over the synced part and gives Quick Edit and assemblies their viewer back", async () => {
+it("opens SolidCraft over the synced part and gives Quick Edit and unsupported models their viewer back", async () => {
   setup();
   setSimpleView(false);
   await using screen = await render(
@@ -187,7 +187,7 @@ it("opens SolidCraft over the synced part and gives Quick Edit and assemblies th
       );
     });
   const sync = (model: string) => send("tools/call", { name: "cad_sync", arguments: { model } });
-  const editor = () => screen.container.querySelector('iframe[aria-label="SolidCraft"]');
+  const editor = () => screen.container.querySelector("[data-native-runtime-slot]");
   await send("studio/notifications/edit-state", { editable: true, busy: false });
   await sync("part");
   await vi.waitFor(() => expect(editor()).not.toBeNull());
@@ -195,7 +195,7 @@ it("opens SolidCraft over the synced part and gives Quick Edit and assemblies th
   await act(async () => setSimpleView(true));
   expect(editor()).toBeNull();
   expect(frame?.inert).toBe(false);
-  await sync("assembly");
+  await sync("unsupported");
   await act(async () => setSimpleView(false));
   await settle();
   expect(editor()).toBeNull();
@@ -209,14 +209,28 @@ it("opens a known model directly and covers the legacy viewer during script disc
     <PluginViewFrame target={direct} editStateKey="early-part" onAddContext={() => {}} />,
   );
   await vi.waitFor(() =>
-    expect(screen.container.querySelector('iframe[aria-label="SolidCraft"]')).not.toBeNull(),
+    expect(screen.container.querySelector("[data-native-runtime-slot]")).not.toBeNull(),
   );
   expect(
     screen.container.querySelector<HTMLIFrameElement>('iframe[aria-label="bracket.step"]')?.inert,
   ).toBe(true);
 });
 
-it("retains the native iframe when its tab moves behind another tab", async () => {
+it("keeps a read-only mesh view visible when it does not report an edit state", async () => {
+  setup();
+  setSimpleView(false);
+  const mesh = { ...target, title: "bracket.stl", file: "parts/bracket.stl" };
+  await using screen = await render(
+    <PluginViewFrame target={mesh} editStateKey="mesh" onAddContext={() => {}} />,
+  );
+  const frame = () =>
+    screen.container.querySelector<HTMLIFrameElement>('iframe[aria-label="bracket.stl"]');
+  await vi.waitFor(() => expect(frame()).not.toBeNull());
+  expect(frame()?.inert).toBe(false);
+  expect(screen.container.querySelector('[aria-label="Opening SolidCraft"]')).toBeNull();
+});
+
+it("retains the native slot when its tab moves behind another tab", async () => {
   setup();
   setSimpleView(false);
   const direct = { ...target, tool: "cad_open", arguments: { source: "part" } };
@@ -224,7 +238,7 @@ it("retains the native iframe when its tab moves behind another tab", async () =
   await using screen = await render(
     <PluginViewFrame target={direct} editStateKey="retained" onAddContext={add} front />,
   );
-  const editor = () => screen.container.querySelector('iframe[aria-label="SolidCraft"]');
+  const editor = () => screen.container.querySelector("[data-native-runtime-slot]");
   await vi.waitFor(() => expect(editor()).not.toBeNull());
   const original = editor();
   await screen.rerender(

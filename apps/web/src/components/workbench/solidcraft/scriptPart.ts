@@ -1,6 +1,7 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
 import { nativeDelta, type NativeBindings } from "./projection";
+import { sourceParameters } from "./sourceParameters";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
 
@@ -352,7 +353,12 @@ export class ScriptPart {
       this.bindings = { parameters: {} };
       console.warn("Native source bindings unavailable", error);
     }
-    return { ok: true, revision: this.revision, sourceFiles: this.trace.files };
+    return {
+      ok: true,
+      revision: this.revision,
+      sourceFiles: this.trace.files,
+      nativeReconcile: { parameters: sourceParameters(this.trace.params, this.bindings) },
+    };
   }
 
   private async updateExports(read: Trace, immediate = false) {

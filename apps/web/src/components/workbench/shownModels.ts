@@ -25,7 +25,7 @@ const sameView = (a: ShownView | undefined, b: ShownView) =>
   a.revision === b.revision;
 
 export function noteViewCall(call: PluginViewCall) {
-  if (call.threadId === null) return;
+  if (call.threadId === null || call.front === false) return;
   const shown = readViewSync(call);
   if (shown === null) return;
   const key = scopedThreadKey({ environmentId: call.environmentId, threadId: call.threadId });

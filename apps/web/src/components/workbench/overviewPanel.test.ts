@@ -206,6 +206,29 @@ describe("opening a file from the Overview", () => {
     stop();
   });
 
+  it("opens a mesh in the viewer even if its file metadata is already open", () => {
+    const plugins = [
+      {
+        id: "text-to-cad",
+        displayName: "text-to-cad",
+        enabled: true,
+        views: [
+          {
+            tool: "cad_open_file",
+            server: "cad",
+            title: "CAD",
+            resourceUri: "ui://cad/viewer",
+            entrypoints: [{ type: "file", extensions: ["stl"] }],
+          },
+        ],
+      },
+    ] as unknown as Parameters<typeof openPartInCad>[0];
+    expect(openPartInCad(undefined, THREAD, "parts/bracket.stl")).toBe(false);
+    expect(openFromOverview(plugins, THREAD, "parts/bracket.stl")).toBe(true);
+    expect(openFromOverview(plugins, THREAD, "parts/bracket.stl")).toBe(true);
+    expect(panel().surfaces.map((surface) => surface.kind)).toEqual(["file", "plugin-app"]);
+  });
+
   it("leaves a part picked anywhere else stepping back beside the chat", () => {
     showOverview(THREAD);
     openPartInCad(undefined, THREAD, "docs/prd.md");

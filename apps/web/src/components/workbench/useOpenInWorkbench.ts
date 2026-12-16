@@ -64,17 +64,22 @@ export function openInPanel(
   if (isDocumentId(path)) return openDocumentInPanel(plugins, threadRef, path);
   const panels = useRightPanelStore.getState();
   rememberRecentFile(threadRef, path);
+  const viewer = plugins === undefined ? undefined : pluginFileHandlers(plugins, path)[0];
   // A file already open, however its path was written (in the folder, in full, by the agent), or a
   // part's STEP shown by its built document, comes to the front in its own tab, not in a second one.
-  const open =
-    openPartTab(selectThreadRightPanelState(panels.byThreadKey, threadRef).surfaces, path) ??
-    undefined;
-  if (open !== undefined && (open.kind !== "file" || line === undefined)) {
+  // Source can open a binary file's metadata. That tab must not intercept an explicit viewer open.
+  const surfaces = selectThreadRightPanelState(panels.byThreadKey, threadRef).surfaces;
+  const open = openPartTab(
+    viewer !== undefined && line === undefined
+      ? surfaces.filter((surface) => surface.kind === "plugin-app")
+      : surfaces,
+    path,
+  );
+  if (open !== null && (open.kind !== "file" || line === undefined)) {
     panels.activateSurface(threadRef, open.id);
     return open.kind === "plugin-app";
   }
   // Every PDF and picture opens in the CAD view, to read as a page and mark up.
-  const viewer = plugins === undefined ? undefined : pluginFileHandlers(plugins, path)[0];
   if (viewer !== undefined) {
     panels.openPluginApp(threadRef, pluginAppSurface(viewer, path));
     return true;

@@ -22,9 +22,14 @@ def projection(trace, steps=None, *, bindings_only=False):
         commands.append({'command': name, 'params': params})
 
     def parameter(name, expression, binding=None):
+        # A Python parameter is one source-owned value, even when several sketch
+        # dimensions or feature depths refer to it. Native edits must retain that sharing.
+        source = known.get(str(expression))
+        if source and binding and binding.get('literal') == source['id'] and binding.get('scale', 1) == 1:
+            return str(expression)
         command('parameters.add', {'name': name, 'expression': str(expression), 'unit': ''})
         if binding:
-            parameters[name] = binding
+            parameters[name] = {**binding, **({'expression': str(expression)} if binding.get('row') or binding.get('input') else {})}
         return name
 
     for p in trace['params']:
@@ -46,10 +51,31 @@ def projection(trace, steps=None, *, bindings_only=False):
         return result
 
     rows = {r['key']: r for r in trace['rows']}
+    # An inline Plane.offset() is traced on the sketch's own line. It positions the
+    # sketch and has no separate solid feature. Carry its source formula into that plane.
+    sketch_sites = {(s['file'], s['line']): s for s in trace['sketches'] if s.get('consumed')}
+    offsets = {}
+    for feature in trace['features']:
+        site = feature['file'], feature['line']
+        if feature['kind'] != 'Plane' or site not in sketch_sites:
+            continue
+        row = rows[feature['key']]
+        items = [(i, item) for i, item in enumerate(row['inputs']) if item['label'] == 'Offset Distance']
+        frame = sketch_sites[site]['state']['frame']
+        traced = feature.get('plane', {})
+        if len(items) == 1 and all(
+            len(traced.get(axis, [])) == 3 and all(
+                math.isclose(a, b, abs_tol=1e-8) for a, b in zip(traced[axis], frame[axis])
+            )
+            for axis in ('origin', 'x', 'z')
+        ):
+            offsets[site] = row, *items[0]
     next_id = 1
     for number, feature in enumerate(trace['features']):
         if feature.get('suppressed'):
             raise Unsupported('Suppressed source features are not supported yet.')
+        if feature['kind'] == 'Plane' and (feature['file'], feature['line']) in offsets:
+            continue
         if feature['kind'] == 'Pattern':
             if not bindings_only:
                 from studio_solidcraft_history_writeback import pattern_projection
@@ -200,6 +226,12 @@ def projection(trace, steps=None, *, bindings_only=False):
         frame = state['frame']
         sketch = {'points': points, 'curves': curves, 'constraints': constraints, 'counters': {'p': len(points), 'l': len(curves), 'a': len(curves), 'c': len(curves), 'k': len(constraints)}}
         plane = {'type': 'placed', 'origin': frame['origin'], 'x_dir': frame['x'], 'y_dir': frame['y']}
+        offset = offsets.get((view['file'], view['line']))
+        if offset:
+            offset_row, index, item = offset
+            plane['origin'] = [a - b * item['value'] for a, b in zip(frame['origin'], frame['z'])]
+            distance = parameter(f'sc_s{sid}_offset', expression(item), binding(item, offset_row, index))
+            plane = {'type': 'offset', 'base': plane, 'distance': distance}
         command('timeline.add', {'feature': {'id': sid, 'name': view['name'], 'type': 'sketch', 'plane': plane, 'sketch': sketch, 'suppressed': False}})
         if standalone:
             features[str(sid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}

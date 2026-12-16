@@ -912,7 +912,7 @@ as they were.
   Copy `target/debug/solidcraft-cli` to `~/.local/share/studio/solidcraft-occt/` and on Mac put
   `libocct_capi.dylib` and its matching OCCT libraries in `lib/` beside it.
   Record the SolidCraft commit in `revision` beside the CLI. From Studio, run
-  `scripts/studio-solidcraft-web.sh ~/code/solidcraft-occt` with the Rust target
+  `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-occt` with the Rust target
   `wasm32-unknown-unknown` and the wasm-bindgen CLI version in SolidCraft's Cargo.lock
   (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts
   and shaders and all files listed in the crates' package-inputs.txt. Restart Studio.
@@ -920,8 +920,12 @@ as they were.
   route and serves the compressed local editor in bounded chunks. The native CLI compiles traced script operations into disposable native sketch and feature
   history. The web editor displays that history with SolidCraft's own browser, timeline and
   on-model dimension controls; Studio adds no Dimensions or Script panel. Source bindings map
-  native numeric changes through hash-checked, validated source edits. Each transaction refreshes
-  the target script's tracer context, including after switching parts. Native edits do not wait
+  native numeric changes through hash-checked, validated source edits. Explicit sketch dimensions
+  can share Python inputs across constraints, including values used inside loops and expressions
+  the tracer can invert unambiguously. Acknowledgment restores derived native expressions against
+  the exact saved document revision. A native Parameters dialog syncs after Apply and leaves the
+  source unchanged on Cancel. Each transaction refreshes the target script's tracer context,
+  including after switching parts. Native edits do not wait
   for OCCT export generation or replace the displayed native document. Background failures and
   unsupported geometry drift are logged; the native preview is retained. Sending an agent turn
   or exporting waits for supported native changes to reach the script, and fails rather than
@@ -932,7 +936,9 @@ as they were.
   one-sided partial revolves of polygonal profiles wholly on one side of their axis, supported
   rectangular/circular patterns, bounded dependent hole/fillet/chamfer deletion/reordering, and single-body healed
   Delete Face when OCCT confirms the source result matches. Structural insertion currently needs
-  a function returning a named body variable. Curved partial revolves, symmetric/two-sided sweeps,
+  a function returning a named body variable. New sketches can use offset planes or a uniquely
+  matched planar source face. Ambiguous face matches, curved faces and changes to a face's normal
+  require a new attachment. Curved partial revolves, symmetric/two-sided sweeps,
   arbitrary dependent history changes, lofts and sweeps do not round-trip. History changes preserve
   exclusive selector bundles and finishing aliases, and must match the native OCCT geometry before
   source is written. Shared selectors and arbitrary helper/control-flow dependencies are refused.
@@ -943,8 +949,10 @@ as they were.
   Native drawing definitions persist in a sibling `.solidcraft.json` project document with
   source hashes and atomic revision checks. This metadata file owns no geometry. Source-owned native
   assemblies retain component histories, shared instances, placements, grounding and copies of existing
-  definitions in executable Python. Rigid/revolute/slider/cylindrical frame joints and uniquely mapped
-  planar face mates persist and follow source dimension changes. Nested/imported definitions, picked
+  definitions in executable Python. Rigid, revolute, slider, cylindrical, pin-slot, planar and
+  ball frame joints and uniquely mapped planar face mates persist and follow source dimension
+  changes. New component definitions can serialize multiple sketch/extrude joins and cuts with
+  expressions that reference source-owned component parameters. Nested/imported definitions, picked
   cylindrical/edge attachments, existing `cad.mates` syntax and closed constraint loops remain
   unsupported. Specialty workspace state is not yet serialized. Existing regular
   same-stem STEP/STL/3MF exports regenerate after source changes; missing formats or differently

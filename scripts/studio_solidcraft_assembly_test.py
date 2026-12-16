@@ -94,7 +94,7 @@ class Assembly(unittest.TestCase):
 
     def test_native_frame_joints_roundtrip_and_agent_joint_offset_is_real_source(self):
         from studio_solidcraft import cli,invoke
-        for kind,values,flip in [('rigid',[],True),('revolute',[35],True),('slider',[4],True),('cylindrical',[25,4],True),('rigid',[],False),('revolute',[35],False),('slider',[4],False),('cylindrical',[25,4],False)]:
+        for kind,values,flip in [('pin_slot',[25,4],True),('planar',[3,4,25],True),('ball',[25,15,35],True),('pin_slot',[25,4],False),('planar',[3,4,25],False),('ball',[25,15,35],False),('rigid',[],True),('revolute',[35],True),('slider',[4],True),('cylindrical',[25,4],True),('rigid',[],False),('revolute',[35],False),('slider',[4],False),('cylindrical',[25,4],False)]:
             with self.subTest(kind=kind,flip=flip):
                 self.script.write_text(ASSEMBLY)
                 trace=self.trace();path,old,bindings=self.native(trace)
@@ -216,11 +216,72 @@ class Assembly(unittest.TestCase):
         finally:
             sys.path[:]=paths
 
+    def test_native_new_component_sketch_extrude_becomes_source_function(self):
+        from studio_solidcraft import cli,invoke
+        trace=self.trace();path,old,bindings=self.native(trace)
+        out=self.root/'new-component.json'
+        invoke(cli(),'exec','--in',str(path),'--save',str(out),'component.create',json.dumps({'name':'Spacer','grounded':False}))
+        state=json.loads(out.read_text());cid=state['components'][-1]['id'];start=state['next_id']
+        sketch=copy.deepcopy(old['features'][0]);extrude=copy.deepcopy(old['features'][1])
+        sketch.update(id=start,component=cid);extrude.update(id=start+1,component=cid,sketch=start)
+        extrude['extent']['distance']='6'
+        extrude['body_names']=['Spacer'];sketch.pop('param_names',None);extrude.pop('param_names',None)
+        for feature in (sketch,extrude):
+            invoke(cli(),'exec','--in',str(out),'--save',str(out),'timeline.add',json.dumps({'feature':feature}))
+        new=json.loads(out.read_text())
+        original_native=self.root/'component-numeric.json'
+        original_native.write_text(out.read_text())
+        new['params'].append({'name':'spacer_depth','expr':'6','unit':'mm'})
+        new['features'][-1]['extent']['distance']='spacer_depth'
+        new['features'][-1]['param_names']=['spacer_depth']
+        out.write_text(json.dumps(new))
+        trace=self.save_native(trace,old,new,bindings)
+        self.assertIn('def Spacer():',self.script.read_text())
+        rebuilt,reopened,_=self.native(trace,'new-definition-reopened')
+        self.assertEqual(len(reopened['components']),3)
+        self.compare(reopened)
+        a=json.loads(invoke(cli(),'exec','--in',str(original_native),'inspect.measure','{}'))
+        b=json.loads(invoke(cli(),'exec','--in',str(rebuilt),'inspect.measure','{}'))
+        self.assertAlmostEqual(a['total']['volume_mm3'],b['total']['volume_mm3'],places=5)
+        self.script.write_text(self.script.read_text().replace('amount=6.0','amount=9.0'))
+        trace=self.trace();agent,_,_=self.native(trace,'new-definition-agent')
+        c=json.loads(invoke(cli(),'exec','--in',str(agent),'inspect.measure','{}'))
+        self.assertAlmostEqual(c['total']['volume_mm3']-b['total']['volume_mm3'],600,places=5)
+
+    def test_actual_native_sketch_and_extrude_new_component(self):
+        from studio_solidcraft import cli,invoke
+        for distance,cut in [(6,False),('c1_H * 2',False),(6,True)]:
+            with self.subTest(distance=distance,cut=cut):
+                self.script.write_text(ASSEMBLY);(self.root/'base.py').write_text(BASE.replace('W=20','W=20\nH=3').replace('amount=3','amount=H'))
+                trace=self.trace();path,old,bindings=self.native(trace)
+                out=self.root/'actual-component.json'
+                commands=[('component.create',{'name':'Spacer','grounded':False}),
+                          ('sketch.create',{'plane':'XY','name':'Spacer profile'}),
+                          ('sketch.rectangle.two_point',{'p0':[0,0],'p1':[20,10]}),
+                          ('sketch.finish',{}),('solid.extrude',{'distance':distance,'body_name':'Spacer'})]
+                if cut:
+                    commands += [('sketch.create',{'plane':'XY','name':'Cut profile'}),
+                                 ('sketch.rectangle.two_point',{'p0':[2,2],'p1':[6,6]}),('sketch.finish',{}),
+                                 ('solid.extrude',{'distance':3,'operation':'cut','targets':['Spacer']})]
+                batch=self.root/'actual-commands.json';batch.write_text(json.dumps([{'command':c,'params':p} for c,p in commands]))
+                invoke(cli(),'run',str(batch),'--in',str(path),'--save',str(out),'--results')
+                new=json.loads(out.read_text());trace=self.save_native(trace,old,new,bindings)
+                rebuilt,reopened,_=self.native(trace,'actual-reopened')
+                a=json.loads(invoke(cli(),'exec','--in',str(out),'inspect.measure','{}'))
+                b=json.loads(invoke(cli(),'exec','--in',str(rebuilt),'inspect.measure','{}'))
+                self.assertAlmostEqual(a['total']['volume_mm3'],b['total']['volume_mm3'],places=5)
+                if isinstance(distance,str):
+                    self.assertIn('from base import H as c1_H',self.script.read_text())
+                    (self.root/'base.py').write_text(BASE.replace('W=20','W=20\nH=4').replace('amount=3','amount=H'))
+                    trace=self.trace();agent,_,_=self.native(trace,'shared-agent')
+                    c=json.loads(invoke(cli(),'exec','--in',str(agent),'inspect.measure','{}'))
+                    self.assertAlmostEqual(c['total']['volume_mm3']-b['total']['volume_mm3'],600,places=5)
+
     def test_unsupported_joint_is_refused_instead_of_baking_transform(self):
         from studio_solidcraft_assembly import native_spec
         trace=self.trace();_,native,bindings=self.native(trace)
-        native['assembly']={'joints':[{'kind':'ball'}]}
-        with self.assertRaisesRegex(ValueError,'frame joints'):
+        native['assembly']={'joints':[{'kind':'parallel'}]}
+        with self.assertRaisesRegex(ValueError,'no executable source mapping'):
             native_spec(native,bindings)
         self.assertEqual(self.script.read_text(),ASSEMBLY)
 

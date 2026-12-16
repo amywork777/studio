@@ -16,9 +16,9 @@ class EditorRuntime(unittest.TestCase):
         with patch.object(Path, "read_text", return_value="<!doctype html>"):
             resource = editor.answer("resources/read", {"uri": editor.URI})["contents"][0]
         csp = resource["_meta"]["ui"]["csp"]
-        self.assertEqual(csp["resourceDomains"], ["blob:", "data:"])
+        self.assertEqual(csp["resourceDomains"], ["blob:", "data:", "studio-solidcraft://runtime"])
         self.assertTrue(csp["wasmUnsafeEval"])
-        self.assertEqual(csp["connectDomains"], ["blob:", "data:"])
+        self.assertEqual(csp["connectDomains"], ["blob:", "data:", "studio-solidcraft://runtime"])
 
     def test_persistent_projection_cache_survives_memory_eviction(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(editor, '_disk_cache', return_value=Path(folder)):

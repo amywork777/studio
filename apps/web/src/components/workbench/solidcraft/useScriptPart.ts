@@ -20,8 +20,10 @@ export function useScriptPart(
   connected = true,
   generation = 0,
   capability: string | null = null,
+  front = true,
 ) {
   const getCapability = useStableCallback(() => capability);
+  const isFront = useStableCallback(() => front);
   const owner = JSON.stringify([scriptOwner(target), generation]);
   const [observed, setObserved] = useState<{ owner: string; model: string | null } | null>(null);
   const [loaded, setLoaded] = useState<{
@@ -115,6 +117,7 @@ export function useScriptPart(
           pluginId,
           server,
           name,
+          front: isFront(),
           arguments: payload,
           result,
         });
@@ -142,13 +145,15 @@ export function useScriptPart(
     file,
     hasNote,
     getCapability,
+    isFront,
     request,
     connected,
     exportModel,
   ]);
   return {
     part: resolved?.part ?? null,
-    pending: intent && (file ? resolved === null : editable === undefined),
+    // Mesh, drawing and other read-only views may never report an edit state.
+    pending: file !== null && resolved === null,
     owner,
     setModel,
   };

@@ -303,6 +303,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     reached,
     generation,
     typeof launchToken === "string" && launchToken ? launchToken : null,
+    props.front,
   );
   const editLayout = viewerEditLayout(simple || part !== null);
   // Studio: where a reference opens this part's view (`workbench/references/viewerFocus.ts`), and
@@ -514,6 +515,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
           pluginId: current.pluginId,
           server: current.server,
           name: input.name,
+          front: latest.current.props.front,
           arguments: input.arguments,
           result,
         });
@@ -740,6 +742,9 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             </p>
           ) : null}
           <iframe
+            // The desktop locks a view's frame to its original staging origin.
+            // A newly staged document needs its own browsing context.
+            key={"src" in frame ? frame.src : "inline"}
             inert={part !== null || nativePending}
             ref={frameRef}
             aria-label={target.title}

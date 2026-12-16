@@ -295,13 +295,13 @@ def export_native_document(document, output):
     invoke(cli(), 'exec', '--in', str(document), 'file.export', json.dumps({'path': str(output)}))
 
 
-def replay_parameter(design, name, expression):
+def replay_parameter(design, name, expression=None):
     with tempfile.TemporaryDirectory(prefix="studio-native-check-") as folder:
         root = Path(folder)
         original, result, batch = root / "before.json", root / "after.json", root / "change.json"
         original.write_text(json.dumps(design), encoding="utf-8")
-        batch.write_text(json.dumps([{"command": "parameters.change", "params": {
-            "name": name, "expression": expression}}]), encoding="utf-8")
+        parameters = {"changes": name} if isinstance(name, dict) else {"name": name, "expression": expression}
+        batch.write_text(json.dumps([{"command": "parameters.change", "params": parameters}]), encoding="utf-8")
         invoke(cli(), "run", str(batch), "--in", str(original), "--save", str(result))
         return json.loads(result.read_text(encoding="utf-8"))
 

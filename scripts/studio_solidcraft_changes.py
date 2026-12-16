@@ -5,6 +5,7 @@ No source writes occur here. Unsupported changes are refused without modifying t
 import copy
 import json
 import math
+from pathlib import Path
 
 
 def number(value):
@@ -19,7 +20,10 @@ def number(value):
 
 def semantic(document):
     result = copy.deepcopy(document)
-    for key in ('visibility', 'camera', 'view', 'selected', 'next_id', 'name', 'drawings', 'next_component_color_index'):
+    # Undo/delete can leave diagnostic labels and allocator reservations for removed entities.
+    # Live body names and feature dependencies stay in the features being compared.
+    for key in ('visibility', 'camera', 'view', 'selected', 'next_id', 'name', 'drawings',
+                'next_component_color_index', 'deleted_feature_names', 'reserved_body_names'):
         result.pop(key, None)
     for feature in result.get('features', []):
         sketch = feature.get('sketch') if feature.get('type') == 'sketch' else None
@@ -77,6 +81,13 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
                 label = source.get('name', p['name']) if source else p['name']
                 previous = source.get('text', source.get('value')) if source else original[p['name']]['expr']
                 return {'change': {**operation, 'text': str(value)}, 'note': f"Changed {label} from {previous} to {value:g} in SolidCraft."}
+    if len(changed) > 1 and document is not None and replay is not None:
+        targets = [bindings.get('parameters', {}).get(p['name'], {}) for p in changed]
+        if all(target.get('literal') and not (target.get('row') or target.get('input')) for target in targets):
+            values = {p['name']: p['expr'] for p in changed}
+            expected = replay(old, values)
+            if equivalent(semantic(expected), b):
+                return literal_proposal(trace, document, changed, targets)
     from studio_solidcraft_assembly import classify as classify_assembly
     assembly = classify_assembly(trace, a, b, bindings)
     if assembly is not None:
@@ -165,6 +176,37 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
             return {'change': {'command': hole_command(feature, shape)}, 'note': 'Added a native hole to the script.'}
         raise ValueError(f"Native {feature.get('type', 'unknown')} creation does not round-trip yet.")
     raise ValueError('This native structural or multi-dimension edit does not round-trip yet.')
+
+
+def literal_proposal(trace, document, changed, targets):
+    """Save a native Parameters dialog's batch as one validated source change."""
+    from cad.edit import commands, service, tracer
+    source_shape(trace, document)
+    script = service.script_for(document).resolve()
+    original = script.read_text()
+    lines = original.splitlines(keepends=True)
+    literals = []
+    seen = set()
+    notes = []
+    for parameter, target in zip(changed, targets):
+        key = target['literal']
+        literal = tracer.LITERALS.get(key)
+        if key in seen or not literal or Path(literal['path']).resolve() != script:
+            raise ValueError('A batch needs distinct inputs in the same model script.')
+        seen.add(key)
+        value = number(parameter['expr']) * target.get('scale', 1)
+        literals.append((literal, tracer.literal_text(value, literal['text'])))
+        notes.append(f"{parameter['name']} to {value:g}")
+    for literal, text in sorted(literals, key=lambda item: (item[0]['line'], item[0]['col']), reverse=True):
+        row = literal['line'] - 1
+        raw = lines[row].encode()
+        start, end = literal['col'], literal['end']
+        if raw[start:end].decode() != literal['text']:
+            raise ValueError('A source input changed while preparing the native edit.')
+        lines[row] = (raw[:start] + text.encode() + raw[end:]).decode()
+    rel = script.relative_to(service.project_root(script)).as_posix()
+    return {'change': {'native_splice': {'file': rel, 'hunks': commands.hunks(original, ''.join(lines))}},
+            'note': f"Changed {', '.join(notes)} in SolidCraft."}
 
 
 def source_shape(trace, document):

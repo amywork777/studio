@@ -35,7 +35,9 @@ def source_graph(trace):
             restore = globals().get('_restore_helpers')
             if restore is not None:
                 restore()
-        if not evaluated.get('ok') or evaluated['files'] != trace['files']:
+        if not evaluated.get('ok'):
+            raise ValueError(evaluated.get('error') or 'The assembly script could not be evaluated.')
+        if evaluated['files'] != trace['files']:
             raise ValueError('The assembly source changed. Reload it before editing.')
         state = tracer.STATE[str(script)]
     instances = list(state['shape'].children)
@@ -104,7 +106,7 @@ def projection(trace, steps=None, *, bindings_only=False):
                 if isinstance(feature.get('sketch'), int): feature['sketch'] += offset
             commands.append(command)
         for param, binding in built['bindings']['parameters'].items():
-            bindings['parameters'][names[param]] = binding
+            bindings['parameters'][names[param]] = {**binding, **({'expression': renamed(binding['expression'])} if 'expression' in binding else {})}
         for ident, binding in built['bindings']['features'].items():
             bindings['features'][str(int(ident)+offset)] = {**binding, 'component': name}
         next_id = max([int(k) for k in built['bindings']['features']], default=0)+offset+1
@@ -142,7 +144,7 @@ SOURCE_HELPER = '''def _solidcraft_place_assembly(parts, spec):
             raise ValueError('Assembly joints must form a tree rooted at a grounded part.')
         a, b = ready['a'], ready['b']
         kind, values = ready['kind'], ready['values']
-        if kind not in ('rigid', 'revolute', 'slider', 'cylindrical'):
+        if kind not in ('rigid', 'revolute', 'slider', 'cylindrical', 'pin_slot', 'planar', 'ball'):
             raise ValueError('Unsupported assembly joint kind.')
         for value, limits in zip(values, ready['limits']):
             if limits is not None and not limits[0] <= value <= limits[1]:
@@ -150,6 +152,16 @@ SOURCE_HELPER = '''def _solidcraft_place_assembly(parts, spec):
         angle = ready['angle'] + (values[0] if kind in ('revolute', 'cylindrical') else 0)
         distance = ready['offset'] + (values[0] if kind == 'slider' else values[1] if kind == 'cylindrical' else 0)
         motion = _bd.Location((*ready['offset_xy'], distance)) * _bd.Rot(Z=_math.degrees(angle))
+        if kind in ('pin_slot', 'planar', 'ball'):
+            motion = _bd.Location((*ready['offset_xy'], 0))
+        if kind == 'pin_slot':
+            motion = motion * _bd.Location((values[1], 0, 0)) * _bd.Rot(Z=_math.degrees(values[0]))
+        elif kind == 'planar':
+            motion = motion * _bd.Location((values[0], values[1], 0)) * _bd.Rot(Z=_math.degrees(values[2]))
+        elif kind == 'ball':
+            motion = motion * _bd.Rot(Z=_math.degrees(values[0])) * _bd.Rot(Y=_math.degrees(values[1])) * _bd.Rot(Z=_math.degrees(values[2]))
+        if kind in ('pin_slot', 'planar', 'ball'):
+            motion = motion * _bd.Location((0,0,ready['offset'])) * _bd.Rot(Z=_math.degrees(ready['angle']))
         opposed = _bd.Rot(X=0 if ready['flip'] else 180)
         parts[b['part']].location = parts[a['part']].location * frame(a['frame']) * motion * opposed * frame(b['frame']).inverse()
         solved.add(b['part'])
@@ -159,6 +171,8 @@ SOURCE_HELPER = '''def _solidcraft_place_assembly(parts, spec):
 
 from studio_solidcraft_assembly_faces import SOURCE_FACE_HELPER
 SOURCE_HELPER = SOURCE_HELPER.replace("    for name, item in spec['placements'].items():", SOURCE_FACE_HELPER + "    for name, item in spec['placements'].items():").replace("frame(a['frame'])", "attachment(a)").replace("frame(b['frame'])", "attachment(b)")
+
+LEGACY_SOURCE_HELPER = "def _solidcraft_place_assembly(parts, spec):\n    import build123d as _bd\n    import math as _math\n    def frame(value):\n        return _bd.Plane(origin=value['origin'], x_dir=value['x'], z_dir=value['z']).location\n    def attachment(value):\n        if 'face' not in value:\n            return frame(value['frame'])\n        descriptor = value['face']\n        shape = parts[value['part']]\n        local = shape.moved(shape.location.inverse())\n        faces = [f for f in local.faces() if f.geom_type == _bd.GeomType.PLANE and\n                 sum((a-b)**2 for a,b in zip(f.normal_at(), descriptor['normal'])) < 1e-10]\n        if len(faces) != 1:\n            raise ValueError('Assembly planar attachment is no longer unique.')\n        face = faces[0]\n        return _bd.Plane(origin=face.center(_bd.CenterOf.MASS), x_dir=descriptor['x'], z_dir=face.normal_at()).location\n    for name, item in spec['placements'].items():\n        m = item['matrix']\n        parts[name].location = frame({'origin': [m[i][3] for i in range(3)],\n                                     'x': [m[i][0] for i in range(3)], 'z': [m[i][2] for i in range(3)]})\n    solved = {name for name, item in spec['placements'].items() if item['grounded']}\n    pending = [joint for joint in spec['joints'] if not joint.get('suppressed')]\n    while pending:\n        ready = next((j for j in pending if j['a']['part'] in solved and j['b']['part'] not in solved), None)\n        if ready is None:\n            raise ValueError('Assembly joints must form a tree rooted at a grounded part.')\n        a, b = ready['a'], ready['b']\n        kind, values = ready['kind'], ready['values']\n        if kind not in ('rigid', 'revolute', 'slider', 'cylindrical'):\n            raise ValueError('Unsupported assembly joint kind.')\n        for value, limits in zip(values, ready['limits']):\n            if limits is not None and not limits[0] <= value <= limits[1]:\n                raise ValueError('Assembly joint value is outside its limits.')\n        angle = ready['angle'] + (values[0] if kind in ('revolute', 'cylindrical') else 0)\n        distance = ready['offset'] + (values[0] if kind == 'slider' else values[1] if kind == 'cylindrical' else 0)\n        motion = _bd.Location((*ready['offset_xy'], distance)) * _bd.Rot(Z=_math.degrees(angle))\n        opposed = _bd.Rot(X=0 if ready['flip'] else 180)\n        parts[b['part']].location = parts[a['part']].location * attachment(a) * motion * opposed * attachment(b).inverse()\n        solved.add(b['part'])\n        pending.remove(ready)\n"
 
 def source_spec(source):
     for node in ast.parse(source).body:
@@ -178,7 +192,7 @@ def joint_commands(spec, instances, bindings):
     table = {item['variable']: item for item in instances}
     commands = []
     for joint in spec['joints']:
-        if joint['kind'] not in ('rigid','revolute','slider','cylindrical') or joint.get('suppressed'):
+        if joint['kind'] not in ('rigid','revolute','slider','cylindrical','pin_slot','planar','ball') or joint.get('suppressed'):
             raise ValueError('Unsupported or suppressed source assembly joint.')
         params = {k: joint[k] for k in ('name', 'flip', 'offset', 'angle', 'offset_xy', 'values', 'limits')}
         params['type'] = joint['kind']
@@ -186,10 +200,11 @@ def joint_commands(spec, instances, bindings):
         params['angle'] = math.degrees(params['angle'])
         params['values'] = list(params['values'])
         params['limits'] = copy.deepcopy(params['limits'])
-        if joint['kind'] in ('revolute', 'cylindrical'):
-            params['values'][0] = math.degrees(params['values'][0])
-            if params['limits'] and params['limits'][0] is not None:
-                params['limits'][0] = [math.degrees(v) for v in params['limits'][0]]
+        angular = {'revolute':[0], 'cylindrical':[0], 'pin_slot':[0], 'planar':[2], 'ball':[0,1,2]}.get(joint['kind'],[])
+        for index in angular:
+            params['values'][index] = math.degrees(params['values'][index])
+            if len(params['limits']) > index and params['limits'][index] is not None:
+                params['limits'][index] = [math.degrees(v) for v in params['limits'][index]]
         # Native design angles are radians; command API angles are degrees.
         for side in ('a', 'b'):
             item = table[joint[side]['part']]
@@ -233,8 +248,8 @@ def native_spec(native, mapping, trace=None):
             raise ValueError('Assembly constraint labels and timeline-dependent joint state cannot round-trip yet.')
         if any(item.get(k) is not None and item[k] != item.get('values', []) for k in ('captured','base_values')):
             raise ValueError('Distinct captured or baseline joint values cannot round-trip yet.')
-        if item['kind'] not in ('rigid', 'revolute', 'slider', 'cylindrical'):
-            raise ValueError('Only rigid, revolute, slider and cylindrical frame joints round-trip yet.')
+        if item['kind'] not in ('rigid', 'revolute', 'slider', 'cylindrical', 'pin_slot', 'planar', 'ball'):
+            raise ValueError('This native joint kind has no executable source mapping yet.')
         if item.get('suppressed'):
             raise ValueError('Suppressed assembly joints cannot round-trip yet.')
         if item.get('exprs') or item.get('dynamics') or item.get('a_alignment') or item.get('b_alignment'):
@@ -274,9 +289,66 @@ def classify(trace, old, new, mapping):
     """Return a source splice for assembly-only changes, or None for feature edits."""
     if not mapping.get('assembly'): return None
     from studio_solidcraft_changes import equivalent
+    old_components = {c['id'] for c in old.get('components', [])}
+    definitions = [c for c in new.get('components', []) if c['id'] not in old_components]
+    added_ids = {c['id'] for c in definitions}
+    functions = []
+    for component in definitions:
+        name = component['name']
+        if not name.isidentifier() or component.get('parent',0) or set(component)-{'id','name','parent','identification_color_index'}:
+            raise ValueError('New component needs a Python identifier name and no unsupported metadata.')
+        features = [copy.deepcopy(f) for f in new.get('features',[]) if f.get('component') == component['id']]
+        if not features or len(features)%2 or any([features[i]['type'],features[i+1]['type']] != ['sketch','extrude'] for i in range(0,len(features),2)):
+            raise ValueError('New component needs completed sketch/extrusion pairs before source sync.')
+        from studio_solidcraft_sketch_writeback import source_block
+        for feature in features: feature.pop('component',None)
+        params = {p['name']:p['expr'] for p in new.get('params',[])}
+        referenced = set(re.findall(r'\b[A-Za-z_]\w*\b',json.dumps(features)))
+        for _ in range(len(params)):
+            expanded = referenced | {word for key in referenced if key in params for word in re.findall(r'\b[A-Za-z_]\w*\b',str(params[key]))}
+            if expanded == referenced: break
+            referenced = expanded
+        shared = referenced & {p['name'] for p in old.get('params',[])}
+        source_names, imports = set(), []
+        from cad.edit import service
+        script=Path(trace['script']).resolve(); root=service.project_root(script)
+        for parameter_name in shared:
+            binding=mapping.get('parameters',{}).get(parameter_name,{})
+            literal=next((p for p in trace.get('params',[]) if p.get('id') == binding.get('literal')),None)
+            if not literal or not literal.get('name'):
+                raise ValueError('Shared component parameter needs a named source constant.')
+            path=(root/literal['file']).resolve()
+            if path == script:
+                imports.append(parameter_name+' = '+literal['name'])
+            elif path.parent == script.parent and path.stem.isidentifier():
+                imports.append('from '+path.stem+' import '+literal['name']+' as '+parameter_name)
+            else:
+                raise ValueError('Shared component parameter import needs a sibling source module.')
+            source_names.add(parameter_name)
+        block=list(imports)
+        for i in range(0,len(features),2):
+            sketch,extrude=features[i:i+2];operation=extrude.get('operation')
+            if operation not in ('new','new_body','join','cut') or i == 0 and operation == 'cut':
+                raise ValueError('New component must start with a body, then join or cut its own body.')
+            if i and operation not in ('join','cut'):
+                raise ValueError('Multiple independent bodies need explicit source ownership.')
+            targets=extrude.pop('targets',[])
+            own_bodies=features[1].get('body_names',[])
+            if targets and (not isinstance(targets,list) or any(t not in own_bodies for t in targets)):
+                raise ValueError('New component boolean targets must belong to its own source body.')
+            extrude['operation']='cut' if operation == 'cut' else 'join'
+            prefix='_component_profile'+str(i//2)
+            block.extend(source_block(sketch,extrude,params,prefix=prefix,source_names=source_names))
+            block.append('_component_body '+('=' if i == 0 else '-=' if operation == 'cut' else '+=')+' '+prefix+'_solid')
+        functions.append('import cad\n@cad.model\ndef '+name+'():\n'+''.join('    '+line+'\n' for line in block)+'    return _component_body\n')
     def model_only(value):
         value = copy.deepcopy(value)
         for key in ('occurrences','assembly'): value.pop(key, None)
+        value['components'] = [c for c in value.get('components',[]) if c['id'] not in added_ids]
+        new_features = [f for f in value.get('features',[]) if f.get('component') in added_ids]
+        value['features'] = [f for f in value.get('features',[]) if f.get('component') not in added_ids]
+        new_params = {n for f in new_features for n in f.get('param_names',[])}
+        value['params'] = [p for p in value.get('params',[]) if p['name'] not in new_params]
         captures = [f for f in value.get('features', []) if f.get('type') == 'capture_position']
         names = {name for f in captures for name in f.get('param_names', [])}
         value['features'] = [f for f in value.get('features', []) if f.get('type') != 'capture_position']
@@ -291,15 +363,21 @@ def classify(trace, old, new, mapping):
     for occurrence in new.get('occurrences', []):
         if str(occurrence['id']) in known: continue
         template = next((v for v in known.values() if v['componentId'] == occurrence['component']), None)
+        created = next((c for c in definitions if c['id'] == occurrence['component']),None)
+        if template is None and created is not None:
+            template = {'componentId': created['id'], 'component': created['name'], 'variable': None}
         if template is None:
             raise ValueError('New component definitions need an existing source model reference.')
         variable = '_solidcraft_instance_' + str(occurrence['id'])
         if re.search(r'\b'+variable+r'\b', source):
             raise ValueError('Generated assembly instance name conflicts with source.')
         known[str(occurrence['id'])] = {**template, 'variable': variable, 'occurrence': occurrence['name']}
-        additions.append((variable, template['variable']))
+        expression = created['name']+'().shape' if created else template['variable']+'.moved('+template['variable']+'.location.inverse())'
+        additions.append((variable, expression))
         instances.append({'variable': variable, 'expression': None})
     spec = native_spec(new, mapping, trace)
+    if any(re.search(r'\b'+c['name']+r'\b',source) for c in definitions):
+        raise ValueError('New component name conflicts with existing source.')
     text = source
     tree = ast.parse(text)
     lines = text.splitlines(keepends=True)
@@ -313,7 +391,10 @@ def classify(trace, old, new, mapping):
             replacements.append((node.lineno-1,node.end_lineno,'SOLIDCRAFT_ASSEMBLY = '+pprint.pformat(spec,sort_dicts=False,width=100)+'\n'));found_spec=True
         if isinstance(node, ast.FunctionDef) and node.name == '_solidcraft_place_assembly':
             found_helper=True
-            if ''.join(lines[node.lineno-1:node.end_lineno]).rstrip() != SOURCE_HELPER.rstrip():
+            existing_helper = ''.join(lines[node.lineno-1:node.end_lineno]).rstrip()
+            if existing_helper == LEGACY_SOURCE_HELPER.rstrip():
+                replacements.append((node.lineno-1,node.end_lineno,SOURCE_HELPER+'\n'))
+            elif existing_helper != SOURCE_HELPER.rstrip():
                 raise ValueError('Assembly source helper was edited or uses an older format; preserve it and ask the agent to reconcile the native edit.')
     call_exists = any(isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == '_solidcraft_place_assembly' for node in function.body)
     if additions:
@@ -328,7 +409,7 @@ def classify(trace, old, new, mapping):
         replacements.append((child_list.lineno-1,child_list.lineno,line[:at]+', '+', '.join(v for v,_ in additions)+line[at:]))
         existing_call = next((node for node in function.body if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == '_solidcraft_place_assembly'), None)
         indent = ' '*returned.col_offset
-        assignments = ''.join(indent+v+' = '+original+'.moved('+original+'.location.inverse())\n' for v,original in additions)
+        assignments = ''.join(indent+v+' = '+expression+'\n' for v,expression in additions)
         if existing_call:
             parts = ', '.join(repr(i['variable'])+': '+i['variable'] for i in instances)
             replacements.append((existing_call.lineno-1,existing_call.end_lineno, assignments+indent+'_solidcraft_place_assembly({'+parts+'}, SOLIDCRAFT_ASSEMBLY)\n'))
@@ -358,6 +439,7 @@ def classify(trace, old, new, mapping):
     insertion = max((node.end_lineno for node in tree.body if isinstance(node,(ast.Import,ast.ImportFrom))), default=0)
     extra = ('' if found_spec else '\nSOLIDCRAFT_ASSEMBLY = '+pprint.pformat(spec,sort_dicts=False,width=100)+'\n') + ('' if found_helper else '\n'+SOURCE_HELPER+'\n')
     lines = text.splitlines(keepends=True);lines[insertion:insertion] = [extra];text=''.join(lines)
+    if functions: text += '\n\n'+'\n'.join(functions)
     from cad.edit import commands, service
     path = Path(trace['script']);root = service.project_root(path)
     return {'change': {'native_splice': {'file': path.relative_to(root).as_posix(), 'hunks': commands.hunks(source,text)}},

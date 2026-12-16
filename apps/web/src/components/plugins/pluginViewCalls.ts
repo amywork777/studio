@@ -7,6 +7,8 @@ export interface PluginViewCall {
   readonly pluginId: string;
   readonly server: string;
   readonly name: string;
+  /** False for a kept view behind the selected tab. */
+  readonly front?: boolean | undefined;
   readonly arguments: Record<string, unknown> | undefined;
   readonly result: unknown;
 }
