@@ -118,7 +118,7 @@ export function interfaceSwitchPlacement(
   return engineering ? "advanced" : "appearance";
 }
 const STORAGE_KEY = "studio:interface";
-const DEFAULT_INTERFACE: StudioInterface = "engineering";
+const DEFAULT_INTERFACE: StudioInterface = "both";
 
 function read(): StudioInterface {
   if (!STUDIO_INTERFACE_AVAILABLE) return "code";
