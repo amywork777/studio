@@ -7,6 +7,72 @@ from studio_solidcraft_finishing import finishing_command
 
 
 class Finishing(unittest.TestCase):
+    def test_append_fillet_and_sketch_after_previous_feature_volume_check(self):
+        import build123d as bd
+        from cad.edit import tracer
+        from studio_solidcraft import cli, invoke
+        from studio_solidcraft_changes import classify
+        from studio_solidcraft_native import projection
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            script = root / 'part.py'
+            script.write_text('''import build123d as bd
+from cad import model
+from cad.sketch import Sketch
+
+@model
+def part():
+    outline = Sketch("Base", plane="Top")
+    outline.rectangle((0, 0), (60, 40))
+    body = bd.extrude(outline.face(), amount=6.5)
+    back_bottom, = body.edges().filter_by(bd.Axis.X).filter_by_position(
+        bd.Axis.Z, 0, 0
+    ).filter_by_position(bd.Axis.Y, 40, 40)
+    before = body.volume
+    body = bd.chamfer(back_bottom, length=0.6)
+    assert abs(before - body.volume - 60 * 0.6**2 / 2) < 1e-6
+    return body
+''')
+            request = {'script': str(script), 'root': str(root), 'mesh': False}
+            trace = tracer.trace(request)
+            self.assertTrue(trace['ok'], trace.get('error'))
+            state = tracer.STATE[str(script)]
+            commands = projection(trace, state['steps'])['commands']
+            commands.append({'command': 'solid.fillet', 'params': {
+                'edges': [[60, 20, 6.5]], 'radius': 0.7, 'tangent_chain': False, 'body': 'Part',
+            }})
+            batch = root / 'commands.json'
+            rounded = root / 'round.json'
+            batch.write_text(json.dumps(commands))
+            invoke(cli(), 'run', str(batch), '--save', str(rounded))
+            before = json.loads(rounded.read_text())
+            command = finishing_command(before['features'][-1], state['shape'])
+            trace = tracer.command({**request, 'files': trace['files'], 'command': command})
+            self.assertTrue(trace['ok'], trace.get('error'))
+            source = script.read_text()
+            self.assertLess(source.index('assert abs('), source.index('body = bd.fillet('))
+
+            commands.extend([
+                {'command': 'sketch.create', 'params': {'name': 'Locator', 'plane': {
+                    'origin': [0, 0, 6.5], 'x_dir': [1, 0, 0], 'y_dir': [0, 1, 0],
+                }}},
+                {'command': 'sketch.rectangle.two_point', 'params': {'p0': [44, 8], 'p1': [51, 14]}},
+                {'command': 'sketch.finish', 'params': {}},
+                {'command': 'solid.extrude', 'params': {'distance': 2, 'operation': 'join', 'targets': ['Part']}},
+            ])
+            batch.write_text(json.dumps(commands))
+            native, step = root / 'native.json', root / 'native.step'
+            invoke(cli(), 'run', str(batch), '--save', str(native), '--out', str(step))
+
+            proposal = classify(trace, before, json.loads(native.read_text()), document=str(script))
+            synced = tracer.edit({**request, 'files': trace['files'], **proposal['change']})
+            self.assertTrue(synced['ok'], synced.get('error'))
+            self.assertIn('Locator', script.read_text())
+            expected = bd.import_step(step)
+            actual = tracer.STATE[str(script)]['shape']
+            self.assertLess((actual - expected).volume + (expected - actual).volume, 1e-6)
+
     def test_round_trip_through_real_occt_and_source(self):
         import build123d as bd
         from cad.edit import tracer

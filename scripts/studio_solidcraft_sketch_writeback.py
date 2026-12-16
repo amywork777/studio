@@ -51,6 +51,10 @@ def plane_source(plane, params, source_names=()):
         return f'native_bd.Plane(origin=(0, 0, 0), x_dir={x!r}, z_dir={z!r})'
     if kind == 'offset' and set(plane) <= {'type', 'base', 'distance'}:
         return f"({plane_source(plane['base'], params, source_names)}).offset({plane_expression(plane['distance'], params, source_names)})"
+    if kind == 'custom' and set(plane) == {'type', 'plane'}:
+        frame = plane['plane']
+        if isinstance(frame, dict) and set(frame) == {'origin', 'x_dir', 'y_dir'}:
+            return plane_source({'type': 'placed', **frame}, {})
     if kind == 'placed' and set(plane) <= {'type', 'origin', 'x_dir', 'y_dir'}:
         origin = tuple(plane_expression(v, params, source_names) for v in plane['origin'])
         x, y = [tuple(float(numeric(v, params)) for v in plane[k]) for k in ('x_dir', 'y_dir')]
