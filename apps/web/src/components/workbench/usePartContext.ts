@@ -28,7 +28,7 @@ import { noteModelTitle } from "./useFolderModels";
 /** What the engine and Recents say about one revision of a document. */
 interface FileFacts {
   readonly key: string;
-  readonly path: string;
+  readonly identity: string;
   readonly kind: string | null;
   readonly name: string | null;
   /** Null when the document could not be read, or the engine holds none of it yet. */
@@ -51,6 +51,7 @@ const FACTS_IN_FLIGHT = new Map<string, Promise<Read>>();
 const BUILDS_IN_FLIGHT = new Map<string, Promise<unknown>>();
 /** How long to wait before asking again after an ask that was not answered (the engine away). */
 const BUILD_RETRY_MS = 5_000;
+const FACTS_RETRY_MS = 5_000;
 
 const factsKey = (shown: ShownView) =>
   [shown.pluginId, shown.server, shown.path, shown.revision].join("\n");
@@ -71,21 +72,37 @@ export function usePartContext(
   const shown = useShownView(threadRef);
   const request = useAtomCommand(pluginEnvironment.request, { reportFailure: false });
   const [facts, setFacts] = useState<FileFacts | null>(null);
-  const [live, setLive] = useState<{ readonly id: string; readonly reply: unknown } | null>(null);
+  const [live, setLive] = useState<{ readonly identity: string; readonly reply: unknown } | null>(
+    null,
+  );
+  const identity =
+    shown === null
+      ? null
+      : [
+          threadRef.environmentId,
+          threadRef.threadId,
+          shown.pluginId,
+          shown.server,
+          shown.path,
+        ].join("\n");
   const key = shown === null ? null : factsKey(shown);
-  const route = useEffectEvent(async (view: ShownView, url: string, body?: unknown) => {
-    const result = await request({
-      environmentId: threadRef.environmentId,
-      input: {
-        threadId: threadRef.threadId,
-        pluginId: view.pluginId,
-        server: view.server,
-        method: "tools/call",
-        params: { name: "cad_http", arguments: cadHttpArguments(url, body) },
-      },
-    });
-    return result._tag === "Success" ? readTunnelJson(result.value.result).catch(() => null) : null;
-  });
+  const route = useEffectEvent(
+    async (view: ShownView, target: ScopedThreadRef, url: string, body?: unknown) => {
+      const result = await request({
+        environmentId: target.environmentId,
+        input: {
+          threadId: target.threadId,
+          pluginId: view.pluginId,
+          server: view.server,
+          method: "tools/call",
+          params: { name: "cad_http", arguments: cadHttpArguments(url, body) },
+        },
+      }).catch(() => null);
+      return result?._tag === "Success"
+        ? readTunnelJson(result.value.result).catch(() => null)
+        : null;
+    },
+  );
   const model = shown !== null && isDocumentId(shown.path) ? shown : null;
   const modelKey = model === null ? null : [model.pluginId, model.server, model.path].join("\n");
 
@@ -93,9 +110,10 @@ export function usePartContext(
   // can't be called off, so a view that goes leaves its last ask to end within `BUILD_WAIT_SECONDS`.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- long-polls the CAD server's build state for the shown model until it goes
   useEffect(() => {
-    if (model === null || modelKey === null) return;
+    if (model === null || modelKey === null || identity === null) return;
     let cancelled = false;
-    const ask = (url: string) => route(model, url);
+    const ask = (url: string) =>
+      route(model, { environmentId: threadRef.environmentId, threadId: threadRef.threadId }, url);
     void (async () => {
       let last: unknown = null;
       while (!cancelled) {
@@ -111,20 +129,29 @@ export function usePartContext(
           continue;
         }
         last = reply;
-        setLive({ id: model.path, reply });
+        setLive({ identity, reply });
       }
     })();
     return () => {
       cancelled = true;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `modelKey` names the model `model` holds; its revision moving must not restart the ask.
-  }, [modelKey, threadRef.environmentId, threadRef.threadId]);
+  }, [modelKey, identity, threadRef.environmentId, threadRef.threadId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the shown document's facts from the CAD server's routes once per revision
   useEffect(() => {
-    if (shown === null || key === null) return;
+    if (shown === null || key === null || identity === null) return;
     let cancelled = false;
-    const get = (url: string, body?: unknown) => route(shown, url, body);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const get = (url: string, body?: unknown) =>
+      cancelled
+        ? Promise.resolve(null)
+        : route(
+            shown,
+            { environmentId: threadRef.environmentId, threadId: threadRef.threadId },
+            url,
+            body,
+          );
     // Every caller showing this revision shares one read of the routes (`sharedLoad`).
     const load = async (): Promise<Read> => {
       const target = documentOf(shown.path);
@@ -142,34 +169,45 @@ export function usePartContext(
       ]);
       return { structure, version, recents };
     };
-    void sharedLoad(
-      FACTS_IN_FLIGHT,
-      [threadRef.environmentId, threadRef.threadId, key].join("\n"),
-      load,
-    ).then(({ structure, version, recents }) => {
-      if (cancelled) return;
-      const name = readDocumentName(structure);
-      // A panel tab holds only the model's id: this names it, for one no folder lists.
-      if (name !== null && isDocumentId(shown.path)) noteModelTitle(shown.path, name);
-      setFacts({
-        key,
-        path: shown.path,
-        kind: readDocumentKind(structure),
-        name,
-        materials: structure === null ? null : readMaterials(structure),
-        version,
-        updated: readUpdated(recents, shown.path),
+    const refresh = () => {
+      void sharedLoad(
+        FACTS_IN_FLIGHT,
+        [threadRef.environmentId, threadRef.threadId, key].join("\n"),
+        load,
+      ).then(({ structure, version, recents }) => {
+        if (cancelled) return;
+        const name = readDocumentName(structure);
+        if (
+          documentOf(shown.path) !== null &&
+          (readDocumentKind(structure) === null || (isDocumentId(shown.path) && name === null))
+        ) {
+          retry = setTimeout(refresh, FACTS_RETRY_MS);
+          return;
+        }
+        // A panel tab holds only the model's id: this names it, for one no folder lists.
+        if (name !== null && isDocumentId(shown.path)) noteModelTitle(shown.path, name);
+        setFacts({
+          key,
+          identity,
+          kind: readDocumentKind(structure),
+          name,
+          materials: structure === null ? null : readMaterials(structure),
+          version,
+          updated: readUpdated(recents, shown.path),
+        });
       });
-    });
+    };
+    refresh();
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `key` names the document and revision `shown` holds; a sync that changes nothing else must not read them again.
-  }, [key, threadRef.environmentId, threadRef.threadId]);
+  }, [key, identity, threadRef.environmentId, threadRef.threadId]);
 
   if (shown === null) return null;
   // Until this revision's facts arrive, the last revision's stand for the same file.
-  const current = facts !== null && facts.path === shown.path ? facts : null;
+  const current = facts !== null && facts.identity === identity ? facts : null;
   return {
     pluginId: shown.pluginId,
     part: {
@@ -177,7 +215,7 @@ export function usePartContext(
       ...describePart(shown.path, current?.kind ?? null, current?.name ?? null, root),
       materials: current?.materials ?? null,
       build: partBuild(
-        live !== null && live.id === shown.path ? live.reply : null,
+        live !== null && live.identity === identity ? live.reply : null,
         current,
         isDocumentId(shown.path),
       ),
