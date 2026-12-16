@@ -200,3 +200,39 @@ it("opens SolidCraft over the synced part and gives Quick Edit and assemblies th
   await settle();
   expect(editor()).toBeNull();
 });
+
+it("opens a known model directly and covers the legacy viewer during script discovery", async () => {
+  setup();
+  setSimpleView(false);
+  const direct = { ...target, tool: "cad_open", arguments: { source: "part" } };
+  await using screen = await render(
+    <PluginViewFrame target={direct} editStateKey="early-part" onAddContext={() => {}} />,
+  );
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector('iframe[aria-label="SolidCraft"]')).not.toBeNull(),
+  );
+  expect(
+    screen.container.querySelector<HTMLIFrameElement>('iframe[aria-label="bracket.step"]')?.inert,
+  ).toBe(true);
+});
+
+it("retains the native iframe when its tab moves behind another tab", async () => {
+  setup();
+  setSimpleView(false);
+  const direct = { ...target, tool: "cad_open", arguments: { source: "part" } };
+  const add = () => {};
+  await using screen = await render(
+    <PluginViewFrame target={direct} editStateKey="retained" onAddContext={add} front />,
+  );
+  const editor = () => screen.container.querySelector('iframe[aria-label="SolidCraft"]');
+  await vi.waitFor(() => expect(editor()).not.toBeNull());
+  const original = editor();
+  await screen.rerender(
+    <PluginViewFrame target={direct} editStateKey="retained" onAddContext={add} front={false} />,
+  );
+  expect(editor()).toBe(original);
+  await screen.rerender(
+    <PluginViewFrame target={direct} editStateKey="retained" onAddContext={add} front />,
+  );
+  expect(editor()).toBe(original);
+});

@@ -277,12 +277,12 @@ export function PluginViewFrame(props: {
   const note = useStableCallback((text: string) =>
     add?.([{ type: "text", text, _meta: { "openai/title": "Hand edit · SolidCraft" } }]),
   );
-  const { part, setModel } = useScriptPart(
-    target,
-    props.editStateKey,
-    !simple,
-    add ? note : undefined,
-  );
+  const {
+    part,
+    pending: nativePending,
+    owner: nativeOwner,
+    setModel,
+  } = useScriptPart(target, props.editStateKey, !simple, add ? note : undefined);
   const editLayout = viewerEditLayout(simple || part !== null);
   // Studio: where a reference opens this part's view (`workbench/references/viewerFocus.ts`), and
   // its script, where no feature of the part holds the cited line.
@@ -660,26 +660,8 @@ export function PluginViewFrame(props: {
               If this view stays blank, open it in the {APP_BASE_NAME} desktop app.
             </p>
           ) : null}
-          {part && props.front !== false ? (
-            <div className="absolute inset-0 z-10 flex flex-col bg-background">
-              <PluginViewFrame
-                key={part.document}
-                scriptPart={part}
-                target={{
-                  environmentId: target.environmentId,
-                  threadId: target.threadId,
-                  pluginId: target.pluginId,
-                  server: "solidcraft",
-                  tool: "script_editor",
-                  title: "SolidCraft",
-                  resourceUri: "ui://studio/solidcraft",
-                  arguments: {},
-                }}
-              />
-            </div>
-          ) : null}
           <iframe
-            inert={part !== null}
+            inert={part !== null || nativePending}
             ref={frameRef}
             aria-label={target.title}
             className="block min-h-0 w-full flex-1 border-0"
@@ -689,6 +671,34 @@ export function PluginViewFrame(props: {
           />
         </>
       )}
+      {!closed && part ? (
+        <div className="absolute inset-0 z-10 flex flex-col bg-background">
+          <PluginViewFrame
+            key={`${nativeOwner}:${part.document}`}
+            scriptPart={part}
+            front={props.front}
+            target={{
+              environmentId: target.environmentId,
+              threadId: target.threadId,
+              pluginId: target.pluginId,
+              server: "solidcraft",
+              tool: "script_editor",
+              title: "SolidCraft",
+              resourceUri: "ui://studio/solidcraft",
+              arguments: {},
+            }}
+          />
+        </div>
+      ) : null}
+      {!closed && nativePending ? (
+        <div
+          aria-busy="true"
+          aria-label="Opening SolidCraft"
+          className="absolute inset-0 z-10 flex items-center justify-center bg-background"
+        >
+          <Spinner />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,9 @@
 """App-only MCP view. SolidCraft receives disposable copies, never the project path."""
 import base64
+from collections import OrderedDict
+import copy
+import hashlib
+import time
 from contextlib import redirect_stdout
 from functools import lru_cache
 import json
@@ -54,8 +58,62 @@ def local_module(name):
     return module
 
 
+_DESIGNS = OrderedDict()
+_DESIGN_LIMIT = 4
+
+
+@lru_cache(maxsize=256)
+def _content_fingerprint(path, size, modified, changed):
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _fingerprint(path):
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return _content_fingerprint(str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _design_key(document, trace, values, labels, program):
+    runtime = program.parent
+    inputs = [Path(__file__), Path(__file__).with_name("studio_solidcraft_native.py"), program,
+              runtime / "revision", runtime / "web/solidcraft.js", runtime / "web/solidcraft_bg.wasm.gz"]
+    inputs.extend(sorted((runtime / "lib").glob("*")))
+    identity = [(str(path), _fingerprint(path)) for path in inputs if not path.is_dir()]
+    return hashlib.sha256(json.dumps([document, trace, values, labels, identity, "occt"],
+                                     sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _current_source(document, trace):
+    from cad.edit import service
+    part = service.script_for(document)
+    if part is None:
+        raise ValueError("The part has no source script.")
+    root = service.project_root(part)
+    if not trace.get("files") or any(service._hash_inside(root, path) != digest for path, digest in trace["files"].items()):
+        raise ValueError("The script changed. Reload before editing.")
+    return part
+
+
+def _remember_design(key, value):
+    _DESIGNS[key] = copy.deepcopy(value)
+    _DESIGNS.move_to_end(key)
+    while len(_DESIGNS) > _DESIGN_LIMIT:
+        _DESIGNS.popitem(last=False)
+
+
+def _timing(stage, started):
+    print(json.dumps({"solidcraft_load": stage, "ms": round((time.perf_counter() - started) * 1000, 2)}), file=sys.stderr)
+
+
 def run(values, *, document=None, change=None, labels=None, trace=None):
-    from cad.engine import api, ids
+    started = stage = time.perf_counter()
+    from cad.engine import ids
+    _timing("python_imports", stage)
+    cache_key = None
+    program = None
 
     if not isinstance(values, list) or not all(type(v) in (float, int) and math.isfinite(v) for v in values):
         raise ValueError("Expected numeric dimensions.")
@@ -77,6 +135,22 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
     if document is not None:
         if not isinstance(trace, dict):
             raise ValueError("Native history needs the current script trace.")
+        if not isinstance(document, str) or not ids.is_id(document):
+            raise ValueError("Expected a built document.")
+        _current_source(document, trace)
+        stage = time.perf_counter()
+        program = cli()
+        _timing("occt_route", stage)
+        if change is None:
+            stage = time.perf_counter()
+            cache_key = _design_key(document, trace, values, labels, program)
+            _timing("cache_identity", stage)
+            if cache_key in _DESIGNS:
+                _current_source(document, trace)
+                _DESIGNS.move_to_end(cache_key)
+                _timing("cache_hit_total", started)
+                return copy.deepcopy(_DESIGNS[cache_key])
+        stage = time.perf_counter()
         steps = None
         if any(feature.get("kind") in ("Hole", "Fillet") for feature in trace.get("features", [])):
             from cad.edit import tracer, service
@@ -94,11 +168,12 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
         commands = []
         commands.extend(compiled["commands"])
         native = compiled["bindings"]
+        _timing("native_projection", stage)
     commands.append({"command": "parameters.list", "params": {}})
     with tempfile.TemporaryDirectory(prefix="studio-part-") as folder:
         script = Path(folder) / "sizes.json"
         script.write_text(json.dumps(commands), encoding="utf-8")
-        program = cli()
+        program = program or cli()
         args = ["run", str(script), "--results"]
         design = source = None
         if document is not None:
@@ -113,14 +188,21 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
             step = script.with_name("Part.step")
             design = script.with_name("Part.json")
             args.extend(["--save", str(design)])
+        stage = time.perf_counter()
         rows = json.loads(invoke(program, *args))[-1]["parameters"]
+        _timing("occt_evaluation", stage)
         by_name = {p["name"]: p for p in rows}
         params = ([{"name": f"size_{i}", "expression": str(value), "value": value, "unit": ""}
                    for i, value in enumerate(values)] if document is not None
                   else [by_name[f"size_{i}"] for i in range(len(values))])
         if any(p.get("error") or not math.isfinite(p["value"]) for p in params):
             raise ValueError("SolidCraft could not resolve the dimension.")
-        return {"parameters": params, "source": source, "native": native, "design": design.read_text(encoding="utf-8") if design else None}
+        result = {"parameters": params, "source": source, "native": native, "design": design.read_text(encoding="utf-8") if design else None}
+        if cache_key is not None:
+            _current_source(document, trace)
+            _remember_design(cache_key, result)
+        _timing("total", started)
+        return result
 
 
 def replay_parameter(design, name, expression):

@@ -7,6 +7,7 @@ import { TEXT_TO_CAD } from "../library/skillAvailability";
 import { cadHttpArguments, readTunnelJson } from "../partContext";
 import { modelsChanged } from "../useFolderModels";
 import { useViewerEditState } from "../viewerEditState";
+import { initialScriptSource, scriptOwner } from "./editorTarget";
 import { ScriptPart, type PartPort } from "./scriptPart";
 
 export function useScriptPart(
@@ -14,16 +15,30 @@ export function useScriptPart(
   key: string | undefined,
   manual: boolean,
   note: ((text: string) => void) | undefined,
+  connected = true,
+  generation = 0,
 ) {
-  const [model, setModel] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<{ file: string; part: ScriptPart } | null>(null);
-  const editable = useViewerEditState((s) => key !== undefined && s.byView[key]?.editable);
+  const owner = JSON.stringify([scriptOwner(target), generation]);
+  const [observed, setObserved] = useState<{ owner: string; model: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    owner: string;
+    file: string;
+    part: ScriptPart | null;
+  } | null>(null);
+  const editable = useViewerEditState((s) =>
+    key !== undefined ? s.byView[key]?.editable : undefined,
+  );
   const request = useAtomCommand(pluginEnvironment.request, { reportFailure: false });
   const { environmentId, threadId, pluginId, server } = target;
-  const file = manual && editable && note && pluginId === TEXT_TO_CAD ? model : null;
+  const intent = manual && !!note && pluginId === TEXT_TO_CAD;
+  const model = observed?.owner === owner ? observed.model : initialScriptSource(target);
+  const file = intent && (initialScriptSource(target) !== null || editable === true) ? model : null;
+  const setModel = (model: string | null) => setObserved({ owner, model });
+  const resolved = loaded?.owner === owner && loaded.file === file ? loaded : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds the editor to the document actually shown in this frame, including cad_show switches
   useEffect(() => {
-    if (!file || !note) return;
+    if (!file || !note || !connected) return;
+
     let cancelled = false;
     const call = async (host: string, name: string, args: Record<string, unknown>) => {
       const reply = await request({
@@ -56,14 +71,20 @@ export function useScriptPart(
       built: modelsChanged,
     })
       .then((part) => {
-        if (!cancelled && part) setLoaded({ file, part });
+        if (!cancelled) setLoaded({ owner, file, part });
       })
       .catch(() => {
-        /* A non-script document stays in its original viewer. */
+        /* The original viewer remains the fallback for documents with no readable script. */
+        if (!cancelled) setLoaded({ owner, file, part: null });
       });
     return () => {
       cancelled = true;
     };
-  }, [environmentId, threadId, pluginId, server, file, note, request]);
-  return { part: loaded?.file === file ? loaded.part : null, setModel };
+  }, [environmentId, threadId, pluginId, server, owner, file, note, request, connected]);
+  return {
+    part: resolved?.part ?? null,
+    pending: intent && (file ? resolved === null : editable === undefined),
+    owner,
+    setModel,
+  };
 }

@@ -88,6 +88,8 @@ async function load(next: ScriptSnapshot) {
     part?.path === next.path
       ? await app.request<Record<string, unknown>>("ui.camera")
       : { fit: true };
+  const timing = (window.__solidcraftLoad ??= {});
+  timing.importStart = performance.now();
   const { errors } = await app.request<{ errors: number }>("document.import", {
     text: next.design,
     name: next.name,
@@ -97,6 +99,7 @@ async function load(next: ScriptSnapshot) {
   baseline = await app.request("document.export");
   part = next;
   failedNativeRevision = undefined;
+  timing.importEnd = performance.now();
 }
 
 async function checkNative(current: ScriptSnapshot) {
@@ -192,7 +195,23 @@ async function boot() {
   render();
   theme(await bridge.initialize());
   bridge.onContext(theme);
-  app = await start(bridge);
+  const timing = (window.__solidcraftLoad ??= {});
+  timing.prepareStart = performance.now();
+  const [runtime, initial] = await Promise.all([
+    start(bridge),
+    bridge.call<State>("editor_state", {}).then((state) => {
+      timing.prepareEnd = performance.now();
+      return state;
+    }),
+  ]);
+  app = runtime;
+  if (!initial.unchanged) {
+    await load(initial);
+    busy = false;
+    notice = "";
+    render();
+    timing.interactive = performance.now();
+  }
   // SolidCraft fits on import. Fit again when the Studio side panel takes or releases space.
   const canvas = document.getElementById("solidcraft_canvas")!;
   let fit: number;
