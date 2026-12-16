@@ -1,3 +1,4 @@
+import { selectionContext } from "./selectionContext";
 import type { ChatComposerHandle } from "../chat/ChatComposer";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -60,8 +61,17 @@ export function addViewContextToComposer(
   if (composer === null) return null;
   const { text, images, handEdit } = readViewContext(content);
   let note: string | null = null;
-  if (text !== "") {
-    const inserted = composer.insertTextAtEnd(text, {
+  const selection = handEdit ? null : selectionContext(text);
+  if (selection !== null) {
+    composer.addDroppedFiles([
+      new File([JSON.stringify(selection.payload, null, 2)], selection.name, {
+        type: "application/json",
+      }),
+    ]);
+  }
+  const words = selection?.words ?? text;
+  if (words !== "") {
+    const inserted = composer.insertTextAtEnd(words, {
       ensureLeadingBoundary: true,
       stayHidden: handEdit,
     });
