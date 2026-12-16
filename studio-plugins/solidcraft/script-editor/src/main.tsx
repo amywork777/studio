@@ -4,8 +4,12 @@ import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import { start, type SolidCraft } from "./runtime";
+import { Workspace } from "./workspace";
+import { StudioContext } from "./studioContext";
 
 const bridge = createBridge();
+const workspace = new Workspace(bridge);
+const studio = new StudioContext(bridge);
 const root = createRoot(document.getElementById("root")!);
 type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean; revision?: number };
 type Revision = { document_id: string; revision: number };
@@ -16,15 +20,20 @@ let busy = false;
 let notice = "";
 let error = "";
 let failedNativeRevision: string | undefined;
+let lease: number | undefined;
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
 // Enter was pressed, even when a poll is already reloading a newer version.
 let pending = Promise.resolve();
 function enqueue(operation: () => Promise<void>) {
-  pending = pending.then(operation).catch((e) => {
-    error = String(e);
-    render();
-  });
+  const epoch = lease;
+  pending = pending
+    .then(() => (epoch === lease ? operation() : undefined))
+    .catch((e) => {
+      if (epoch !== lease) return;
+      error = String(e);
+      render();
+    });
   return pending;
 }
 
@@ -89,14 +98,10 @@ async function load(next: ScriptSnapshot) {
       ? await app.request<Record<string, unknown>>("ui.camera")
       : { fit: true };
   let design = next.design;
-  if (part?.path === next.path) {
-    const previous = JSON.parse((await app.request<{ text: string }>("document.export")).text);
-    if (previous.drawings?.length) {
-      // Preserve session drawing sheets while their source model is regenerated.
-      const projected = JSON.parse(design);
-      projected.drawings = previous.drawings;
-      design = JSON.stringify(projected);
-    }
+  try {
+    design = await workspace.restore(design);
+  } catch (e) {
+    console.warn("[SolidCraft] Workspace restore failed", e);
   }
   const timing = (window.__solidcraftLoad ??= {});
   timing.importStart = performance.now();
@@ -110,6 +115,7 @@ async function load(next: ScriptSnapshot) {
   part = next;
   failedNativeRevision = undefined;
   timing.importEnd = performance.now();
+  window.parent.postMessage({ studioNativeReady: lease }, "*");
 }
 
 async function checkNative(current: ScriptSnapshot) {
@@ -127,6 +133,11 @@ async function checkNative(current: ScriptSnapshot) {
   if (context.active_sketch !== null && context.active_sketch !== undefined) return;
   const exported = await app.request<typeof baseline>("document.export");
   try {
+    try {
+      await workspace.save(exported.text);
+    } catch (e) {
+      console.warn("[SolidCraft] Workspace save failed", e);
+    }
     const result = await bridge.call<{ unchanged?: boolean; revision?: number }>(
       "editor_native_change",
       {
@@ -139,6 +150,13 @@ async function checkNative(current: ScriptSnapshot) {
     baseline = exported;
     if (result.revision !== undefined) part = { ...current, revision: result.revision };
     failedNativeRevision = undefined;
+    if (!result.unchanged) {
+      try {
+        await workspace.save(exported.text, true);
+      } catch (e) {
+        console.warn("[SolidCraft] Workspace source refresh failed", e);
+      }
+    }
   } catch (e) {
     // Keep SolidCraft's native result and undo history. Unsupported drift is diagnostic only.
     failedNativeRevision = key;
@@ -172,6 +190,7 @@ window.addEventListener("message", (event: MessageEvent) => {
           if (attempt === 7) throw new Error("Finish editing the native feature before sending.");
         }
       }
+      if (event.data?.params?.exports === true) await bridge.call("editor_exports");
       window.parent.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
     } catch (e) {
       window.parent.postMessage({ jsonrpc: "2.0", id, error: { message: String(e) } }, "*");
@@ -181,7 +200,14 @@ window.addEventListener("message", (event: MessageEvent) => {
 
 async function poll() {
   await enqueue(async () => {
-    if (part && !busy) await checkNative(part);
+    if (part && !busy) {
+      await checkNative(part);
+      try {
+        await studio.sync(app, part, busy);
+      } catch (e) {
+        console.warn("[SolidCraft] Studio context sync failed", e);
+      }
+    }
     const next = await bridge.call<State>("editor_state", { revision: part?.revision });
     if (!next.unchanged) {
       busy = true;
@@ -190,6 +216,7 @@ async function poll() {
       busy = false;
       error = notice = "";
       render();
+      (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
     } else if (next.rebuilding) {
       busy = true;
       notice = "Rebuilding from script…";
@@ -203,19 +230,44 @@ async function boot() {
   notice = "Opening SolidCraft…";
   busy = true;
   render();
-  theme(await bridge.initialize());
-  bridge.onContext(theme);
+  const context = await bridge.initialize();
+  theme(context);
+  studio.context(context);
+  lease = context["studio/nativeLease"];
+  bridge.onContext((next) => {
+    theme(next);
+    studio.context(next);
+    if (next["studio/nativeLease"] === lease) return;
+    lease = next["studio/nativeLease"];
+    busy = true;
+    render();
+    void enqueue(async () => {
+      part = undefined;
+      failedNativeRevision = undefined;
+      workspace.reset();
+      busy = true;
+      error = notice = "";
+      render();
+    });
+  });
   const timing = (window.__solidcraftLoad ??= {});
   timing.prepareStart = performance.now();
   const [runtime, initial] = await Promise.all([
     start(bridge),
-    bridge.call<State>("editor_state", {}).then((state) => {
-      timing.prepareEnd = performance.now();
-      return state;
-    }),
+    bridge
+      .call<State>("editor_state", {})
+      .catch((e) => {
+        if (context["studio/nativeLease"] !== lease)
+          return { unchanged: true as const, rebuilding: true };
+        throw e;
+      })
+      .then((state) => {
+        timing.prepareEnd = performance.now();
+        return state;
+      }),
   ]);
   app = runtime;
-  if (!initial.unchanged) {
+  if (!initial.unchanged && context["studio/nativeLease"] === lease) {
     await load(initial);
     busy = false;
     notice = "";

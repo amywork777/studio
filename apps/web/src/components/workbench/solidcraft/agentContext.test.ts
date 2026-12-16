@@ -5,6 +5,7 @@ import {
   queueNativeEdit,
   registerNativeEditFlush,
   flushNativeEdits,
+  flushNativeExports,
 } from "./agentContext";
 
 describe("silent native edit context", () => {
@@ -86,5 +87,24 @@ it("recovers persisted notes after reload and removes them only on acknowledgeme
     expect(storage.has(scope)).toBe(false);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+it("export barriers request generated files only in the current environment and project", async () => {
+  const matching = vi.fn(async () => {});
+  const other = vi.fn(async () => {});
+  const remote = vi.fn(async () => {});
+  const stops = [
+    registerNativeEditFlush("export", "a", matching, "/project"),
+    registerNativeEditFlush("export", "b", other, "/other"),
+    registerNativeEditFlush("remote", "a", remote, "/project"),
+  ];
+  try {
+    await flushNativeExports("export", "/project/");
+    expect(matching).toHaveBeenCalledWith({ exports: true });
+    expect(other).not.toHaveBeenCalled();
+    expect(remote).not.toHaveBeenCalled();
+  } finally {
+    stops.forEach((stop) => stop());
   }
 });

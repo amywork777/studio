@@ -114,6 +114,8 @@ if (dev) {
     "studio_solidcraft.py",
     "studio_solidcraft_native.py",
     "studio_solidcraft_changes.py",
+    "studio_solidcraft_workspace.py",
+    "studio_solidcraft_history_undo.py",
     "studio_solidcraft_finishing.py",
     "studio_solidcraft_sketch_writeback.py",
     "studio_solidcraft_history_writeback.py",

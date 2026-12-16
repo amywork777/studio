@@ -263,6 +263,7 @@ export const PluginViewDocument = Schema.Struct({
       connectDomains: Schema.optionalKey(Schema.Array(Text(512))),
       resourceDomains: Schema.optionalKey(Schema.Array(Text(512))),
       frameDomains: Schema.optionalKey(Schema.Array(Text(512))),
+      wasmUnsafeEval: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   toolInput: Schema.Record(Schema.String, Schema.Unknown),

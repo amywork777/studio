@@ -50,7 +50,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       return reply({ content: [{ type: "text", text: JSON.stringify({ name: message.params.name, arguments: message.params.arguments, meta: message.params._meta ?? null }) }] });
     case "resources/read":
       return reply({ contents: [{ uri: message.params.uri, mimeType: "text/html;profile=mcp-app", text: "<p>demo view</p>",
-        _meta: { ui: { csp: { connectDomains: ["https://api.example.com"] } } } }] });
+        _meta: { ui: { csp: { connectDomains: ["https://api.example.com"], resourceDomains: ["blob:"], wasmUnsafeEval: true } } } }] });
     default:
       return send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "no such method" } });
   }

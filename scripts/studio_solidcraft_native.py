@@ -57,6 +57,16 @@ def projection(trace, steps=None, *, bindings_only=False):
             features[str(next_id)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
             next_id += 1
             continue
+        if feature['kind'] == 'Delete Face':
+            if not bindings_only:
+                from studio_solidcraft_finishing import delete_face_projection
+                if steps is None:
+                    raise Unsupported('Delete Face projection requires executed source faces.')
+                name, params = delete_face_projection(feature, rows[feature['key']], steps)
+                command(name, params)
+            features[str(next_id)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            next_id += 1
+            continue
         if feature['kind'] in ('Fillet', 'Chamfer'):
             row = rows[feature['key']]
             field = 'radius' if feature['kind'] == 'Fillet' else 'distance'

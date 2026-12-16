@@ -1,7 +1,9 @@
 import { queueNativeEdit } from "./agentContext";
 import { useEffect, useState } from "react";
 import { pluginEnvironment } from "~/state/plugins";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { reportPluginViewCall } from "../../plugins/pluginViewCalls";
 import type { PluginViewTarget } from "../../plugins/PluginViewFrame";
 import { TEXT_TO_CAD } from "../library/skillAvailability";
 import { cadHttpArguments, readTunnelJson } from "../partContext";
@@ -17,7 +19,9 @@ export function useScriptPart(
   note: ((text: string) => void) | undefined,
   connected = true,
   generation = 0,
+  capability: string | null = null,
 ) {
+  const getCapability = useStableCallback(() => capability);
   const owner = JSON.stringify([scriptOwner(target), generation]);
   const [observed, setObserved] = useState<{ owner: string; model: string | null } | null>(null);
   const [loaded, setLoaded] = useState<{
@@ -28,16 +32,22 @@ export function useScriptPart(
   const editable = useViewerEditState((s) =>
     key !== undefined ? s.byView[key]?.editable : undefined,
   );
-  const request = useAtomCommand(pluginEnvironment.request, { reportFailure: false });
+  const exportModel = useStableCallback(
+    useAtomCommand(pluginEnvironment.exportModel, { reportFailure: false }),
+  );
+  const request = useStableCallback(
+    useAtomCommand(pluginEnvironment.request, { reportFailure: false }),
+  );
   const { environmentId, threadId, pluginId, server } = target;
-  const intent = manual && !!note && pluginId === TEXT_TO_CAD;
+  const hasNote = !!note;
+  const intent = manual && hasNote && pluginId === TEXT_TO_CAD;
   const model = observed?.owner === owner ? observed.model : initialScriptSource(target);
   const file = intent && (initialScriptSource(target) !== null || editable === true) ? model : null;
   const setModel = (model: string | null) => setObserved({ owner, model });
   const resolved = loaded?.owner === owner && loaded.file === file ? loaded : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds the editor to the document actually shown in this frame, including cad_show switches
   useEffect(() => {
-    if (!file || !note || !connected) return;
+    if (!file || !hasNote || !connected) return;
 
     let cancelled = false;
     const call = async (host: string, name: string, args: Record<string, unknown>) => {
@@ -67,8 +77,51 @@ export function useScriptPart(
           throw new Error(reply.content?.[0]?.text || "Could not load SolidCraft.");
         return reply.structuredContent;
       },
-      note: (text) => queueNativeEdit(environmentId, threadId, text),
+      note: (text) => {
+        if (threadId !== null) queueNativeEdit(environmentId, threadId, text);
+      },
       built: modelsChanged,
+      exports: async (document, files) => {
+        const reply = (await call("solidcraft", "part_export_targets", { document, files })) as {
+          isError?: boolean;
+          content?: { text?: string }[];
+          structuredContent?: { cwd: string; source: string; destinations: string[] };
+        };
+        if (reply.isError || !reply.structuredContent)
+          throw new Error(reply.content?.[0]?.text || "Could not locate generated exports.");
+        if (!reply.structuredContent.destinations.length) return;
+        const exported = await exportModel({ environmentId, input: reply.structuredContent });
+        if (exported._tag !== "Success")
+          throw new Error("Could not refresh generated STEP/STL/3MF files.");
+        // Do not publish files paired with a source revision edited during the CLI export.
+        const verified = (await call("solidcraft", "part_export_targets", { document, files })) as {
+          isError?: boolean;
+        };
+        if (verified.isError) throw new Error("The source changed during export.");
+      },
+      sync: async (payload, capture = false) => {
+        const app = getCapability();
+        if (!app) throw new Error("Studio is still connecting to the CAD service.");
+        const name = capture ? "cad_capture_reply" : "cad_sync";
+        const result = (await call(server, name, { ...payload, app })) as {
+          isError?: boolean;
+          content?: { text?: string }[];
+          structuredContent?: Record<string, unknown>;
+        };
+        // Capability stays inside the transport; observers only receive native view context.
+        reportPluginViewCall({
+          environmentId,
+          threadId,
+          pluginId,
+          server,
+          name,
+          arguments: payload,
+          result,
+        });
+        if (result.isError)
+          throw new Error(result.content?.[0]?.text || "CAD synchronization failed.");
+        return result.structuredContent ?? {};
+      },
     })
       .then((part) => {
         if (!cancelled) setLoaded({ owner, file, part });
@@ -80,7 +133,19 @@ export function useScriptPart(
     return () => {
       cancelled = true;
     };
-  }, [environmentId, threadId, pluginId, server, owner, file, note, request, connected]);
+  }, [
+    environmentId,
+    threadId,
+    pluginId,
+    server,
+    owner,
+    file,
+    hasNote,
+    getCapability,
+    request,
+    connected,
+    exportModel,
+  ]);
   return {
     part: resolved?.part ?? null,
     pending: intent && (file ? resolved === null : editable === undefined),

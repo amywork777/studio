@@ -12,6 +12,30 @@ import studio_solidcraft as editor
 
 
 class EditorRuntime(unittest.TestCase):
+    def test_editor_resource_declares_local_runtime_and_wasm_policy(self):
+        with patch.object(Path, "read_text", return_value="<!doctype html>"):
+            resource = editor.answer("resources/read", {"uri": editor.URI})["contents"][0]
+        csp = resource["_meta"]["ui"]["csp"]
+        self.assertEqual(csp["resourceDomains"], ["blob:", "data:"])
+        self.assertTrue(csp["wasmUnsafeEval"])
+        self.assertEqual(csp["connectDomains"], ["blob:", "data:"])
+
+    def test_persistent_projection_cache_survives_memory_eviction(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(editor, '_disk_cache', return_value=Path(folder)):
+            editor._DESIGNS.clear()
+            editor._remember_design('abc', {'design': '{"features":[]}', 'native': {'parameters': {}}})
+            editor._DESIGNS.clear()
+            self.assertEqual(editor._cached_design('abc')['design'], '{"features":[]}')
+            self.assertIsNone(editor._cached_design('different-source-hash'))
+            editor._DESIGNS.clear()
+            (Path(folder)/'abc.json').write_text('broken')
+            self.assertIsNone(editor._cached_design('abc'))
+            for i in range(12):
+                editor._remember_design(str(i), {'design': '{}'})
+            self.assertLessEqual(len(list(Path(folder).glob('*.json'))), 8)
+            self.assertLessEqual(len(editor._DESIGNS), 4)
+            editor._DESIGNS.clear()
+
     def test_helpers_reload_after_tracer_evicts_module_registry(self):
         import sys
         first = editor.local_module('studio_solidcraft_changes')
@@ -25,6 +49,43 @@ class EditorRuntime(unittest.TestCase):
         self.assertTrue(callable(loaded.classify))
         self.assertEqual(Path(loaded.__file__).resolve(), Path(editor.__file__).with_name('studio_solidcraft_changes.py').resolve())
 
+
+    def test_delete_face_from_safe_path_staged_entry_uses_injected_runtime(self):
+        import shutil
+        import sys
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / 'plugin.py'
+            shutil.copyfile(editor.__file__, entry)
+            for name in editor._HELPERS:
+                shutil.copyfile(Path(editor.__file__).with_name(name + '.py'), root / (name + '.py'))
+            code = r'''import json, runpy, sys
+from pathlib import Path
+import build123d as bd
+entry = Path(sys.argv[1])
+runtime = runpy.run_path(str(entry), run_name="staged_plugin")
+helper = runtime["local_module"]("studio_solidcraft_finishing")
+assert "studio_solidcraft" not in sys.modules
+shape = bd.Box(20,10,6,align=(bd.Align.MIN,)*3)
+edge = next(e for e in shape.edges() if e.distance_to(bd.Vector(10,10,6)) < 1e-8)
+shape = shape.fillet(1,[edge])
+commands = [
+ {"command":"solid.box","params":{"length":20,"width":10,"height":6,"body_name":"Part"}},
+ {"command":"solid.fillet","params":{"edges":[[10,10,6]],"radius":1,"tangent_chain":False,"body":"Part"}},
+ {"command":"face.delete","params":{"faces":[[10,9+2**-.5,5+2**-.5]],"body":"Part"}}]
+batch, saved = entry.parent/"commands.json", entry.parent/"native.json"
+batch.write_text(json.dumps(commands))
+runtime["invoke"](runtime["cli"](),"run",str(batch),"--save",str(saved))
+document = json.loads(saved.read_text())
+change = helper.delete_face_command(document["features"][-1],shape,document,runtime["export_native_document"])
+assert change["command"] == "delete_face", change
+assert "studio_solidcraft" not in sys.modules
+print("safe-path native Delete Face passed")
+'''
+            env = {k:v for k,v in os.environ.items() if k != 'PYTHONPATH'}
+            result = subprocess.run([sys.executable, '-P', '-B', '-c', code, str(entry)], cwd=root, env=env, text=True, capture_output=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('safe-path native Delete Face passed', result.stdout)
 
     def test_never_uses_stock_cli(self):
         editor.cli.cache_clear()

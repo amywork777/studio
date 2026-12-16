@@ -64,6 +64,7 @@ const RULES: ReadonlyArray<{ readonly test: RegExp; readonly group: ProjectGroup
   { test: /\.(?:nc|gcode|ngc|tap|gco)$/i, group: "Manufacturing" },
   { test: /\.(?:step|stp|xbf|gsl)$/i, group: "CAD" },
   { test: SOLIDCRAFT_DESIGN, group: "CAD" },
+  { test: /\.solidcraft\.json$/i, group: "Documents" },
   { test: /\.(?:stl|3mf|obj|glb)$/i, group: "CAD" },
   { test: /\.(?:urdf|srdf)$/i, group: "CAD" },
   { test: /\.kicad_pcb$/i, group: "Electronics" },

@@ -239,6 +239,32 @@ def pattern_projection(feature, trace, native_features):
     raise ValueError("Only world-Z circular patterns currently project natively.")
 
 
+def _revolve_sign(points, curves, start, end):
+    """Native SketchNormal rotates every profile toward its sketch normal.
+
+    A single source revolve shares one directed axis. Prove all polygonal
+    regions are on the same side; opposite-side and curved profiles remain
+    unsupported for partial sweeps rather than guessing a centroid.
+    """
+    dx, dy = end[0]-start[0], end[1]-start[1]
+    if dx*dx+dy*dy < 1e-18:
+        raise ValueError('Revolution axis has no direction.')
+    signs = set()
+    for curve in curves:
+        if curve.get('construction'):
+            continue
+        if curve.get('type') != 'line':
+            raise ValueError('Partial revolutions currently require polygonal profiles on one side of the axis.')
+        for index in (curve['a'], curve['b']):
+            x, y = points[index]
+            cross = dx*(y-start[1])-dy*(x-start[0])
+            if abs(cross) > 1e-9:
+                signs.add(1 if cross > 0 else -1)
+    if len(signs) != 1:
+        raise ValueError('Partial revolution profiles must lie on one side of the axis.')
+    return signs.pop()
+
+
 def revolve_projection(feature, row, view, sid, steps=None):
     values = feature.get('edit', {}).get('values', {})
     if values.get('direction2') or values.get('end') == 'mid':
@@ -248,10 +274,16 @@ def revolve_projection(feature, row, view, sid, steps=None):
     if not curve or curve['kind'] != 'line':
         raise ValueError('Revolution axis must be a traced sketch line.')
     angle = _number(values['angle'])
-    if angle != 360:
-        raise ValueError('Only full 360-degree revolutions round-trip until angular convention mapping is verified.')
     if values.get('reverse'):
         angle = -angle
+    if abs(angle) != 360:
+        state = view['state']
+        indices = {p['id']: i for i, p in enumerate(state['points'])}
+        points = [[p['x'], p['y']] for p in state['points']]
+        curves = [dict(type=c['kind'], construction=c.get('construction', False),
+                       **({'a': indices[c['start']], 'b': indices[c['end']]} if c['kind'] == 'line' else {}))
+                  for c in state['curves']]
+        angle *= _revolve_sign(points, curves, points[indices[curve['start']]], points[indices[curve['end']]])
     first = feature.get('edit', {}).get('first', False)
     operation = 'cut' if feature['kind'] == 'Cut-Revolve' else 'new' if first else 'join'
     params = {'sketch': sid, 'axis': {'sketch': sid, 'curve': axis_id}, 'angle': angle,
@@ -274,8 +306,6 @@ def revolve_source(sketch, feature, params, prefix):
     if feature.get('convention', 'sketch_normal') != 'sketch_normal':
         raise ValueError('Legacy revolution conventions do not round-trip.')
     angle = numeric(feature.get('angle', 360), params)
-    if abs(float(angle)) != 360:
-        raise ValueError('Only full 360-degree revolutions round-trip until angular convention mapping is verified.')
     axis = feature.get('axis', {})
     state = sketch['sketch']
     lines = []
@@ -326,5 +356,8 @@ def revolve_source(sketch, feature, params, prefix):
         end = [start[0]+dot(direction,x),start[1]+dot(direction,y)]
         axis_code = f'{prefix}_axis'
         lines.append(f'{axis_code} = {prefix}.line({tuple(start)!r}, {tuple(end)!r}, construction=True)')
+    if abs(float(angle)) != 360:
+        points = [[float(numeric(v, params)) for v in p['pos']] for p in state['points']]
+        angle = repr(float(angle) * _revolve_sign(points, state['curves'], start, end))
     lines.append(f'{prefix}_solid = native_bd.revolve({prefix}.faces(), axis={prefix}.axis({axis_code}), revolution_arc={angle})')
     return lines

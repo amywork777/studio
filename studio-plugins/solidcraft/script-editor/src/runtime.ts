@@ -1,4 +1,5 @@
 // @effect-diagnostics globalTimers:off - The standalone plugin runs in a browser without an Effect runtime.
+import { editorLaunchUrl } from "../../../../apps/web/src/components/workbench/solidcraft/runtimeLaunch";
 import type { Bridge } from "../../editor/src/bridge";
 
 export interface SolidCraft {
@@ -42,21 +43,22 @@ function asset(bridge: Bridge, name: string) {
 export async function start(bridge: Bridge): Promise<SolidCraft> {
   const timing = (window.__solidcraftLoad ??= {});
   timing.runtimeStart = performance.now();
-  // The staged mcp-app document owns its origin. Start in SolidCraft's non-persistent editor mode.
-  history.replaceState(null, "", "?embed=editor");
+  // Resolve against this document, not srcdoc's inherited parent base URL. The explicit
+  // about:srcdoc query is permitted while retaining the sandbox's opaque origin.
+  history.replaceState(null, "", editorLaunchUrl(window.location.href));
   const glue = await new Response(asset(bridge, "solidcraft.js"), {
     headers: { "Content-Type": "text/javascript" },
   }).blob();
   timing.glueReady = performance.now();
-  const stream = asset(bridge, "solidcraft_bg.wasm.gz").pipeThrough(
-    new DecompressionStream("gzip"),
-  );
   const url = URL.createObjectURL(glue);
   try {
     const { default: init } = await import(url);
     timing.wasmInitStart = performance.now();
     await init({
-      module_or_path: new Response(stream, { headers: { "Content-Type": "application/wasm" } }),
+      module_or_path: new Response(
+        asset(bridge, "solidcraft_bg.wasm.gz").pipeThrough(new DecompressionStream("gzip")),
+        { headers: { "Content-Type": "application/wasm" } },
+      ),
     });
   } finally {
     URL.revokeObjectURL(url);

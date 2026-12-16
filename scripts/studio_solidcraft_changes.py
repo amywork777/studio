@@ -47,7 +47,7 @@ def equivalent(a, b):
     return a == b
 
 
-def classify(trace, before, after, bindings=None, document=None, mapping=None, replay=None):
+def classify(trace, before, after, bindings=None, document=None, mapping=None, replay=None, native_export=None):
     old = json.loads(before) if isinstance(before, str) else before
     new = json.loads(after) if isinstance(after, str) else after
     bindings = bindings or mapping or {}
@@ -149,6 +149,10 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
             from studio_solidcraft_finishing import finishing_command
             shape = source_shape(trace, document)
             return {'change': {'command': finishing_command(feature, shape)}, 'note': f"Added a native {feature['type']} to the script."}
+        if feature.get('type') == 'delete_face':
+            from studio_solidcraft_finishing import delete_face_command
+            shape = source_shape(trace, document)
+            return {'change': {'command': delete_face_command(feature, shape, new, native_export)}, 'note': 'Deleted native faces and healed the source solid.'}
         if feature.get('type') == 'hole':
             shape = source_shape(trace, document)
             return {'change': {'command': hole_command(feature, shape)}, 'note': 'Added a native hole to the script.'}
@@ -169,6 +173,8 @@ def source_shape(trace, document):
     result = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False})
     if not result.get('ok'):
         raise ValueError(result.get('error', 'The source cannot be evaluated.'))
+    if result.get('files') != trace.get('files') or any(service._hash_inside(root, name) != digest for name, digest in trace.get('files', {}).items()):
+        raise ValueError('The source changed while resolving native geometry.')
     return tracer.STATE[str(script)]['shape']
 
 

@@ -1,3 +1,4 @@
+// @effect-diagnostics cryptoRandomUUID:off - Browser-owned edit context uses UUIDs for locally queued message identities.
 import { ComposerContextId, type OrchestrationMessageContext } from "@t3tools/contracts";
 
 type Entry = { id: string; text: string };
@@ -69,21 +70,41 @@ export function captureNativeEdits(environment: string, thread: string) {
   };
 }
 
-const flushers = new Map<string, Set<() => Promise<void>>>();
+type FlushOptions = { exports?: boolean };
+type Flush = (options?: FlushOptions) => Promise<void>;
+const flushers = new Map<string, Set<Flush>>();
+const projects = new Map<Flush, string | undefined>();
 export function registerNativeEditFlush(
   environment: string,
   thread: string,
-  flush: () => Promise<void>,
+  flush: Flush,
+  project?: string,
 ) {
   const scope = key(environment, thread);
   const entries = flushers.get(scope) ?? new Set();
   entries.add(flush);
+  projects.set(flush, project);
   flushers.set(scope, entries);
   return () => {
     entries.delete(flush);
+    projects.delete(flush);
     if (!entries.size) flushers.delete(scope);
   };
 }
 export async function flushNativeEdits(environment: string, thread: string) {
   await Promise.all([...(flushers.get(key(environment, thread)) ?? [])].map((flush) => flush()));
+}
+
+/** Save native revisions and wait for their generated files before packaging/exporting. */
+export async function flushNativeExports(environment: string, project: string) {
+  const normalize = (path: string) => path.replace(/\\/g, "/").replace(/\/$/, "");
+  const matching: Flush[] = [];
+  for (const [scope, entries] of flushers) {
+    if (JSON.parse(scope)[0] !== environment) continue;
+    for (const flush of entries) {
+      const folder = projects.get(flush);
+      if (folder === undefined || normalize(folder) === normalize(project)) matching.push(flush);
+    }
+  }
+  await Promise.all(matching.map((flush) => flush({ exports: true })));
 }

@@ -60,12 +60,12 @@ class HistoryWriteback(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "without skips"):
             pattern_command(feature, mapping)
 
-    def test_partial_revolve_does_not_silently_change_angular_convention(self):
-        from studio_solidcraft_history_writeback import revolve_source
-        sketch = {"id": 10}
-        feature = {"id": 11, "type": "revolve", "sketch": 10, "operation": "cut", "angle": "180", "profiles": {"type": "all"}}
-        with self.assertRaisesRegex(ValueError, "360-degree"):
-            revolve_source(sketch, feature, {}, "profile")
+    def test_partial_revolve_rejects_opposed_regions_and_curves(self):
+        from studio_solidcraft_history_writeback import _revolve_sign
+        with self.assertRaisesRegex(ValueError, 'one side'):
+            _revolve_sign([[-2,0],[2,0]], [{'type':'line','a':0,'b':1}], [0,0], [0,1])
+        with self.assertRaisesRegex(ValueError, 'polygonal'):
+            _revolve_sign([], [{'type':'circle'}], [0,0], [0,1])
 
     def test_pattern_base_assignment_cannot_silently_copy_whole_body(self):
         from studio_solidcraft_history_writeback import pattern_command
@@ -218,17 +218,19 @@ def part():
             'curves': [{'id': f'l{i}', 'type': 'line', 'a': i+1, 'b': (i+1)%4+1} for i in range(4)], 'constraints': [], 'counters': {}}}
         revolve = {'id': 11, 'name': 'Revolve', 'type': 'revolve', 'sketch': 10, 'axis': {'type': 'world', 'axis': 'Z'}, 'angle': '360', 'operation': 'cut', 'targets': ['Body1'], 'profiles': {'type': 'all'}, 'convention': 'sketch_normal'}
         source = 'import build123d as bd\nfrom cad import model\n@model\ndef part():\n    body=bd.Box(20,20,8,align=(bd.Align.CENTER,bd.Align.CENTER,bd.Align.MIN))\n    return body\n'
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder).resolve();script=root/'part.py';script.write_text(source)
-            request={'script':str(script),'root':str(root),'mesh':False}
-            trace=tracer.trace(request)
-            script.write_text(insertion(source,trace,sketch,revolve))
-            result=tracer.trace(request);self.assertTrue(result['ok'],result.get('error'))
-            step=root/'native.step';batch=root/'commands.json'
-            batch.write_text(json.dumps([{'command':'solid.box','params':{'corner':[-10,-10,0],'length':20,'width':20,'height':8}}, {'command':'timeline.add','params':{'feature':sketch}}, {'command':'timeline.add','params':{'feature':revolve}}, {'command':'file.export','params':{'path':str(step)}}]))
-            runtime.invoke(runtime.cli(),'run',str(batch),'--results')
-            native=bd.import_step(str(step));actual=tracer.STATE[str(script)]['shape']
-            self.assertLess((native-actual).volume+(actual-native).volume,1e-6, (native.volume, actual.volume, str((native-actual).center()), str((actual-native).center())))
+        for angle in ('360', '75', '-115'):
+            revolve['angle'] = angle
+            with tempfile.TemporaryDirectory() as folder:
+                root=Path(folder).resolve();script=root/'part.py';script.write_text(source)
+                request={'script':str(script),'root':str(root),'mesh':False}
+                trace=tracer.trace(request)
+                script.write_text(insertion(source,trace,sketch,revolve))
+                result=tracer.trace(request);self.assertTrue(result['ok'],result.get('error'))
+                step=root/'native.step';batch=root/'commands.json'
+                batch.write_text(json.dumps([{'command':'solid.box','params':{'corner':[-10,-10,0],'length':20,'width':20,'height':8}}, {'command':'timeline.add','params':{'feature':sketch}}, {'command':'timeline.add','params':{'feature':revolve}}, {'command':'file.export','params':{'path':str(step)}}]))
+                runtime.invoke(runtime.cli(),'run',str(batch),'--results')
+                native=bd.import_step(str(step));actual=tracer.STATE[str(script)]['shape']
+                self.assertLess((native-actual).volume+(actual-native).volume,1e-6, (native.volume, actual.volume, str((native-actual).center()), str((actual-native).center())))
 
     def test_linear_and_circular_patterns_match_source_and_forward_parameters(self):
         import json
@@ -297,17 +299,18 @@ def part():
         import studio_solidcraft as runtime
         from studio_solidcraft_native import projection
         source='import build123d as bd\nfrom cad import model\nfrom cad.sketch import Sketch\n@model\ndef part():\n    profile=Sketch("Turn profile",plane="Front")\n    profile.rectangle((3,0),(6,5))\n    axis=profile.line((0,0),(0,5),construction=True)\n    body=bd.revolve(profile.face(),axis=profile.axis(axis),revolution_arc=360)\n    return body\n'
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder).resolve();script=root/'part.py';script.write_text(source)
-            trace=tracer.trace({'script':str(script),'root':str(root),'mesh':False})
-            self.assertTrue(trace['ok'],trace.get('error'))
-            compiled=projection(trace,steps=tracer.STEPS)
-            native=root/'native.json';step=root/'native.step';batch=root/'commands.json'
-            batch.write_text(json.dumps(compiled['commands']+[{'command':'file.export','params':{'path':str(step)}}]))
-            runtime.invoke(runtime.cli(),'run',str(batch),'--save',str(native))
-            self.assertEqual(json.loads(native.read_text())['features'][-1]['type'],'revolve')
-            actual=bd.import_step(str(step));expected=tracer.STATE[str(script)]['shape']
-            self.assertLess((actual-expected).volume+(expected-actual).volume,1e-6)
+        for angle, reverse_axis in ((360, False), (75, False), (-115, False), (75, True), (-115, True)):
+            with tempfile.TemporaryDirectory() as folder:
+                root=Path(folder).resolve();script=root/'part.py';script.write_text(source.replace('revolution_arc=360', f'revolution_arc={angle}').replace('line((0,0),(0,5)', 'line((0,5),(0,0)' if reverse_axis else 'line((0,0),(0,5)'))
+                trace=tracer.trace({'script':str(script),'root':str(root),'mesh':False})
+                self.assertTrue(trace['ok'],trace.get('error'))
+                compiled=projection(trace,steps=tracer.STEPS)
+                native=root/'native.json';step=root/'native.step';batch=root/'commands.json'
+                batch.write_text(json.dumps(compiled['commands']+[{'command':'file.export','params':{'path':str(step)}}]))
+                runtime.invoke(runtime.cli(),'run',str(batch),'--save',str(native))
+                self.assertEqual(json.loads(native.read_text())['features'][-1]['type'],'revolve')
+                actual=bd.import_step(str(step));expected=tracer.STATE[str(script)]['shape']
+                self.assertLess((actual-expected).volume+(expected-actual).volume,1e-6)
 
     def test_existing_projected_sketch_revolve_preserves_source(self):
         import json

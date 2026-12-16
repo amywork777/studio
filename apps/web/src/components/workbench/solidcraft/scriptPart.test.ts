@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vite-plus/test";
+import { describe, it, expect, vi } from "vite-plus/test";
 import { ScriptPart, type PartPort } from "./scriptPart";
 
 function fixture() {
@@ -6,6 +6,8 @@ function fixture() {
   const notes: string[] = [];
   let length = 80;
   let building = false;
+  let buildError: string | null = null;
+  let buildDocument = "plate";
   const state = () => ({
     ok: true,
     document: "plate",
@@ -17,7 +19,12 @@ function fixture() {
     params: [
       { id: "plate.py:4:9", name: "LENGTH", text: String(length), value: length, unit: "mm" },
     ],
-    building: { scripts: ["plate.py"], documents: ["plate"], done: building ? 0 : 1, error: null },
+    building: {
+      scripts: ["plate.py"],
+      documents: [buildDocument],
+      done: building ? 0 : 1,
+      error: buildError,
+    },
   });
   const port: PartPort = {
     async post(url, body) {
@@ -28,6 +35,8 @@ function fixture() {
           : source;
       writes.push(body);
       if (body.build) {
+        buildError = null;
+        buildDocument = "plate";
         building = true;
         return state();
       }
@@ -35,7 +44,7 @@ function fixture() {
         return { ok: false, error: "File changed" };
       const from = String(length);
       length = Number(body.text);
-      building = body.rebuild !== false;
+      if (body.rebuild !== false) building = true;
       return {
         ...state(),
         change: { name: "LENGTH", from, to: body.text, file: "plate.py", line: 4 },
@@ -72,6 +81,14 @@ function fixture() {
     },
     staleBuild: () => {
       building = true;
+    },
+    failed: () => {
+      buildError = "Export failed";
+      building = false;
+    },
+    unrelated: () => {
+      buildDocument = "other";
+      building = false;
     },
     done: () => {
       building = false;
@@ -161,6 +178,33 @@ describe("native feature write-back", () => {
     ]);
     expect(f.notes).toEqual(["In SolidCraft I changed LENGTH to 96."]);
   });
+  it("uses a hash-scoped journal match before classifying native undo", async () => {
+    const f = fixture();
+    const solid = f.port.solid;
+    const tools: string[] = [];
+    f.port.solid = async (tool, args) => {
+      tools.push(tool);
+      if (tool === "part_history_begin")
+        return {
+          parameters: [],
+          design: null,
+          token: "undo-token",
+          change: { text: "64", native_splice: { file: "plate.py", hunks: [] } },
+          note: "Undid native edit in the source script.",
+        };
+      return solid(tool, args);
+    };
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    await part.call("editor_native_change", {
+      revision: 1,
+      before: design("80"),
+      after: design("64"),
+    });
+    expect(tools).toContain("part_history_commit");
+    expect(tools).not.toContain("part_native_change");
+    expect(f.notes).toEqual(["Undid native edit in the source script."]);
+  });
   it("sends a supported structural edit through the hash-checked script writer", async () => {
     const f = fixture();
     const solid = f.port.solid;
@@ -208,7 +252,7 @@ describe("native feature write-back", () => {
         after: design("96"),
       }),
     ).toMatchObject({ revision: 2 });
-    expect(await part.call("editor_state", { revision: 1 })).toEqual({
+    expect(await part.call("editor_state", { revision: 2 })).toEqual({
       unchanged: true,
       revision: 2,
     });
@@ -220,7 +264,14 @@ describe("native feature write-back", () => {
       }),
     ).toMatchObject({ revision: 3 });
     expect(f.writes[1]).toMatchObject({ files: { "plate.py": "96" }, rebuild: false });
-    expect(tools).toEqual(["part_bindings", "part_bindings"]);
+    expect(tools).toEqual([
+      "part_history_begin",
+      "part_history_commit",
+      "part_bindings",
+      "part_history_begin",
+      "part_history_commit",
+      "part_bindings",
+    ]);
     f.external(110);
     await part.call("editor_state", { revision: 3 });
     expect(f.writes.at(-1)).toEqual({ file: "plate", build: true });
@@ -243,7 +294,7 @@ describe("native feature write-back", () => {
         after: design("96"),
       }),
     ).toMatchObject({ ok: true, revision: 2 });
-    expect(await part.call("editor_state", { revision: 1 })).toEqual({
+    expect(await part.call("editor_state", { revision: 2 })).toEqual({
       unchanged: true,
       revision: 2,
     });
@@ -289,4 +340,284 @@ describe("native feature write-back", () => {
     expect(f.writes).toEqual([]);
     expect(f.notes).toEqual([]);
   });
+});
+
+describe("native export lifecycle", () => {
+  it("coalesces native edits into one background build without importing or blocking the editor", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      const f = fixture();
+      let published = 0;
+      f.port.built = () => {
+        published++;
+      };
+      const part = (await ScriptPart.open("plate", f.port))!;
+      await part.call("editor_state", {});
+      const design = (value: string) =>
+        JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: design("80"),
+        after: design("90"),
+      });
+      await part.call("editor_native_change", {
+        revision: 2,
+        before: design("90"),
+        after: design("96"),
+      });
+      expect(f.writes.filter((x) => x.build)).toHaveLength(0);
+      clock.mockReturnValue(2000);
+      expect(await part.call("editor_state", { revision: 3 })).toMatchObject({
+        unchanged: true,
+        revision: 3,
+      });
+      expect(f.writes.filter((x) => x.build)).toHaveLength(1);
+      expect(await part.call("editor_state", { revision: 3 })).toMatchObject({
+        unchanged: true,
+        revision: 3,
+      });
+      expect(published).toBe(0);
+      f.done();
+      expect(await part.call("editor_state", { revision: 3 })).toMatchObject({
+        unchanged: true,
+        revision: 3,
+      });
+      expect(published).toBe(1);
+      expect(await part.call("editor_exports", {})).toMatchObject({ ok: true, revision: 3 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it.each(["failed", "unrelated"] as const)(
+    "does not publish a %s old batch after a newer native edit",
+    async (completion) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+      try {
+        const f = fixture();
+        const published = vi.fn();
+        f.port.built = published;
+        const part = (await ScriptPart.open("plate", f.port))!;
+        await part.call("editor_state", {});
+        const design = (value: string) =>
+          JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+        await part.call("editor_native_change", {
+          revision: 1,
+          before: design("80"),
+          after: design("90"),
+        });
+        clock.mockReturnValue(2000);
+        await part.call("editor_state", {});
+        await part.call("editor_native_change", {
+          revision: 2,
+          before: design("90"),
+          after: design("96"),
+        });
+        f[completion]();
+        clock.mockReturnValue(3000);
+        await part.call("editor_state", {});
+        expect(f.writes.filter((x) => x.build)).toHaveLength(2);
+        expect(published).not.toHaveBeenCalled();
+        if (completion === "failed") {
+          f.failed();
+          await expect(part.call("editor_exports", {})).rejects.toThrow("Export failed");
+          expect(published).not.toHaveBeenCalled();
+        } else {
+          f.done();
+          expect(await part.call("editor_exports", {})).toMatchObject({ ok: true, revision: 3 });
+          expect(published).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
+  it("scopes workspace requests to the acknowledged source hashes", async () => {
+    const f = fixture();
+    const requests: unknown[] = [];
+    f.port.solid = async (name, args) => {
+      requests.push({ name, args });
+      return { parameters: [], design: null };
+    };
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_workspace_save", { revision: null, workspace: { drawings: [] } });
+    expect(requests).toEqual([
+      {
+        name: "part_workspace_save",
+        args: {
+          document: "plate",
+          files: { "plate.py": "80" },
+          revision: null,
+          workspace: { drawings: [] },
+        },
+      },
+    ]);
+  });
+});
+
+it("binds selection mapping to the current source instead of caller document or trace", async () => {
+  const f = fixture();
+  const calls: unknown[] = [];
+  f.port.solid = async (name, args) => {
+    calls.push({ name, args });
+    return { parameters: [], design: null };
+  };
+  const part = (await ScriptPart.open("plate", f.port))!;
+  await part.call("editor_selection", { document: "foreign", trace: {}, picks: [] });
+  await part.call("editor_source_selection", { document: "foreign", selectors: ["f0"] });
+  expect(calls).toMatchObject([
+    {
+      name: "part_native_selection",
+      args: { document: "plate", trace: { files: { "plate.py": "80" } }, picks: [] },
+    },
+    {
+      name: "part_source_selection",
+      args: { document: "plate", trace: { files: { "plate.py": "80" } }, selectors: ["f0"] },
+    },
+  ]);
+});
+
+it("refreshes generated files without blocking native writes and waits for the latest output generation", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const f = fixture();
+    const published = vi.fn();
+    f.port.built = published;
+    const finish: (() => void)[] = [];
+    f.port.exports = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish.push(resolve);
+        }),
+    );
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    const design = (value: string) =>
+      JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+    await part.call("editor_native_change", {
+      revision: 1,
+      before: design("80"),
+      after: design("90"),
+    });
+    clock.mockReturnValue(2000);
+    await part.call("editor_state", {});
+    f.done();
+    await part.call("editor_state", {});
+    expect(f.port.exports).toHaveBeenCalledWith("plate", { "plate.py": "90" });
+    expect(published).not.toHaveBeenCalled();
+    await part.call("editor_native_change", {
+      revision: 2,
+      before: design("90"),
+      after: design("96"),
+    });
+    finish[0]!();
+    await Promise.resolve();
+    clock.mockReturnValue(3000);
+    await part.call("editor_state", {});
+    expect(published).not.toHaveBeenCalled();
+    f.done();
+    await part.call("editor_state", {});
+    expect(f.port.exports).toHaveBeenLastCalledWith("plate", { "plate.py": "96" });
+    finish[1]!();
+    await Promise.resolve();
+    expect(await part.call("editor_exports", {})).toMatchObject({ ok: true, revision: 3 });
+    expect(published).toHaveBeenCalledTimes(1);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("refreshes sibling exports after agent changes and source restores without a duplicate build or delayed import", async () => {
+  const f = fixture();
+  const published = vi.fn();
+  f.port.built = published;
+  const finish: (() => void)[] = [];
+  f.port.exports = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish.push(resolve);
+      }),
+  );
+  const part = (await ScriptPart.open("plate", f.port))!;
+  await part.call("editor_state", {});
+  for (const [index, value] of [96, 80].entries()) {
+    f.external(value);
+    expect(await part.call("editor_state", {})).toMatchObject({ rebuilding: true });
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: `design-${value}` });
+    expect(f.port.exports).toHaveBeenLastCalledWith("plate", { "plate.py": String(value) });
+    expect(f.writes.filter((x) => x.build)).toHaveLength(index + 1);
+    expect(published).toHaveBeenCalledTimes(index);
+    finish[index]!();
+    await Promise.resolve();
+    expect(await part.call("editor_exports", {})).toMatchObject({ ok: true, revision: index + 2 });
+    expect(published).toHaveBeenCalledTimes(index + 1);
+  }
+});
+
+it("returns a complete snapshot when a fresh native host leases a previously edited part", async () => {
+  const f = fixture();
+  const part = (await ScriptPart.open("plate", f.port))!;
+  await part.call("editor_state", {});
+  const design = (value: string) =>
+    JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+  await part.call("editor_native_change", {
+    revision: 1,
+    before: design("80"),
+    after: design("96"),
+  });
+  expect(await part.call("editor_state", { revision: 2 })).toMatchObject({
+    unchanged: true,
+    revision: 2,
+  });
+  expect(await part.call("editor_state", {})).toMatchObject({ design: "design-96", revision: 2 });
+});
+
+it("retains the pending file writer across agent source replacement so the old export cannot win", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const f = fixture();
+    const finish: (() => void)[] = [];
+    let disk = "80";
+    f.port.exports = vi.fn(
+      (_document, files) =>
+        new Promise<void>((resolve) => {
+          finish.push(() => {
+            disk = files["plate.py"]!;
+            resolve();
+          });
+        }),
+    );
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    const design = (value: string) =>
+      JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+    await part.call("editor_native_change", {
+      revision: 1,
+      before: design("80"),
+      after: design("90"),
+    });
+    clock.mockReturnValue(2000);
+    await part.call("editor_state", { revision: 2 });
+    f.done();
+    await part.call("editor_state", { revision: 2 });
+    expect(finish).toHaveLength(1);
+    f.external(96);
+    await part.call("editor_state", { revision: 2 });
+    f.done();
+    expect(await part.call("editor_state", { revision: 2 })).toMatchObject({
+      design: "design-96",
+      revision: 3,
+    });
+    expect(finish).toHaveLength(1);
+    finish[0]!();
+    await Promise.resolve();
+    await part.call("editor_state", { revision: 3 });
+    expect(finish).toHaveLength(2);
+    finish[1]!();
+    await Promise.resolve();
+    expect(await part.call("editor_exports", {})).toMatchObject({ ok: true, revision: 3 });
+    expect(disk).toBe("96");
+  } finally {
+    clock.mockRestore();
+  }
 });

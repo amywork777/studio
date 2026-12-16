@@ -1,3 +1,4 @@
+import { flushNativeExports } from "./solidcraft/agentContext";
 import { useAtomValue } from "@effect/atom-react";
 import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -100,6 +101,18 @@ export function useStudioTabFileMenu(
     const file = plan.destination(format);
     const name = file.split("/").pop() ?? file;
     const toastId = toastManager.add({ type: "loading", title: `Exporting ${name}`, timeout: 0 });
+    try {
+      await flushNativeExports(environmentId, folder);
+    } catch (error) {
+      toastManager.update(toastId, {
+        type: "error",
+        title: `Could not export ${name}`,
+        description:
+          error instanceof Error ? error.message : "The latest edits could not be saved.",
+        timeout: 8_000,
+      });
+      return;
+    }
     const result = await exportModel({
       environmentId,
       input: { cwd: folder, source: plan.source, destinations: [file] },

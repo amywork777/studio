@@ -14,6 +14,29 @@ import {
 } from "./mcpApp.ts";
 
 describe("mcpAppContentSecurityPolicy", () => {
+  it("permits declared local modules and WASM without JavaScript eval or network access", () => {
+    const csp = readMcpAppCsp({
+      resourceDomains: ["blob:", "data:", "javascript:"],
+      connectDomains: ["blob:", "data:"],
+      frameDomains: ["data:"],
+      baseUriDomains: ["blob:"],
+      wasmUnsafeEval: true,
+    });
+    expect(csp).toEqual({
+      resourceDomains: ["blob:", "data:"],
+      connectDomains: ["blob:", "data:"],
+      wasmUnsafeEval: true,
+    });
+    const policy = mcpAppContentSecurityPolicy(csp);
+    expect(policy).toContain("script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: data:");
+    expect(policy).toContain("connect-src blob: data:");
+    expect(policy).not.toContain("'unsafe-eval'");
+    expect(policy).toContain("base-uri 'none'");
+    expect(mcpAppContentSecurityPolicy(readMcpAppCsp({ wasmUnsafeEval: "true" }))).not.toContain(
+      "wasm-unsafe-eval",
+    );
+  });
+
   it("blocks the network and T3's own origin when the app declares nothing", () => {
     const policy = mcpAppContentSecurityPolicy(undefined);
     expect(policy).toContain("default-src 'none'");

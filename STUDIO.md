@@ -822,13 +822,14 @@ as they were.
   it touches; a shape said as what it is on the face, so a rectangle drawn on a face slanted to the
   view is the polygon of its four corners there), as a text part after the references, in every way
   Quick Edit goes.
-- **Edit a part in SolidCraft.** With CAD tools shown, a script-backed part opens in Studio's
-  SolidCraft editor. Double-click a named parameter or a dimension on the model, enter a number
-  and press Enter. Text2CAD changes the source number, rebuilds the part and queues a Hand edit
-  note for the agent's next turn. Edits to the script reload the sizes, timeline and model.
-  Structural changes in the editor are discarded. Ask the agent to change the features instead.
-  Hide CAD tools returns to the Text2CAD viewer for Quick Edit. Assemblies and documents without
-  a part script keep their existing viewer.
+- **Edit a part in SolidCraft.** With CAD tools shown, a supported script-backed part opens
+  directly in SolidCraft's own browser, timeline and modeling controls. Native edits regenerate
+  immediately; validated source changes, exports and a hidden summary for the next agent turn
+  follow in the background. Script changes from the agent or Versions reload the native history.
+  A single prewarmed runtime stays alive across tabs; returning from Overview to the same part
+  preserves its camera and undo history. Switching to another part imports that part's history.
+  Hide CAD tools returns to the Text2CAD viewer. Assemblies and documents without a supported
+  single-body script keep their existing viewer.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its
@@ -919,19 +920,35 @@ as they were.
   route and serves the compressed local editor in bounded chunks. The native CLI compiles traced script operations into disposable native sketch and feature
   history. The web editor displays that history with SolidCraft's own browser, timeline and
   on-model dimension controls; Studio adds no Dimensions or Script panel. Source bindings map
-  native numeric changes through the edit service's file hashes and preserve the hand-edit note.
-  Changes with solved sketch movement are checked against a canonical OCCT replay before writing
-  the script. A supported new plain hole on an unambiguous planar face writes a build123d
-  operation, then projects back as a native Hole. Unsupported native changes remain visibly
-  unsaved with a reason and a discard action; the project script stays authoritative.
+  native numeric changes through hash-checked, validated source edits. Each transaction refreshes
+  the target script's tracer context, including after switching parts. Native edits do not wait
+  for OCCT export generation or replace the displayed native document. Background failures and
+  unsupported geometry drift are logged; the native preview is retained. Sending an agent turn
+  or exporting waits for supported native changes to reach the script, and fails rather than
+  using stale source or exports.
 
-  The bridge supports millimetre, single-body line/circle/arc sketches with supported constraints,
-  distance extrudes/cuts/joins, and plain cylindrical holes. It does not yet round-trip new
-  sketches/extrudes, fillets, sweeps, lofts, assemblies, feature deletion/reorder, compound edits,
-  or arbitrary expressions. Ambiguous source leaves are refused. Unsupported source constructs
-  report the operation rather than presenting an imported solid as editable native history.
-  The OCCT CLI remains the build and validation route; the WASM viewport uses its existing
-  SolidCore runtime. There is no second editable design file.
+  Supported writeback includes bounded line/circle/arc sketches and constraints, distance
+  extrudes/cuts/joins, plain holes, fillets, chamfers, new sketch/extrude operations, full revolves,
+  one-sided partial revolves of polygonal profiles wholly on one side of their axis, supported
+  rectangular/circular patterns, independent history deletion/reordering, and single-body healed
+  Delete Face when OCCT confirms the source result matches. Structural insertion currently needs
+  a function returning a named body variable. Curved partial revolves, symmetric/two-sided sweeps,
+  arbitrary dependent history changes, lofts, sweeps and multi-body assemblies do not round-trip.
+  Ambiguous topology, combined unsupported edits and stale source are refused. A bounded session
+  journal supports exact structural undo/redo; agent edits invalidate it, and it is not saved
+  across process restarts.
+
+  Native drawing definitions persist in a sibling `.solidcraft.json` project document with
+  source hashes and atomic revision checks. This metadata file owns no geometry. Native assembly
+  components/mates and specialty workspace state are not yet serialized. Existing regular
+  same-stem STEP/STL/3MF exports regenerate after source changes; missing formats or differently
+  named outputs are not created automatically. Explicit tab/project exports await the latest
+  build and older file writers cannot overwrite newer generations.
+
+  The OCCT CLI remains the build and validation route; the current WASM viewport uses SMLib.
+  Native document caches are derived from the source, compiler and runtime identity. The web
+  client's sandbox permits WASM only through explicit plugin metadata; its origin remains opaque.
+
 - **Setup, as a CAD tool shows it.** Under the project's name, its units, material (from a library
   of common grades, or any name typed), process and quantity. Picking a value sends the request
   to the chat ("Change the project's material to PETG."); the agent changes the project's

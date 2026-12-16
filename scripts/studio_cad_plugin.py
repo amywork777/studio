@@ -208,7 +208,7 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
             shutil.copy2(path, plugin / ".codex-plugin" / path.name)
     write_json(plugin / ".codex-plugin" / "plugin.json", manifest)
     here = Path(__file__).resolve().parent
-    for name in ("studio_solidcraft.py", "studio_solidcraft_native.py", "studio_solidcraft_changes.py", 'studio_solidcraft_finishing.py', 'studio_solidcraft_sketch_writeback.py', 'studio_solidcraft_history_writeback.py'):
+    for name in ("studio_solidcraft.py", "studio_solidcraft_native.py", "studio_solidcraft_changes.py", "studio_solidcraft_workspace.py", "studio_solidcraft_history_undo.py", 'studio_solidcraft_finishing.py', 'studio_solidcraft_sketch_writeback.py', 'studio_solidcraft_history_writeback.py'):
         shutil.copy2(here / name, plugin)
     subprocess.run(["node", str(here / "editor-pages.ts"), str(plugin / "editor.html")], check=True)
     editor = {"command": python, "args": ["-P", "-B", "${PLUGIN_ROOT}/studio_solidcraft.py"],

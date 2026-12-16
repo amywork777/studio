@@ -1,3 +1,5 @@
+import { NativeRuntimeStartup } from "../components/workbench/solidcraft/NativeRuntimeStartup";
+import { NativeRuntimeHost } from "../components/workbench/solidcraft/NativeRuntimeHost";
 import { UsageDataNotice } from "../components/UsageDataNotice";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -187,6 +189,7 @@ function RootRouteBranch() {
   // first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
     <>
+      <NativeRuntimeStartup authenticated={primaryEnvironmentAuthenticated} />
       {primaryEnvironmentAuthenticated ? <DesktopAppActivationCoordinator /> : null}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
         <DesktopWebLinkCoordinator />
@@ -240,6 +243,7 @@ function RootRouteBranch() {
       )}
       {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
       <ThemeEditorHost />
+      <NativeRuntimeHost />
     </>
   );
 }

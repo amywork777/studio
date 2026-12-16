@@ -79,3 +79,111 @@ def finishing_projection(feature, row, steps):
     if not edges or not all(isinstance(e, bd.Edge) for e in edges):
         raise ValueError('Finishing requires exact traced edge selections.')
     return 'solid.' + kind, {'edges': [list(e.position_at(0.5)) for e in edges], 'tangent_chain': False, 'body': 'Part', 'name': feature.get('named') or feature['kind']}
+
+
+def face_selection(shape, picks):
+    """Resolve geometric picks to current source topology, never native indices."""
+    import build123d as bd
+    from cad.edit.commands import Topology
+    topology = Topology(shape, 'face')
+    selected, faces = [], []
+    for pick in picks:
+        point = pick.get('point') if isinstance(pick, dict) else pick
+        normal = pick.get('normal') if isinstance(pick, dict) else None
+        if not isinstance(point, list) or len(point) != 3 or not all(math.isfinite(float(v)) for v in point):
+            raise ValueError('Face selection requires a finite exact point.')
+        at = bd.Vector(*map(float, point))
+        hits = []
+        for index in range(1, len(topology)+1):
+            face = topology.item(index)
+            if face.distance_to(at) > 1e-6:
+                continue
+            if normal is not None:
+                if len(normal) != 3:
+                    raise ValueError('Face normal must have three coordinates.')
+                n = bd.Vector(*map(float, normal))
+                if not all(math.isfinite(v) for v in n) or n.length < 1e-9:
+                    raise ValueError('Face normal must be finite and nonzero.')
+                if face.normal_at(at).dot(n.normalized()) < 1-1e-6:
+                    continue
+            hits.append(index)
+        if len(hits) != 1:
+            raise ValueError('Face pick does not identify one unambiguous source face.')
+        index = hits[0]
+        descriptor = {'selector': f'f{index}', **topology.describe(index)}
+        if descriptor not in selected:
+            selected.append(descriptor)
+            faces.append(topology.item(index))
+    if not selected:
+        raise ValueError('Select at least one face.')
+    return selected, faces
+
+
+def delete_face_command(feature, shape, native_document, native_export):
+    """Accept healing only when native and source OCCT results agree exactly."""
+    import json
+    import tempfile
+    from pathlib import Path
+    import build123d as bd
+    from cad.direct import delete_faces
+    allowed = {'id', 'name', 'type', 'faces', 'body', 'heal', 'grow', 'suppressed', 'face_names'}
+    if set(feature)-allowed or feature.get('suppressed') or not feature.get('heal', True):
+        raise ValueError('Only healed solid Delete Face operations round-trip.')
+    if feature.get('body') not in (None, 'Part') or len(shape.solids()) != 1:
+        raise ValueError('Delete Face currently requires one source body named Part.')
+    selection, faces = face_selection(shape, feature.get('faces', []))
+    candidate = delete_faces(shape, faces)
+    with tempfile.TemporaryDirectory(prefix='studio-delete-face-') as folder:
+        root = Path(folder)
+        document, output = root/'native.json', root/'native.step'
+        document.write_text(json.dumps(native_document) if not isinstance(native_document, str) else native_document)
+        native_export(document, output)
+        native = bd.import_step(output)
+    drift = (native-candidate).volume + (candidate-native).volume
+    if not math.isfinite(drift) or drift > 1e-6 or len(native.solids()) != len(candidate.solids()):
+        raise ValueError('Native Delete Face healing differs from the source operation; source was not changed.')
+    return {'command': 'delete_face', 'inputs': {}, 'selection': selection}
+
+
+def delete_face_projection(feature, row, steps):
+    import build123d as bd
+    operations = [steps[i] for i in row['steps'] if steps[i]['op'] == 'delete_faces']
+    if len(operations) != 1:
+        raise ValueError('Delete Face must map to one executed source operation.')
+    faces = dict(operations[0]['args']).get('faces')
+    if isinstance(faces, bd.Face):
+        faces = [faces]
+    if not faces or not all(isinstance(face, bd.Face) for face in faces):
+        raise ValueError('Delete Face needs exact traced source faces.')
+    return 'face.delete', {'faces': [face_pick(face)['point'] for face in faces],
+                           'body': 'Part', 'grow': False, 'name': feature.get('named') or 'Delete Face'}
+
+
+def face_pick(face):
+    """Find a trimmed-face surface point rather than its off-surface mass center."""
+    for u, v in ((.5,.5),(.33,.33),(.67,.67),(.25,.75),(.75,.25),(.1,.5),(.9,.5),(.5,.1),(.5,.9)):
+        point = face.position_at(u, v)
+        if face.distance_to(point) <= 1e-7:
+            return {'point': list(point), 'normal': list(face.normal_at(point))}
+    raise ValueError('No reliable interior source face point is available.')
+
+
+def map_selection(document, trace, picks=None, selectors=None):
+    from studio_solidcraft_changes import source_shape
+    from cad.edit.commands import Topology
+    shape = source_shape(trace, document)
+    if picks is not None:
+        selection, faces = face_selection(shape, picks) if picks else ([], [])
+    else:
+        topology = Topology(shape, 'face')
+        faces, selection = [], []
+        for selector in selectors or []:
+            if not isinstance(selector, str) or not selector.startswith('f') or not selector[1:].isdigit():
+                raise ValueError('Expected current source face selectors.')
+            index = int(selector[1:])
+            if not 1 <= index <= len(topology):
+                raise ValueError('Source face selector is no longer present.')
+            faces.append(topology.item(index))
+            selection.append({'selector': selector, **topology.describe(index)})
+    return {'document': document, 'files': trace['files'], 'selection': selection,
+            'picks': [face_pick(face) for face in faces]}

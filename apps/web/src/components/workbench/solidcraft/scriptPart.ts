@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off - Native synchronization diagnostics stay in the developer console.
+// @effect-diagnostics globalConsole:off globalTimers:off globalDate:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { nativeDelta, type NativeBindings } from "./projection";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
@@ -61,10 +61,13 @@ export interface PartPort {
     native?: NativeBindings;
     change?: Record<string, unknown>;
     note?: string;
+    token?: string;
     unchanged?: boolean;
   }>;
   note: (text: string) => void;
   built: () => void;
+  exports?: (document: string, files: Record<string, string>) => Promise<void>;
+  sync?: (payload: Record<string, unknown>, capture?: boolean) => Promise<unknown>;
 }
 
 const route = "/api/v1/local/edit/";
@@ -145,6 +148,13 @@ export class ScriptPart {
   private rebuilding = false;
   private dirty = true;
   private nativeSynced = false;
+  private exportWanted = 0;
+  private exportStarted = 0;
+  private exportCompleted = 0;
+  private exportDue = 0;
+  private exportFilesCompleted = 0;
+  private exportFilesRun: { revision: number; done: boolean; error?: unknown } | null = null;
+  private exportFailure: string | null = null;
   private bindings: NativeBindings = { parameters: {} };
   private constructor(
     private file: string,
@@ -171,6 +181,36 @@ export class ScriptPart {
     }
     this.loading = true;
     try {
+      if (name === "editor_sync" || name === "editor_capture_reply")
+        return (await this.port.sync?.(args, name === "editor_capture_reply")) ?? {};
+      if (name === "editor_selection" || name === "editor_source_selection") {
+        return await this.port.solid(
+          name === "editor_selection" ? "part_native_selection" : "part_source_selection",
+          { ...args, document: this.trace.document, trace: this.trace },
+        );
+      }
+      if (name === "editor_workspace_state" || name === "editor_workspace_save") {
+        return await this.port.solid(
+          name === "editor_workspace_state" ? "part_workspace_state" : "part_workspace_save",
+          {
+            ...args,
+            document: this.trace.document,
+            files: this.trace.files,
+          },
+        );
+      }
+      if (name === "editor_exports") {
+        for (let attempt = 0; attempt < 180; attempt++) {
+          const read = await edit(this.port, "state", { file: this.file, files: this.trace.files });
+          if (!read.unchanged)
+            throw new Error("The source changed before export. Wait for it to reload.");
+          await this.updateExports(read, true);
+          if (this.exportFilesCompleted >= this.exportWanted)
+            return { ok: true, revision: this.revision };
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        throw new Error("The latest export is still rebuilding.");
+      }
       if (name === "editor_state") return await this.refresh(args);
       if (name === "editor_native_change") return await this.nativeChange(args);
       if (name !== "editor_change") {
@@ -224,9 +264,18 @@ export class ScriptPart {
       throw new Error("Expected native design snapshots.");
     const delta = nativeDelta(args.before, args.after, this.bindings);
     if (delta.kind === "unchanged") return { unchanged: true };
+    const transaction = await this.port.solid("part_history_begin", {
+      document: this.trace.document,
+      trace: this.trace,
+      before: args.before,
+      after: args.after,
+    });
     let operation: Record<string, unknown>;
     let note: string;
-    if (delta.kind === "size") {
+    if (transaction.change) {
+      operation = transaction.change;
+      note = transaction.note ?? "Updated source from native undo/redo.";
+    } else if (delta.kind === "size") {
       const value = Number(delta.expression);
       if (!delta.expression.trim() || !Number.isFinite(value))
         throw new Error("Native expressions cannot round-trip yet. Enter a numeric value.");
@@ -271,11 +320,22 @@ export class ScriptPart {
       rebuild: false,
     });
     if (!reply.change) throw new Error("No script change was saved.");
+    try {
+      await this.port.solid("part_history_commit", {
+        token: transaction.token,
+        document: reply.document,
+        trace: reply,
+      });
+    } catch (error) {
+      console.warn("Native undo transaction unavailable", error);
+    }
     this.trace = reply;
     this.revision++;
     this.dirty = false;
     this.rebuilding = false;
     this.nativeSynced = true;
+    this.exportWanted = this.revision;
+    this.exportDue = Date.now() + 500;
     this.port.note(note);
     // Refresh source mappings without evaluating or importing a native document.
     try {
@@ -289,15 +349,86 @@ export class ScriptPart {
     return { ok: true, revision: this.revision };
   }
 
+  private async updateExports(read: Trace, immediate = false) {
+    if (!this.exportWanted) return;
+    const build = read.building;
+    const active = build && build.done < build.scripts.length;
+    if (this.exportStarted && !active) {
+      // CAD exposes the latest global batch. Another part may have replaced it;
+      // never treat an unrelated completion as proof that this export is current.
+      const ours = build?.documents.includes(this.trace.document);
+      if (ours && build?.error && this.exportStarted === this.exportWanted)
+        throw new Error(build.error);
+      if (ours && !build?.error) this.exportCompleted = this.exportStarted;
+      this.exportStarted = 0;
+    }
+    const written = this.exportFilesRun;
+    if (written?.done) {
+      if (written.error && written.revision === this.exportWanted) throw written.error;
+      if (!written.error) this.exportFilesCompleted = written.revision;
+      this.exportFilesRun = null;
+      if (this.exportFilesCompleted === this.exportWanted) this.port.built();
+    }
+    if (
+      this.exportCompleted === this.exportWanted &&
+      this.exportFilesCompleted < this.exportWanted &&
+      !this.exportFilesRun
+    ) {
+      if (!this.port.exports) {
+        this.exportFilesCompleted = this.exportWanted;
+        this.port.built();
+      } else {
+        const run = { revision: this.exportWanted, done: false, error: undefined as unknown };
+        this.exportFilesRun = run;
+        // The CLI write is asynchronous: native source synchronization must remain available.
+        void this.port.exports(this.trace.document, { ...this.trace.files }).then(
+          () => {
+            run.done = true;
+          },
+          (error) => {
+            run.error = error;
+            run.done = true;
+          },
+        );
+      }
+    }
+    if (
+      !active &&
+      !this.exportStarted &&
+      !this.exportFilesRun &&
+      this.exportCompleted < this.exportWanted &&
+      (immediate || Date.now() >= this.exportDue)
+    ) {
+      await edit(this.port, "change", { file: this.file, build: true });
+      this.exportStarted = this.exportWanted;
+    }
+  }
+
   private async refresh(args: Record<string, unknown>) {
     const { file, port } = this;
     const read = await edit(port, "state", { file, files: this.trace.files });
+    if (read.unchanged) {
+      try {
+        await this.updateExports(read);
+        this.exportFailure = null;
+      } catch (error) {
+        // A generated-file failure must not interrupt native modeling. Explicit exports
+        // still surface the failure through editor_exports rather than serving stale files.
+        const message = String(error);
+        if (message !== this.exportFailure)
+          console.warn("SolidCraft background export failed", error);
+        this.exportFailure = message;
+      }
+    }
     let build = read.building;
     if (!read.unchanged) {
       if (!build?.documents.includes(read.document) || build.done >= build.scripts.length) {
         build = (await edit(port, "change", { file, build: true })).building;
       }
       this.nativeSynced = false;
+      this.exportWanted = this.exportStarted = this.exportCompleted = this.exportFilesCompleted = 0;
+      // Keep an older asynchronous writer as a barrier. Its hash check may reject
+      // it, but only waiting for completion prevents it overwriting newer files.
       this.trace = read;
       this.revision++;
       this.dirty = true;
@@ -315,9 +446,13 @@ export class ScriptPart {
       if (build && build.done < build.scripts.length) return { unchanged: true, rebuilding: true };
       if (build?.error) throw new Error(build.error);
       this.rebuilding = false;
-      port.built();
+      // Agent edits and version restores already rebuilt the source document. Reuse
+      // that completed build to refresh sibling files without delaying native import.
+      this.exportWanted = this.exportCompleted = this.revision;
+      this.exportStarted = 0;
+      await this.updateExports(read, true);
     }
-    if (!this.dirty && this.nativeSynced && !args.force)
+    if (!this.dirty && this.nativeSynced && !args.force && args.revision === this.revision)
       return { unchanged: true, revision: this.revision };
     if (!this.dirty && !args.force && args.revision === this.revision) return { unchanged: true };
     const result = await port.solid("part_design", {

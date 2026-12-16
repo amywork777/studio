@@ -19,6 +19,9 @@ from zipfile import ZipFile
 
 URI = "ui://studio/solidcraft"
 MIME = "text/html;profile=mcp-app"
+RESOURCE_META = {"ui": {"prefersBorder": False, "csp": {
+    "connectDomains": ["blob:", "data:"], "resourceDomains": ["blob:", "data:"],
+    "wasmUnsafeEval": True}}}
 
 
 def invoke(program, *args):
@@ -51,8 +54,8 @@ def cli():
     return program
 
 
-_HELPERS = ("studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
-            "studio_solidcraft_history_writeback", "studio_solidcraft_native", "studio_solidcraft_changes")
+_HELPERS = ("studio_solidcraft_workspace", "studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
+            "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes")
 _HELPER_IDENTITY = None
 _HELPER_MODULES = {}
 
@@ -119,11 +122,58 @@ def _current_source(document, trace):
     return part
 
 
-def _remember_design(key, value):
+def _disk_cache():
+    return Path(os.environ.get("TEXT_TO_CAD_STUDIO_HOME") or Path.home() / ".local/share/studio") / "cache/solidcraft-designs"
+
+
+def _cached_design(key):
+    value = _DESIGNS.get(key)
+    if value is not None:
+        _DESIGNS.move_to_end(key)
+        return copy.deepcopy(value)
+    path = _disk_cache() / (key + ".json")
+    try:
+        if path.stat().st_size > 32 * 1024 * 1024:
+            return None
+        value = json.loads(path.read_text())
+        if not isinstance(value, dict) or not isinstance(value.get("design"), str):
+            return None
+        path.touch()
+        _remember_design(key, value, persist=False)
+        return copy.deepcopy(value)
+    except (OSError, ValueError):
+        return None
+
+
+def _remember_design(key, value, persist=True):
     _DESIGNS[key] = copy.deepcopy(value)
     _DESIGNS.move_to_end(key)
     while len(_DESIGNS) > _DESIGN_LIMIT:
         _DESIGNS.popitem(last=False)
+    if not persist:
+        return
+    temporary = None
+    try:
+        folder = _disk_cache()
+        folder.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(value)
+        if len(data.encode()) > 32 * 1024 * 1024:
+            return
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as stream:
+            stream.write(data)
+            temporary = Path(stream.name)
+        os.replace(temporary, folder / (key + ".json"))
+        files = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in files[8:]:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass  # Derived cache failures must never prevent opening the source.
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _timing(stage, started):
@@ -167,11 +217,11 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
             stage = time.perf_counter()
             cache_key = _design_key(document, trace, values, labels, program)
             _timing("cache_identity", stage)
-            if cache_key in _DESIGNS:
+            cached = _cached_design(cache_key)
+            if cached is not None:
                 _current_source(document, trace)
-                _DESIGNS.move_to_end(cache_key)
                 _timing("cache_hit_total", started)
-                return copy.deepcopy(_DESIGNS[cache_key])
+                return cached
         stage = time.perf_counter()
         steps = None
         if any(feature.get("kind") in ("Hole", "Fillet") for feature in trace.get("features", [])):
@@ -227,6 +277,10 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
         return result
 
 
+def export_native_document(document, output):
+    invoke(cli(), 'exec', '--in', str(document), 'file.export', json.dumps({'path': str(output)}))
+
+
 def replay_parameter(design, name, expression):
     with tempfile.TemporaryDirectory(prefix="studio-native-check-") as folder:
         root = Path(folder)
@@ -248,6 +302,9 @@ CHUNK = 1024 * 1024
 
 
 def runtime_resource(uri):
+    if uri == "ui://studio/solidcraft/runtime-manifest":
+        root = Path.home() / ".local/share/studio/solidcraft-occt/web"
+        return {"contents": [{"uri": uri, "text": json.dumps({"wasm": _fingerprint(root / "solidcraft_bg.wasm.gz")}), "mimeType": "application/json"}]}
     match = re.fullmatch(r"ui://studio/solidcraft/(solidcraft\.js|solidcraft_bg\.wasm\.gz)/(\d{1,5})", uri)
     if not match:
         raise ValueError("Unknown SolidCraft resource.")
@@ -270,11 +327,18 @@ def answer(method, params):
                           tool("part_design", {**sizes, "document": {"type": "string"},
                                                "labels": {"type": "array", "items": {"type": "string"}}, "trace": {"type": "object"}}),
                           tool("part_native_change", {"document": {"type": "string"}, "trace": {"type": "object"}, "before": {"type": "string"}, "after": {"type": "string"}, "mapping": {"type": "object"}}),
+                          tool("part_native_selection", {"document": {"type": "string"}, "trace": {"type": "object"}, "picks": {"type": "array"}}),
+                          tool("part_source_selection", {"document": {"type": "string"}, "trace": {"type": "object"}, "selectors": {"type": "array"}}),
+                          tool("part_history_begin", {"document": {"type": "string"}, "trace": {"type": "object"}, "before": {"type": "string"}, "after": {"type": "string"}}),
+                          tool("part_history_commit", {"document": {"type": "string"}, "trace": {"type": "object"}, "token": {"type": "string"}}),
                           tool("part_bindings", {"trace": {"type": "object"}}),
+                          tool("part_export_targets", {"document": {"type": "string"}, "files": {"type": "object"}}),
+                          tool("part_workspace_state", {"document": {"type": "string"}, "files": {"type": "object"}}),
+                          tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
                           tool("part_dimension", {**sizes, "change": {"type": "object"}})]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
-        return {"contents": [{"uri": URI, "mimeType": MIME, "text": html}]}
+        return {"contents": [{"uri": URI, "mimeType": MIME, "text": html, "_meta": RESOURCE_META}]}
     if method == "resources/read":
         return runtime_resource(params["uri"])
     if method == "tools/call":
@@ -287,9 +351,23 @@ def answer(method, params):
         elif name == "part_native_change":
             data = local_module("studio_solidcraft_changes").classify(
                 args["trace"], args["before"], args["after"],
-                mapping=args["mapping"], document=args["document"], replay=replay_parameter)
+                mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document)
+        elif name in ("part_native_selection", "part_source_selection"):
+            data = local_module("studio_solidcraft_finishing").map_selection(
+                args["document"], args["trace"], picks=args.get("picks") if name == "part_native_selection" else None,
+                selectors=args.get("selectors"))
+        elif name == "part_history_begin":
+            data = local_module("studio_solidcraft_history_undo").begin(args["document"], args["trace"], args["before"], args["after"])
+        elif name == "part_history_commit":
+            data = local_module("studio_solidcraft_history_undo").commit(args["token"], args["document"], args["trace"])
         elif name == "part_bindings":
             data = {"native": local_module("studio_solidcraft_native").projection(args["trace"], bindings_only=True)["bindings"]}
+        elif name == "part_export_targets":
+            data = local_module("studio_solidcraft_workspace").export_targets(args["document"], args["files"])
+        elif name == "part_workspace_state":
+            data = local_module("studio_solidcraft_workspace").state(args["document"], args["files"])
+        elif name == "part_workspace_save":
+            data = local_module("studio_solidcraft_workspace").save(args["document"], args["files"], args.get("revision"), args["workspace"])
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:

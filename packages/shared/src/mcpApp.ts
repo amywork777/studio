@@ -18,6 +18,8 @@ const MAX_NAME_LENGTH = 256;
 const MAX_RESOURCE_URI_LENGTH = 4096;
 
 export interface McpAppCsp {
+  /** Permit WebAssembly compilation, without permitting JavaScript eval. */
+  readonly wasmUnsafeEval?: boolean;
   readonly connectDomains?: ReadonlyArray<string>;
   readonly resourceDomains?: ReadonlyArray<string>;
   readonly frameDomains?: ReadonlyArray<string>;
@@ -44,14 +46,15 @@ export interface McpAppReference {
 // Accept only scheme-qualified origins with optional subdomain wildcards to prevent policy widening.
 const DOMAIN_PATTERN = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/i;
 
-function readDomains(value: unknown): ReadonlyArray<string> | undefined {
+function readDomains(value: unknown, localResources = false): ReadonlyArray<string> | undefined {
   if (!Array.isArray(value)) return undefined;
   const domains = value
     .filter(
       (domain): domain is string =>
         typeof domain === "string" &&
         domain.length <= MAX_DOMAIN_LENGTH &&
-        DOMAIN_PATTERN.test(domain),
+        (DOMAIN_PATTERN.test(domain) ||
+          (localResources && (domain === "blob:" || domain === "data:"))),
     )
     .slice(0, MAX_DOMAINS);
   return domains.length === 0 ? undefined : domains;
@@ -60,6 +63,7 @@ function readDomains(value: unknown): ReadonlyArray<string> | undefined {
 export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
   if (!Predicate.isObject(value)) return undefined;
   const csp: {
+    wasmUnsafeEval?: boolean;
     connectDomains?: ReadonlyArray<string>;
     resourceDomains?: ReadonlyArray<string>;
     frameDomains?: ReadonlyArray<string>;
@@ -71,9 +75,10 @@ export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
     "frameDomains",
     "baseUriDomains",
   ] as const) {
-    const domains = readDomains(value[key]);
+    const domains = readDomains(value[key], key === "resourceDomains" || key === "connectDomains");
     if (domains !== undefined) csp[key] = domains;
   }
+  if (value.wasmUnsafeEval === true) csp.wasmUnsafeEval = true;
   return Object.keys(csp).length === 0 ? undefined : csp;
 }
 
@@ -171,7 +176,7 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
     domains === undefined || domains.length === 0 ? fallback : domains.join(" ");
   return [
     "default-src 'none'",
-    `script-src 'unsafe-inline' ${resources}`.trim(),
+    `script-src 'unsafe-inline' ${csp?.wasmUnsafeEval ? "'wasm-unsafe-eval' " : ""}${resources}`.trim(),
     `style-src 'unsafe-inline' ${resources}`.trim(),
     `img-src data: blob: ${resources}`.trim(),
     `font-src data: ${resources}`.trim(),
