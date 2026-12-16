@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { pluginEnvironment } from "~/state/plugins";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -73,7 +73,7 @@ export function usePartContext(
   const [facts, setFacts] = useState<FileFacts | null>(null);
   const [live, setLive] = useState<{ readonly id: string; readonly reply: unknown } | null>(null);
   const key = shown === null ? null : factsKey(shown);
-  const route = (view: ShownView) => async (url: string, body?: unknown) => {
+  const route = useEffectEvent(async (view: ShownView, url: string, body?: unknown) => {
     const result = await request({
       environmentId: threadRef.environmentId,
       input: {
@@ -85,7 +85,7 @@ export function usePartContext(
       },
     });
     return result._tag === "Success" ? readTunnelJson(result.value.result).catch(() => null) : null;
-  };
+  });
   const model = shown !== null && isDocumentId(shown.path) ? shown : null;
   const modelKey = model === null ? null : [model.pluginId, model.server, model.path].join("\n");
 
@@ -93,10 +93,9 @@ export function usePartContext(
   // can't be called off, so a view that goes leaves its last ask to end within `BUILD_WAIT_SECONDS`.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- long-polls the CAD server's build state for the shown model until it goes
   useEffect(() => {
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `modelKey` names the model `model` holds; its revision moving must not restart the ask.
     if (model === null || modelKey === null) return;
     let cancelled = false;
-    const ask = route(model);
+    const ask = (url: string) => route(model, url);
     void (async () => {
       let last: unknown = null;
       while (!cancelled) {
@@ -118,14 +117,14 @@ export function usePartContext(
     return () => {
       cancelled = true;
     };
-  }, [modelKey, request, threadRef.environmentId, threadRef.threadId]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `modelKey` names the model `model` holds; its revision moving must not restart the ask.
+  }, [modelKey, threadRef.environmentId, threadRef.threadId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the shown document's facts from the CAD server's routes once per revision
   useEffect(() => {
     if (shown === null || key === null) return;
     let cancelled = false;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `key` names the document and revision `shown` holds; a sync that changes nothing else must not read them again.
-    const get = route(shown);
+    const get = (url: string, body?: unknown) => route(shown, url, body);
     // Every caller showing this revision shares one read of the routes (`sharedLoad`).
     const load = async (): Promise<Read> => {
       const target = documentOf(shown.path);
@@ -165,7 +164,8 @@ export function usePartContext(
     return () => {
       cancelled = true;
     };
-  }, [key, request, threadRef.environmentId, threadRef.threadId]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `key` names the document and revision `shown` holds; a sync that changes nothing else must not read them again.
+  }, [key, threadRef.environmentId, threadRef.threadId]);
 
   if (shown === null) return null;
   // Until this revision's facts arrive, the last revision's stand for the same file.
