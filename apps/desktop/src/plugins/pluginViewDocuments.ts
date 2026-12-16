@@ -19,7 +19,7 @@ export const MAX_STAGED_PLUGIN_VIEWS = 64;
 const DOMAIN =
   /^(?:https?:\/\/|wss?:\/\/)?(?:\*\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?::\d+|:\*)?(?:\/[^\s;,'"]*)?$/;
 /** Scheme sources a view may name: pages that build workers and models from `blob:`/`data:` URLs fetch them. */
-const SCHEMES = new Set(["data:", "blob:"]);
+const SCHEMES = new Set(["data:", "blob:", "studio-solidcraft://runtime"]);
 
 function domains(list: unknown): string[] {
   return Array.isArray(list)

@@ -16,6 +16,14 @@ const directives = (policy: string) =>
   );
 
 describe("plugin view policy", () => {
+  it("allows only the explicit installed-runtime origin, not arbitrary custom protocols", () => {
+    const policy = directives(
+      pluginViewContentSecurityPolicy({
+        connectDomains: ["studio-solidcraft://runtime", "studio-solidcraft://other", "file://root"],
+      }),
+    );
+    expect(policy["connect-src"]).toEqual(["studio-solidcraft://runtime"]);
+  });
   it("allows inline code and blob workers but no network by default", () => {
     const policy = directives(pluginViewContentSecurityPolicy(null));
     expect(policy["script-src"]).toEqual(["'unsafe-inline'", "'wasm-unsafe-eval'", "blob:"]);

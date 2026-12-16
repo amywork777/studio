@@ -4,6 +4,8 @@ import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import { start, type SolidCraft } from "./runtime";
+import { NativeSessions } from "../../../../apps/web/src/components/workbench/solidcraft/nativeSessions";
+import { persistentSnapshots } from "./nativeSnapshotPort";
 import { Workspace } from "./workspace";
 import { StudioContext } from "./studioContext";
 
@@ -15,6 +17,8 @@ type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean; revision?
 type Revision = { document_id: string; revision: number };
 let part: ScriptSnapshot | undefined;
 let app: SolidCraft;
+let sessions: NativeSessions<ScriptSnapshot, ReturnType<Workspace["checkpoint"]>>;
+let scope = "";
 let baseline: Revision & { text: string };
 let busy = false;
 let notice = "";
@@ -33,6 +37,7 @@ function enqueue(operation: () => Promise<void>) {
       if (epoch !== lease) return;
       error = String(e);
       render();
+      window.parent.postMessage({ studioNativeReady: epoch }, "*");
     });
   return pending;
 }
@@ -54,7 +59,7 @@ function Editor() {
                   busy = true;
                   render();
                   const next = await bridge.call<State>("editor_state", { force: true });
-                  if (!next.unchanged) await load(next);
+                  if (!next.unchanged) await load(next, true);
                   busy = false;
                   error = notice = "";
                   render();
@@ -91,35 +96,65 @@ function theme(context: HostContext) {
     document.documentElement.style.setProperty(key, value);
 }
 
-async function load(next: ScriptSnapshot) {
+async function load(next: ScriptSnapshot, force = false) {
+  app.beginNativeLoad?.();
+  const epoch = lease;
+  const ownScope = scope;
   if (!next.design) throw new Error("No SolidCraft design was returned.");
   const camera =
     part?.path === next.path
       ? await app.request<Record<string, unknown>>("ui.camera")
       : { fit: true };
-  let design = next.design;
-  try {
-    design = await workspace.restore(design);
-  } catch (e) {
-    console.warn("[SolidCraft] Workspace restore failed", e);
-  }
+  // A fresh sidecar CAS token is required even when the geometry source stayed unchanged.
+  const design = await workspace.restore(next.design);
   const timing = (window.__solidcraftLoad ??= {});
   timing.importStart = performance.now();
-  const { errors } = await app.request<{ errors: number }>("document.import", {
-    text: design,
-    name: next.name,
-  });
-  if (errors) throw new Error("SolidCraft could not rebuild the native features.");
-  await app.request("ui.camera", camera);
-  baseline = await app.request("document.export");
+  const loaded = await sessions.load(
+    ownScope,
+    { ...next, design },
+    workspace.checkpoint(),
+    workspace.identity(),
+    () => epoch === lease && ownScope === scope,
+    force,
+  );
+  if (epoch !== lease || ownScope !== scope) return;
+  workspace.resume(loaded.workspace);
+  baseline = loaded.baseline;
+  if (!loaded.hit) await app.request("ui.camera", camera);
+  if (epoch !== lease || ownScope !== scope) return;
   part = next;
   failedNativeRevision = undefined;
   timing.importEnd = performance.now();
-  window.parent.postMessage({ studioNativeReady: lease }, "*");
+  timing.nativeSessionHit = loaded.hit ? 1 : 0;
+  timing.nativeSnapshotHits = sessions.persistentHits;
+  timing.nativeSessionActivations = (timing.nativeSessionActivations ?? 0) + (loaded.hit ? 1 : 0);
+  timing.nativeSessionImports = (timing.nativeSessionImports ?? 0) + (loaded.hit ? 0 : 1);
+  window.parent.postMessage({ studioNativeReady: epoch }, "*");
+  if (!loaded.hit) sessions.flushSnapshot(() => epoch === lease && ownScope === scope);
+}
+
+async function readPart() {
+  const cached = !part ? sessions.candidate(scope) : undefined;
+  const expected = part ?? cached;
+  const next = await bridge.call<State>("editor_state", {
+    revision: expected?.revision,
+    sourceFiles: expected?.sourceFiles,
+  });
+  // The host rechecked actual source hashes before returning unchanged, not just a local revision counter.
+  if (next.unchanged && !next.rebuilding && cached) return cached;
+  return next;
 }
 
 async function checkNative(current: ScriptSnapshot) {
   const revision = await app.request<Revision>("document.revision");
+  if (revision.document_id !== baseline.document_id) {
+    // Native document navigation cannot change which Studio source this lease may write.
+    await app.request("engine.execute", {
+      command: "document.activate",
+      params: { document_id: baseline.document_id },
+    });
+    return;
+  }
   if (revision.revision === baseline.revision && revision.document_id === baseline.document_id) {
     failedNativeRevision = undefined;
     return;
@@ -138,17 +173,23 @@ async function checkNative(current: ScriptSnapshot) {
     } catch (e) {
       console.warn("[SolidCraft] Workspace save failed", e);
     }
-    const result = await bridge.call<{ unchanged?: boolean; revision?: number }>(
-      "editor_native_change",
-      {
-        revision: current.revision,
-        before: baseline.text,
-        after: exported.text,
-      },
-    );
+    const result = await bridge.call<{
+      unchanged?: boolean;
+      revision?: number;
+      sourceFiles?: Record<string, string>;
+    }>("editor_native_change", {
+      revision: current.revision,
+      before: baseline.text,
+      after: exported.text,
+    });
     // Acknowledge exactly the export sent, even if the user has edited again meanwhile.
     baseline = exported;
-    if (result.revision !== undefined) part = { ...current, revision: result.revision };
+    if (result.revision !== undefined)
+      part = {
+        ...current,
+        revision: result.revision,
+        sourceFiles: result.sourceFiles ?? current.sourceFiles,
+      };
     failedNativeRevision = undefined;
     if (!result.unchanged) {
       try {
@@ -166,11 +207,19 @@ async function checkNative(current: ScriptSnapshot) {
 
 // The host waits here before sending a turn so the agent reads acknowledged source.
 window.addEventListener("message", (event: MessageEvent) => {
-  if (event.source !== window.parent || event.data?.method !== "studio/flush-native") return;
+  if (event.source !== window.parent) return;
+  if (
+    typeof event.data?.studioNativeVisible === "number" &&
+    event.data.studioNativeVisible === lease
+  ) {
+    app?.finishStartupFrames?.();
+    return;
+  }
+  if (event.data?.method !== "studio/flush-native") return;
   const id = event.data.id;
   void enqueue(async () => {
     try {
-      if (!part || busy) throw new Error("Wait for the script update to finish before sending.");
+      if (part && busy) throw new Error("Wait for the script update to finish before sending.");
       if (part) {
         const context = await app.request<{ active_sketch: number | null }>("document.inspect", {
           measure: false,
@@ -191,6 +240,8 @@ window.addEventListener("message", (event: MessageEvent) => {
         }
       }
       if (event.data?.params?.exports === true) await bridge.call("editor_exports");
+      if (part)
+        await sessions.acknowledge(part, baseline, workspace.checkpoint(), workspace.identity());
       window.parent.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
     } catch (e) {
       window.parent.postMessage({ jsonrpc: "2.0", id, error: { message: String(e) } }, "*");
@@ -208,7 +259,7 @@ async function poll() {
         console.warn("[SolidCraft] Studio context sync failed", e);
       }
     }
-    const next = await bridge.call<State>("editor_state", { revision: part?.revision });
+    const next = await readPart();
     if (!next.unchanged) {
       busy = true;
       render();
@@ -234,11 +285,13 @@ async function boot() {
   theme(context);
   studio.context(context);
   lease = context["studio/nativeLease"];
+  scope = context["studio/nativeScope"] ?? "";
   bridge.onContext((next) => {
     theme(next);
     studio.context(next);
     if (next["studio/nativeLease"] === lease) return;
     lease = next["studio/nativeLease"];
+    scope = next["studio/nativeScope"] ?? "";
     busy = true;
     render();
     void enqueue(async () => {
@@ -248,10 +301,19 @@ async function boot() {
       busy = true;
       error = notice = "";
       render();
+      if (sessions) {
+        const next = await readPart();
+        if (!next.unchanged) {
+          await load(next);
+          busy = false;
+          render();
+        }
+      }
     });
   });
   const timing = (window.__solidcraftLoad ??= {});
   timing.prepareStart = performance.now();
+  let preparationError: unknown;
   const [runtime, initial] = await Promise.all([
     start(bridge),
     bridge
@@ -259,7 +321,8 @@ async function boot() {
       .catch((e) => {
         if (context["studio/nativeLease"] !== lease)
           return { unchanged: true as const, rebuilding: true };
-        throw e;
+        preparationError = e;
+        return { unchanged: true as const };
       })
       .then((state) => {
         timing.prepareEnd = performance.now();
@@ -267,12 +330,26 @@ async function boot() {
       }),
   ]);
   app = runtime;
-  if (!initial.unchanged && context["studio/nativeLease"] === lease) {
-    await load(initial);
-    busy = false;
+  sessions = new NativeSessions(
+    app,
+    3,
+    persistentSnapshots(() => lease),
+  );
+  if (preparationError !== undefined && context["studio/nativeLease"] === lease) {
+    error = String(preparationError);
     notice = "";
+    busy = false;
     render();
-    timing.interactive = performance.now();
+    window.parent.postMessage({ studioNativeReady: lease }, "*");
+  }
+  if (!initial.unchanged && context["studio/nativeLease"] === lease) {
+    await enqueue(async () => {
+      await load(initial);
+      busy = false;
+      notice = "";
+      render();
+      timing.interactive = performance.now();
+    });
   }
   // SolidCraft fits on import. Fit again when the Studio side panel takes or releases space.
   const canvas = document.getElementById("solidcraft_canvas")!;
@@ -282,7 +359,8 @@ async function boot() {
     fit = window.setTimeout(() => {
       if (part && !busy)
         void enqueue(async () => {
-          await app.request("ui.camera", { fit: true });
+          if (!window.__solidcraftLoad?.nativeSessionHit)
+            await app.request("ui.camera", { fit: true });
         });
     }, 120);
   }).observe(canvas);
@@ -292,4 +370,5 @@ async function boot() {
 void boot().catch((e) => {
   error = String(e);
   render();
+  window.parent.postMessage({ studioNativeReady: lease }, "*");
 });

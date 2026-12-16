@@ -1,3 +1,4 @@
+import { snapshotCache } from "../workbench/solidcraft/nativeSnapshotCache";
 import { NativeRuntimeSlot } from "../workbench/solidcraft/NativeRuntimeSlot";
 import { registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
 import { useScriptPart } from "../workbench/solidcraft/useScriptPart";
@@ -421,6 +422,13 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         "openai/modelContext": modelContext.current,
         "studio/editLayout": current.editLayout,
         "studio/nativeLease": current.props.nativeLease,
+        "studio/nativeScope": JSON.stringify([
+          (current.props.contextTarget ?? current.props.target).environmentId,
+          (current.props.contextTarget ?? current.props.target).threadId,
+          (current.props.contextTarget ?? current.props.target).workspace,
+          (current.props.contextTarget ?? current.props.target).file,
+          (current.props.contextTarget ?? current.props.target).arguments,
+        ]),
         "studio/focus": current.focus,
         "studio/select": current.select,
         "studio/working": current.working,
@@ -638,6 +646,36 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     const receive = (event: MessageEvent) => {
       if (event.source === null || event.source !== contentWindow()) return;
       if (targetOrigin !== "*" && event.origin !== targetOrigin) return;
+      if (event.data?.studioNativeSnapshot === true) {
+        const { id, lease, key, snapshot } = event.data;
+        const current = () =>
+          latest.current.props.nativeLease === lease && event.source === contentWindow();
+        if (
+          typeof lease !== "number" ||
+          typeof id !== "string" ||
+          id.length > 100 ||
+          typeof key !== "string" ||
+          !current()
+        )
+          return;
+        void snapshotCache(key, snapshot, current).then(
+          (value) => {
+            if (current())
+              contentWindow()?.postMessage(
+                { studioNativeSnapshotReply: id, lease, value },
+                targetOrigin,
+              );
+          },
+          () => {
+            if (current())
+              contentWindow()?.postMessage(
+                { studioNativeSnapshotReply: id, lease, value: null },
+                targetOrigin,
+              );
+          },
+        );
+        return;
+      }
       host.receive(event.data);
     };
     window.addEventListener("message", receive);

@@ -17,17 +17,25 @@ afterAll(() => {
   NodeFS.rmSync(clerkStateDir, { recursive: true, force: true });
 });
 
-const { createClerkBridgeMock, requestSingleInstanceLockMock, storageAdapter, storageMock } =
-  vi.hoisted(() => ({
-    createClerkBridgeMock: vi.fn(),
-    requestSingleInstanceLockMock: vi.fn(() => true),
-    storageAdapter: {
-      getItem: vi.fn(),
-      setItem: vi.fn(),
-      removeItem: vi.fn(),
-    },
-    storageMock: vi.fn(),
-  }));
+const {
+  createClerkBridgeMock,
+  requestSingleInstanceLockMock,
+  storageAdapter,
+  storageMock,
+  registerSchemesMock,
+} = vi.hoisted(() => ({
+  createClerkBridgeMock: vi.fn(),
+  requestSingleInstanceLockMock: vi.fn(() => true),
+  storageAdapter: {
+    getItem: vi.fn(),
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+  },
+  storageMock: vi.fn(),
+  registerSchemesMock: vi.fn(),
+}));
+
+vi.mock("electron", () => ({ protocol: { registerSchemesAsPrivileged: registerSchemesMock } }));
 
 vi.mock("@clerk/electron", () => ({
   createClerkBridge: createClerkBridgeMock,
@@ -149,6 +157,7 @@ describe("DesktopClerk", () => {
       storageMock.mockReturnValue(storageAdapter);
       createClerkBridgeMock.mockImplementation(() => {
         events.push("createClerkBridge");
+        registerSchemesMock([{ scheme: isDevelopment ? "t3code-dev" : "t3code" }]);
         return { cleanup: vi.fn(), isPrimaryInstance: true };
       });
       // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The assertion IS that the layer builds synchronously; it.effect would mask a regression to async.
@@ -171,6 +180,16 @@ describe("DesktopClerk", () => {
         [{ path: NodePath.join(NodePath.resolve(clerkStateDir), "clerk") }],
       ]);
       assert.notStrictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+      const restored = registerSchemesMock.mock.calls.at(-1)?.[0];
+      assert.deepEqual(
+        restored.map((entry: { scheme: string }) => entry.scheme),
+        ["t3code", "t3code-dev", "mcp-app", "studio-solidcraft"],
+      );
+      assert.isTrue(
+        restored.every(
+          (entry: { privileges: { supportFetchAPI: boolean } }) => entry.privileges.supportFetchAPI,
+        ),
+      );
     },
   );
 

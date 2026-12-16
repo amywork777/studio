@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
+import { SOLIDCRAFT_ASSET_PRIVILEGES } from "../studio/solidcraftAssets.ts";
 
 import {
   PLUGIN_VIEW_SCHEME,
@@ -114,7 +115,7 @@ function withContentSecurityPolicy(response: Response, policy: string): Response
 }
 
 // Must run synchronously before Electron emits ready.
-function registerDesktopSchemePrivilegesSync(): void {
+export function registerDesktopSchemePrivilegesSync(): void {
   Electron.protocol.registerSchemesAsPrivileged([
     {
       scheme: DESKTOP_PRODUCTION_SCHEME,
@@ -139,6 +140,7 @@ function registerDesktopSchemePrivilegesSync(): void {
       },
     },
     PLUGIN_VIEW_SCHEME_PRIVILEGES,
+    SOLIDCRAFT_ASSET_PRIVILEGES,
   ]);
 }
 

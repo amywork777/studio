@@ -20,7 +20,8 @@ from zipfile import ZipFile
 URI = "ui://studio/solidcraft"
 MIME = "text/html;profile=mcp-app"
 RESOURCE_META = {"ui": {"prefersBorder": False, "csp": {
-    "connectDomains": ["blob:", "data:"], "resourceDomains": ["blob:", "data:"],
+    "connectDomains": ["blob:", "data:", "studio-solidcraft://runtime"],
+    "resourceDomains": ["blob:", "data:", "studio-solidcraft://runtime"],
     "wasmUnsafeEval": True}}}
 
 
@@ -54,10 +55,17 @@ def cli():
     return program
 
 
-_HELPERS = ("studio_solidcraft_workspace", "studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
+_HELPERS = ("studio_solidcraft_assembly_faces", "studio_solidcraft_assembly", "studio_solidcraft_workspace", "studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
             "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes")
 _HELPER_IDENTITY = None
 _HELPER_MODULES = {}
+
+
+def _restore_helper_modules():
+    # A project retrace evicts non-baseline modules. Restore only these already
+    # loaded, fingerprinted sibling modules; never add project paths to imports.
+    for name, module in _HELPER_MODULES.items():
+        sys.modules[name] = module
 
 
 def local_module(name):
@@ -78,6 +86,8 @@ def local_module(name):
             sys.modules[item] = module
             spec.loader.exec_module(module)
         _HELPER_MODULES = {item: sys.modules[item] for item in _HELPERS}
+        for module in _HELPER_MODULES.values():
+            module._restore_helpers = _restore_helper_modules
         _HELPER_IDENTITY = identity
     return sys.modules[name]
 
@@ -277,6 +287,10 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
         return result
 
 
+def native_bindings_for(trace):
+    return local_module("studio_solidcraft_native").projection(trace, bindings_only=True)["bindings"]
+
+
 def export_native_document(document, output):
     invoke(cli(), 'exec', '--in', str(document), 'file.export', json.dumps({'path': str(output)}))
 
@@ -351,7 +365,7 @@ def answer(method, params):
         elif name == "part_native_change":
             data = local_module("studio_solidcraft_changes").classify(
                 args["trace"], args["before"], args["after"],
-                mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document)
+                mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document, native_bindings=native_bindings_for)
         elif name in ("part_native_selection", "part_source_selection"):
             data = local_module("studio_solidcraft_finishing").map_selection(
                 args["document"], args["trace"], picks=args.get("picks") if name == "part_native_selection" else None,
@@ -361,7 +375,12 @@ def answer(method, params):
         elif name == "part_history_commit":
             data = local_module("studio_solidcraft_history_undo").commit(args["token"], args["document"], args["trace"])
         elif name == "part_bindings":
-            data = {"native": local_module("studio_solidcraft_native").projection(args["trace"], bindings_only=True)["bindings"]}
+            bindings = native_bindings_for(args["trace"])
+            if args.get("nativeDocument"):
+                mapper = "studio_solidcraft_assembly" if bindings.get("assembly") else "studio_solidcraft_history_writeback"
+                bindings = local_module(mapper).remap_bindings(
+                    args["trace"], bindings, args["nativeDocument"], args.get("previousMapping"))
+            data = {"native": bindings}
         elif name == "part_export_targets":
             data = local_module("studio_solidcraft_workspace").export_targets(args["document"], args["files"])
         elif name == "part_workspace_state":

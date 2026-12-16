@@ -97,6 +97,19 @@ function fixture() {
 }
 
 describe("SolidCraft script projection", () => {
+  it("only acknowledges a cached revision when its source dependency hashes still match", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    const first = await part.call("editor_state", {});
+    expect(first).toMatchObject({ sourceFiles: { "plate.py": "80" } });
+    expect(
+      await part.call("editor_state", { revision: 1, sourceFiles: { "plate.py": "80" } }),
+    ).toMatchObject({ unchanged: true });
+    expect(
+      await part.call("editor_state", { revision: 1, sourceFiles: { "plate.py": "old" } }),
+    ).toMatchObject({ unchanged: false, design: "design-80" });
+  });
+
   const change = { name: "plate.py:4:9", expression: "96", revision: 1 };
   it("waits for the rebuilt model before pairing its design with the written sizes", async () => {
     const f = fixture();

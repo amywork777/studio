@@ -5,7 +5,7 @@ Input documents are semantic-normalized by the caller. This module never edits f
 import copy
 
 
-_SUPPORTED = {"hole", "fillet"}
+_SUPPORTED = {"hole", "fillet", "chamfer"}
 
 
 def _features(document):
@@ -21,7 +21,7 @@ def _binding(feature, trace, mapping):
     if not binding or not any(row.get("key") == binding.get("key") for row in trace.get("features", [])):
         raise ValueError("This native feature has no current source mapping.")
     if feature.get("type") not in _SUPPORTED:
-        raise ValueError("Native history deletion and reordering currently support mapped Hole and Fillet features only.")
+        raise ValueError("Native history deletion and reordering currently support mapped Hole and Fillet or Chamfer features only.")
     return binding
 
 
@@ -41,11 +41,12 @@ def classify_history(trace, before, after, mapping):
     rest_before.pop("features", None)
     rest_after.pop("features", None)
     if removed:
-        if len(removed) != 1 or [ident for ident in old_ids if ident not in removed] != new_ids:
-            raise ValueError("Only one feature may be deleted without simultaneously reordering history.")
-        feature = old[next(iter(removed))]
-        binding = _binding(feature, trace, mapping)
-        names = set(feature.get("param_names", []))
+        if [ident for ident in old_ids if ident not in removed] != new_ids:
+            raise ValueError("Deletion cannot simultaneously reorder history.")
+        removed_features = [f for f in previous if f["id"] in removed]
+        removed_bindings = [_binding(f, trace, mapping) for f in removed_features]
+        feature, binding = removed_features[0], removed_bindings[0]
+        names = {name for f in removed_features for name in f.get("param_names", [])}
         # The native engine may retain or remove model parameters owned by the deleted feature.
         original_params = rest_before.get("params", [])
         after_params = rest_after.get("params", [])
@@ -56,13 +57,15 @@ def classify_history(trace, before, after, mapping):
                 raise ValueError("Deleting this feature also changes unrelated parameters.")
             rest_before["params"] = [param for param in original_params if param["name"] not in dropped]
         deleted_names = dict(rest_before.get("deleted_feature_names", {}))
-        deleted_names[str(feature["id"])] = feature.get("name", "")
+        for deleted in removed_features:
+            deleted_names[str(deleted["id"])] = deleted.get("name", "")
         if rest_after.get("deleted_feature_names") == deleted_names:
             rest_before["deleted_feature_names"] = deleted_names
         if rest_before != rest_after:
             raise ValueError("Deleting this feature also changes unrelated native state.")
         title = feature.get("name") or binding["kind"]
-        return {"change": {"remove": {"feature": binding["key"], "title": title}},
+        return {"change": {"remove": {"feature": binding["key"], "title": title,
+                **({"native_removed": [b["key"] for b in removed_bindings]} if len(removed_bindings) > 1 else {})}},
                 "note": f"Deleted {title} in SolidCraft; the source script was updated."}
     if rest_before != rest_after:
         raise ValueError("Reordering with other native state changes cannot round-trip yet.")
@@ -74,7 +77,7 @@ def classify_history(trace, before, after, mapping):
             if feature.get("type") in _SUPPORTED:
                 candidates.append(feature)
     if not candidates:
-        raise ValueError("This native reorder is not a single mapped Hole or Fillet move.")
+        raise ValueError("This native reorder is not a single mapped Hole, Fillet or Chamfer move.")
     feature = candidates[0]
     binding = _binding(feature, trace, mapping)
     index = new_ids.index(feature["id"])
@@ -82,10 +85,21 @@ def classify_history(trace, before, after, mapping):
     if index + 1 < len(new_ids) and not target:
         raise ValueError("The reorder destination has no source mapping.")
     title = feature.get("name") or binding["kind"]
+    alternatives = []
+    for other in candidates[1:]:
+        other_binding = _binding(other, trace, mapping)
+        at = new_ids.index(other['id'])
+        following_binding = mapping.get('features', {}).get(str(new_ids[at+1])) if at+1 < len(new_ids) else None
+        if at+1 < len(new_ids) and not following_binding:
+            continue
+        alternatives.append({'change': {'reorder': {'feature': other_binding['key'],
+            'title': other.get('name') or other_binding['kind'], 'before': following_binding['key'] if following_binding else None}},
+            'note': f"Reordered {other.get('name') or other_binding['kind']} in SolidCraft."})
     # Dependency validation, source hash checks, rebuild and rollback belong to tracer.reorder.
     return {"change": {"reorder": {"feature": binding["key"], "title": title,
                                      "before": target["key"] if target else None}},
-            "note": f"Reordered {title} in SolidCraft; the source script was updated."}
+            "note": f"Reordered {title} in SolidCraft; the source script was updated.",
+            **({"alternatives": alternatives} if alternatives else {})}
 
 
 def _number(value):
@@ -361,3 +375,121 @@ def revolve_source(sketch, feature, params, prefix):
         angle = repr(float(angle) * _revolve_sign(points, state['curves'], start, end))
     lines.append(f'{prefix}_solid = native_bd.revolve({prefix}.faces(), axis={prefix}.axis({axis_code}), revolution_arc={angle})')
     return lines
+
+
+def remap_bindings(trace, projected, native_document, previous=None):
+    """Match current source history to surviving native IDs, never compact IDs."""
+    import json
+    document = json.loads(native_document) if isinstance(native_document, str) else native_document
+    expected = sorted(projected.get('features', {}).items(), key=lambda item: int(item[0]))
+    actual = document.get('features', [])
+    kinds = {'Sketch':'sketch', 'Boss-Extrude':'extrude', 'Cut-Extrude':'extrude',
+             'Boss-Revolve':'revolve', 'Cut-Revolve':'revolve', 'Hole':'hole',
+             'Fillet':'fillet', 'Chamfer':'chamfer', 'Pattern':'pattern', 'Delete Face':'delete_face'}
+    if len(expected) != len(actual) or any(kinds.get(binding['kind']) != feature.get('type') for (_,binding),feature in zip(expected,actual)):
+        raise ValueError('Source and native feature histories have different structures.')
+    features = {str(feature['id']): binding for (_,binding),feature in zip(expected,actual)}
+    source_native = {binding['key']: feature for (_,binding),feature in zip(expected,actual) if binding['kind'] != 'Sketch'}
+    names = {p['name'] for p in document.get('params', [])}
+    parameters = {}
+    for name,binding in projected.get('parameters', {}).items():
+        if name in names and not name.startswith('sc_'):
+            parameters[name] = binding
+            continue
+        row = binding.get('row') or binding.get('input', {}).get('row')
+        feature = source_native.get(row)
+        target = None
+        if feature:
+            for field in ('radius','distance','diameter','depth'):
+                if name.endswith('_'+field):
+                    target = feature.get('extent', {}).get('distance') if field == 'depth' and feature['type']=='extrude' else feature.get(field)
+                    break
+        if isinstance(target,str) and target in names:
+            parameters[target] = binding
+        else:
+            # A surviving sketch keeps its native identity and dimension order,
+            # even after an earlier history deletion compacts projected IDs.
+            import re
+            match = re.match(r'sc_s(\d+)_',name)
+            owner = next((f for (generated,_),f in zip(expected,actual) if match and generated == match[1]),None)
+            mapped = f"sc_s{owner['id']}_"+name[match.end():] if owner else None
+            if mapped in names:
+                parameters[mapped] = binding
+            elif name in names and (previous or {}).get('parameters', {}).get(name) == binding:
+                parameters[name] = binding
+    return {'features':features,'parameters':parameters}
+
+
+def history_proposal(trace, before, after, mapping, document, native_export, classified, native_bindings):
+    """Plan, compare and return one atomic splice without writing project bytes."""
+    if classified.get('alternatives'):
+        attempts = [{k:v for k,v in classified.items() if k != 'alternatives'}, *classified['alternatives']]
+        errors = []
+        for attempt in attempts:
+            try:
+                return history_proposal(trace,before,after,mapping,document,native_export,attempt,native_bindings)
+            except ValueError as error:
+                if 'source changed' in str(error).lower():
+                    raise
+                errors.append(str(error))
+        raise ValueError('No dependency-preserving native reorder matched the source: '+ '; '.join(errors))
+    import json
+    import math
+    import tempfile
+    from pathlib import Path
+    import build123d as bd
+    from cad.edit import service, tracer, deleting, commands
+    script = service.script_for(document)
+    if script is None:
+        raise ValueError('Native history has no source script.')
+    script = script.resolve(); root = service.project_root(script).resolve()
+    files = trace.get('files') or {}
+    def changed():
+        return not files or any(service._hash_inside(root,name) != digest for name,digest in files.items())
+    if changed():
+        raise ValueError('The source changed before native history editing.')
+    source = script.read_bytes().decode('utf-8')
+    features = {f['key']:f for f in trace.get('features',[])}
+    change = classified['change']
+    spec = change.get('remove') or change.get('reorder')
+    selected = [features[key] for key in spec.get('native_removed',[spec['feature']])]
+    rel = script.relative_to(root).as_posix()
+    if any(f.get('file') != rel for f in selected):
+        raise ValueError('Native history only edits this source file.')
+    lines = sorted({line for f in selected for line in tracer._feature_lines(f,rel,spec['title'],'edit')})
+    if 'remove' in change:
+        finishing = {int(f['line']) for f in selected if f['kind'] in ('Fillet','Chamfer')}
+        candidate,_ = deleting.native_delete(source,lines,spec['title'],str(script),finishing_lines=finishing)
+    else:
+        feature = selected[0]
+        lines += tracer._sketch_lines(feature,rel,str(script),source)
+        target = features.get(spec.get('before'))
+        to = None
+        if target:
+            if target.get('file') != rel:
+                raise ValueError('Native reorder cannot cross files.')
+            to = min([int(target['line'])] + tracer._feature_lines(target,rel,spec['title'],'move') + tracer._sketch_lines(target,rel,str(script),source))
+        candidate,_ = deleting.native_move(source,lines,spec['title'],to,str(script))
+    request = {'script':str(script),'root':str(root),'mesh':False}
+    try:
+        tracer.UNSAVED[str(script)] = candidate
+        evaluated = tracer.trace(request)
+        if not evaluated.get('ok'):
+            raise ValueError(evaluated.get('error','Native history candidate does not build.'))
+        shape = tracer.STATE[str(script)]['shape']
+        projected = native_bindings(evaluated)
+        remap_bindings(evaluated,projected,after,mapping)
+    finally:
+        tracer.UNSAVED.clear()
+        tracer.trace(request)
+    with tempfile.TemporaryDirectory(prefix='studio-history-') as folder:
+        saved,output = Path(folder)/'native.json',Path(folder)/'native.step'
+        saved.write_text(json.dumps(after))
+        native_export(saved,output)
+        native = bd.import_step(output)
+    drift = (native-shape).volume+(shape-native).volume
+    if not math.isfinite(drift) or drift > 1e-6 or len(native.solids()) != len(shape.solids()):
+        raise ValueError('Native and source history results differ; source was not changed.')
+    if changed():
+        raise ValueError('The source changed while validating native history.')
+    return {'change':{'native_splice':{'file':rel,'hunks':commands.hunks(source,candidate)}}, 'note':classified['note']}

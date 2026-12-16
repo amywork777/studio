@@ -54,7 +54,10 @@ function readDomains(value: unknown, localResources = false): ReadonlyArray<stri
         typeof domain === "string" &&
         domain.length <= MAX_DOMAIN_LENGTH &&
         (DOMAIN_PATTERN.test(domain) ||
-          (localResources && (domain === "blob:" || domain === "data:"))),
+          (localResources &&
+            (domain === "blob:" ||
+              domain === "data:" ||
+              domain === "studio-solidcraft://runtime"))),
     )
     .slice(0, MAX_DOMAINS);
   return domains.length === 0 ? undefined : domains;

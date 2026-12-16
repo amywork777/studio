@@ -73,7 +73,6 @@ export function NativeRuntimeHost() {
     );
     return () => setNativeHostFlush(undefined);
   }, []);
-  if (!state.target) return null;
   const lease = state.lease;
   const shown =
     ready === state.epoch &&
@@ -83,6 +82,23 @@ export function NativeRuntimeHost() {
     !!bounds?.width &&
     !!bounds?.height &&
     getComputedStyle(lease.element).visibility !== "hidden";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledges the iframe's painted visibility so its native scheduler can leave startup mode
+  useLayoutEffect(() => {
+    if (!shown) return;
+    let next = 0;
+    const first = requestAnimationFrame(() => {
+      next = requestAnimationFrame(() => {
+        container.current
+          ?.querySelector("iframe")
+          ?.contentWindow?.postMessage({ studioNativeVisible: state.epoch }, "*");
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(next);
+    };
+  }, [shown, state.epoch]);
+  if (!state.target) return null;
   return createPortal(
     <div
       ref={container}
@@ -99,7 +115,9 @@ export function NativeRuntimeHost() {
         top: shown ? bounds!.top : 0,
         width: shown ? bounds!.width : 640,
         height: shown ? bounds!.height : 480,
-        opacity: shown ? 1 : 0,
+        // Exactly zero makes Chromium throttle cross-origin frame work to 1 Hz, including
+        // native import/activation. Below display precision keeps it running without a flash.
+        opacity: shown ? 1 : 0.001,
         pointerEvents: shown ? "auto" : "none",
       }}
     >

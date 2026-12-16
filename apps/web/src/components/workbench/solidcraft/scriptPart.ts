@@ -1,4 +1,5 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
+import { sameSourceFiles } from "./nativeSessions";
 import { nativeDelta, type NativeBindings } from "./projection";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
@@ -127,6 +128,7 @@ function snapshot(
     revision,
     name: trace.name,
     path: trace.document,
+    sourceFiles: trace.files,
     units: trace.units,
     timeline,
 
@@ -170,7 +172,7 @@ export class ScriptPart {
 
   static async open(file: string, port: PartPort) {
     const trace = await edit(port, "state", { file });
-    if (!trace.document || trace.components.length || !trace.files) return null;
+    if (!trace.document || !trace.files) return null;
     return new ScriptPart(file, port, trace);
   }
 
@@ -339,14 +341,18 @@ export class ScriptPart {
     this.port.note(note);
     // Refresh source mappings without evaluating or importing a native document.
     try {
-      const mapped = await this.port.solid("part_bindings", { trace: reply });
+      const mapped = await this.port.solid("part_bindings", {
+        trace: reply,
+        nativeDocument: args.after,
+        previousMapping: this.bindings,
+      });
       this.bindings = mapped.native ?? { parameters: {} };
     } catch (error) {
       // The source write already succeeded. Acknowledge it, never retry that mutation.
       this.bindings = { parameters: {} };
       console.warn("Native source bindings unavailable", error);
     }
-    return { ok: true, revision: this.revision };
+    return { ok: true, revision: this.revision, sourceFiles: this.trace.files };
   }
 
   private async updateExports(read: Trace, immediate = false) {
@@ -406,6 +412,11 @@ export class ScriptPart {
 
   private async refresh(args: Record<string, unknown>) {
     const { file, port } = this;
+    if (
+      args.sourceFiles &&
+      !sameSourceFiles(args.sourceFiles as Record<string, string>, this.trace.files)
+    )
+      args = { ...args, revision: undefined };
     const read = await edit(port, "state", { file, files: this.trace.files });
     if (read.unchanged) {
       try {

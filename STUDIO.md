@@ -930,23 +930,36 @@ as they were.
   Supported writeback includes bounded line/circle/arc sketches and constraints, distance
   extrudes/cuts/joins, plain holes, fillets, chamfers, new sketch/extrude operations, full revolves,
   one-sided partial revolves of polygonal profiles wholly on one side of their axis, supported
-  rectangular/circular patterns, independent history deletion/reordering, and single-body healed
+  rectangular/circular patterns, bounded dependent hole/fillet/chamfer deletion/reordering, and single-body healed
   Delete Face when OCCT confirms the source result matches. Structural insertion currently needs
   a function returning a named body variable. Curved partial revolves, symmetric/two-sided sweeps,
-  arbitrary dependent history changes, lofts, sweeps and multi-body assemblies do not round-trip.
+  arbitrary dependent history changes, lofts and sweeps do not round-trip. History changes preserve
+  exclusive selector bundles and finishing aliases, and must match the native OCCT geometry before
+  source is written. Shared selectors and arbitrary helper/control-flow dependencies are refused.
   Ambiguous topology, combined unsupported edits and stale source are refused. A bounded session
   journal supports exact structural undo/redo; agent edits invalidate it, and it is not saved
   across process restarts.
 
   Native drawing definitions persist in a sibling `.solidcraft.json` project document with
-  source hashes and atomic revision checks. This metadata file owns no geometry. Native assembly
-  components/mates and specialty workspace state are not yet serialized. Existing regular
+  source hashes and atomic revision checks. This metadata file owns no geometry. Source-owned native
+  assemblies retain component histories, shared instances, placements, grounding and copies of existing
+  definitions in executable Python. Rigid/revolute/slider/cylindrical frame joints and uniquely mapped
+  planar face mates persist and follow source dimension changes. Nested/imported definitions, picked
+  cylindrical/edge attachments, existing `cad.mates` syntax and closed constraint loops remain
+  unsupported. Specialty workspace state is not yet serialized. Existing regular
   same-stem STEP/STL/3MF exports regenerate after source changes; missing formats or differently
   named outputs are not created automatically. Explicit tab/project exports await the latest
   build and older file writers cannot overwrite newer generations.
 
   The OCCT CLI remains the build and validation route; the current WASM viewport uses SMLib.
-  Native document caches are derived from the source, compiler and runtime identity. The web
+  Native document caches are derived from the source, compiler and runtime identity. Three evaluated
+  documents remain resident for part switches. Same-runtime native snapshots are disposable, bounded
+  IndexedDB caches; source hashes, workspace revision, scope and runtime changes invalidate them.
+  Desktop runtime assets use a narrowly scoped, content-versioned public asset protocol, while web
+  clients retain scoped MCP delivery. On macOS Electron, the native editor defaults to its supported
+  WebGL renderer to avoid a measured WebGPU first-paint stall; explicit renderer overrides remain
+  available. WebGL uses 1× MSAA and lacks WebGPU compute/render capabilities. The kernel prewarms
+  on authenticated app startup. The web
   client's sandbox permits WASM only through explicit plugin metadata; its origin remains opaque.
 
 - **Setup, as a CAD tool shows it.** Under the project's name, its units, material (from a library

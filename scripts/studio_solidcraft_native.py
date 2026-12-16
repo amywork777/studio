@@ -11,7 +11,8 @@ def projection(trace, steps=None, *, bindings_only=False):
     if trace.get('units', 'mm') != 'mm':
         raise Unsupported('Native script projection currently supports millimeter scripts only.')
     if trace.get('components'):
-        raise Unsupported('Assemblies are not supported by native script projection.')
+        from studio_solidcraft_assembly import projection as assembly_projection
+        return assembly_projection(trace, steps, bindings_only=bindings_only)
     commands, parameters, features = [], {}, {}
     known = {p['name']: p for p in trace['params']}
     if len(known) != len(trace['params']):

@@ -7,6 +7,7 @@
 
 export interface HostContext {
   readonly "studio/nativeLease"?: number;
+  readonly "studio/nativeScope"?: string;
   readonly "studio/focus"?: { path: string; line: number; nonce: number } | null;
   readonly "studio/select"?: {
     references: readonly string[];
@@ -106,6 +107,12 @@ export function createBridge() {
       if (blob === undefined)
         throw new Error(result.content?.[0]?.text || "Missing SolidCraft runtime.");
       return blob;
+    },
+    async readText(uri: string): Promise<string> {
+      const result = await request<{ contents?: { text?: string }[] }>("resources/read", { uri });
+      const text = result.contents?.[0]?.text;
+      if (typeof text !== "string") throw new Error("Missing runtime identity.");
+      return text;
     },
     /** A tool on this page's server; its structured reply, or an Error with the tool's message. */
     async call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {

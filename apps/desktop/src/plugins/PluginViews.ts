@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
+import { solidcraftAssetServer, SOLIDCRAFT_ASSET_SCHEME } from "../studio/solidcraftAssets.ts";
 
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { PLUGIN_VIEW_RELEASE_CHANNEL, PLUGIN_VIEW_STAGE_CHANNEL } from "./pluginViewChannels.ts";
@@ -54,12 +55,14 @@ export const installPluginViews = Effect.fn("desktop.pluginViews.install")(funct
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       Electron.protocol.handle(PLUGIN_VIEW_SCHEME, (request) => documents.serve(request.url));
+      Electron.protocol.handle(SOLIDCRAFT_ASSET_SCHEME, solidcraftAssetServer());
       Electron.app.on("web-contents-created", guardViewFrames);
     }),
     () =>
       Effect.sync(() => {
         Electron.app.off("web-contents-created", guardViewFrames);
         Electron.protocol.unhandle(PLUGIN_VIEW_SCHEME);
+        Electron.protocol.unhandle(SOLIDCRAFT_ASSET_SCHEME);
       }),
   );
 });

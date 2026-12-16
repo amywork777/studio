@@ -12,6 +12,17 @@ export class Workspace {
   private saved = "[]";
   constructor(private bridge: Bridge) {}
 
+  checkpoint() {
+    return { state: this.state, saved: this.saved };
+  }
+  resume(value: ReturnType<Workspace["checkpoint"]>) {
+    this.state = value.state;
+    this.saved = value.saved;
+  }
+  identity() {
+    return this.state?.revision ?? "";
+  }
+
   reset() {
     this.state = undefined;
     this.saved = "[]";

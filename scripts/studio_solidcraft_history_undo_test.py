@@ -1,4 +1,3 @@
-import importlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,6 +6,7 @@ import studio_solidcraft_history_undo as history
 
 class NativeUndo(unittest.TestCase):
     def test_undo_redo_validate_real_source_and_do_not_replace_agent_edits(self):
+        global history
         from cad.edit import tracer, commands
         source = 'import build123d as bd\nfrom cad import model\n@model\ndef part():\n    return bd.Box(10,10,5)\n'
         changed = source.replace('10,10,5', '10,10,8')
@@ -26,7 +26,8 @@ class NativeUndo(unittest.TestCase):
             tx = call('begin', 'part', trace, a, b)
             reply = tracer.edit({**req,'files':trace['files'],'native_splice':{'file':'part.py','hunks':commands.hunks(source,changed)}})
             self.assertTrue(reply['ok'],reply)
-            importlib.reload(history)  # tracing/helper reload must retain transaction
+            import studio_solidcraft as runtime
+            history = runtime.local_module("studio_solidcraft_history_undo")  # actual eviction/reload retains transaction
             call('commit', tx['token'],'part',reply)
             undo = call('begin', 'part',reply,b,a)
             self.assertIn('change',undo)

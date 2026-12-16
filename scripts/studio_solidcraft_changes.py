@@ -47,7 +47,7 @@ def equivalent(a, b):
     return a == b
 
 
-def classify(trace, before, after, bindings=None, document=None, mapping=None, replay=None, native_export=None):
+def classify(trace, before, after, bindings=None, document=None, mapping=None, replay=None, native_export=None, native_bindings=None):
     old = json.loads(before) if isinstance(before, str) else before
     new = json.loads(after) if isinstance(after, str) else after
     bindings = bindings or mapping or {}
@@ -77,10 +77,17 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
                 label = source.get('name', p['name']) if source else p['name']
                 previous = source.get('text', source.get('value')) if source else original[p['name']]['expr']
                 return {'change': {**operation, 'text': str(value)}, 'note': f"Changed {label} from {previous} to {value:g} in SolidCraft."}
+    from studio_solidcraft_assembly import classify as classify_assembly
+    assembly = classify_assembly(trace, a, b, bindings)
+    if assembly is not None:
+        return assembly
     from studio_solidcraft_history_writeback import classify_history
     history = classify_history(trace, a, b, bindings)
     if history is not None:
-        return history
+        if document is None or native_export is None or native_bindings is None:
+            raise ValueError('Native history requires source and geometry validation.')
+        from studio_solidcraft_history_writeback import history_proposal
+        return history_proposal(trace, old, new, bindings, document, native_export, history, native_bindings)
     previous = a.get('features', [])
     following = b.get('features', [])
     added = following[len(previous):]

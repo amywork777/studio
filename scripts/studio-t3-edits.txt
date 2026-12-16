@@ -65,6 +65,8 @@ apps/desktop/src/app/DesktopApp.ts
 apps/desktop/src/app/DesktopAppActivation.ts
 apps/desktop/src/app/DesktopAppActivationBroker.ts
 apps/desktop/src/app/DesktopAssets.ts
+apps/desktop/src/app/DesktopClerk.test.ts
+apps/desktop/src/app/DesktopClerk.ts
 apps/desktop/src/app/DesktopCliCommand.ts
 apps/desktop/src/app/DesktopConfig.ts
 apps/desktop/src/app/DesktopEnvironment.ts
