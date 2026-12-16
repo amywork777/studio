@@ -395,8 +395,22 @@ export function projectComposerContextForProvider(input: {
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
+  const nativeNotes = input.records.flatMap((record) => {
+    if (record.kind !== "studio-hand-edit" || !("payload" in record)) return [];
+    const payload = record.payload;
+    return payload &&
+      typeof payload === "object" &&
+      "text" in payload &&
+      typeof payload.text === "string"
+      ? [payload.text]
+      : [];
+  });
+  const nativeContext = nativeNotes.length
+    ? `\n\n<SolidCraft_hand_edits>\nThese are changes already saved to the part script. Preserve them unless the user asks otherwise.\n${nativeNotes.join("\n")}\n</SolidCraft_hand_edits>`
+    : "";
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  if (occurrences.length === 0)
+    return expandAssistantCitationsForProvider(input.text) + nativeContext;
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
@@ -423,8 +437,8 @@ export function projectComposerContextForProvider(input: {
     );
     entries.push(entry);
   }
-  if (entries.length === 0) return body;
-  return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;
+  if (entries.length === 0) return body + nativeContext;
+  return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>${nativeContext}`;
 }
 
 const ENVELOPE_CLOSE = `</${CONTEXT_ENVELOPE_TAG}>`;

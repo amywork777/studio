@@ -1,3 +1,4 @@
+import { registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
 import { useScriptPart } from "../workbench/solidcraft/useScriptPart";
 import type { ScriptPart } from "../workbench/solidcraft/scriptPart";
 import { viewFailure, viewFailureRequest } from "../workbench/cadToolsCause";
@@ -315,6 +316,43 @@ export function PluginViewFrame(props: {
     latest.current = live;
   });
   const hostRef = useRef<McpAppHost | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the live editor's write barrier for the next agent turn
+  useEffect(() => {
+    if (!props.scriptPart) return;
+    return registerNativeEditFlush(
+      props.target.environmentId,
+      props.target.threadId,
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const destination = frameRef.current?.contentWindow;
+          if (!destination) {
+            reject(new Error("SolidCraft is not ready to save edits."));
+            return;
+          }
+          const id = `studio-flush-${crypto.randomUUID()}`;
+          const cleanup = () => {
+            window.removeEventListener("message", receive);
+            window.clearTimeout(timer);
+          };
+          const receive = (event: MessageEvent) => {
+            if (event.source !== destination || event.data?.id !== id) return;
+            cleanup();
+            if (event.data.error)
+              reject(new Error(event.data.error.message ?? "SolidCraft edits could not be saved."));
+            else resolve();
+          };
+          const timer = window.setTimeout(() => {
+            cleanup();
+            reject(new Error("SolidCraft is still saving edits. Try sending again."));
+          }, 90000);
+          window.addEventListener("message", receive);
+          destination.postMessage(
+            { jsonrpc: "2.0", id, method: "studio/flush-native", params: {} },
+            "*",
+          );
+        }),
+    );
+  }, [props.scriptPart, props.target.environmentId, props.target.threadId]);
   // `openai/modelContext` as the view last heard it. The view keeps what it added and
   // resends all of it until the host says the context is gone (null), as a sent message does.
   const modelContext = useRef<{ readonly taken: number } | null>(null);

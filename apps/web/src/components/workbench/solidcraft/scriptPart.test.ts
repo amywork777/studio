@@ -35,7 +35,7 @@ function fixture() {
         return { ok: false, error: "File changed" };
       const from = String(length);
       length = Number(body.text);
-      building = true;
+      building = body.rebuild !== false;
       return {
         ...state(),
         change: { name: "LENGTH", from, to: body.text, file: "plate.py", line: 4 },
@@ -69,6 +69,9 @@ function fixture() {
     writes,
     external: (n: number) => {
       length = n;
+    },
+    staleBuild: () => {
+      building = true;
     },
     done: () => {
       building = false;
@@ -148,7 +151,13 @@ describe("native feature write-back", () => {
       after: design("96"),
     });
     expect(f.writes).toEqual([
-      { file: "plate", files: { "plate.py": "80" }, literal: "plate.py:4:9", text: "96" },
+      {
+        file: "plate",
+        files: { "plate.py": "80" },
+        literal: "plate.py:4:9",
+        text: "96",
+        rebuild: false,
+      },
     ]);
     expect(f.notes).toEqual(["In SolidCraft I changed LENGTH to 96."]);
   });
@@ -180,6 +189,81 @@ describe("native feature write-back", () => {
       command: { kind: "hole" },
     });
     expect(f.notes).toEqual(["In SolidCraft I added a hole."]);
+  });
+  it("acknowledges consecutive native edits without rebuilding or importing a design", async () => {
+    const f = fixture();
+    const tools: string[] = [];
+    const solid = f.port.solid;
+    f.port.solid = (tool, args) => {
+      tools.push(tool);
+      return solid(tool, args);
+    };
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    tools.length = 0;
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: design("80"),
+        after: design("96"),
+      }),
+    ).toMatchObject({ revision: 2 });
+    expect(await part.call("editor_state", { revision: 1 })).toEqual({
+      unchanged: true,
+      revision: 2,
+    });
+    expect(
+      await part.call("editor_native_change", {
+        revision: 2,
+        before: design("96"),
+        after: design("100"),
+      }),
+    ).toMatchObject({ revision: 3 });
+    expect(f.writes[1]).toMatchObject({ files: { "plate.py": "96" }, rebuild: false });
+    expect(tools).toEqual(["part_bindings", "part_bindings"]);
+    f.external(110);
+    await part.call("editor_state", { revision: 3 });
+    expect(f.writes.at(-1)).toEqual({ file: "plate", build: true });
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-110" });
+  });
+  it("acknowledges a saved edit even if refreshing its source map fails", async () => {
+    const f = fixture();
+    const solid = f.port.solid;
+    f.port.solid = async (tool, args) => {
+      if (tool === "part_bindings") throw new Error("mapping unavailable");
+      return solid(tool, args);
+    };
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: design("80"),
+        after: design("96"),
+      }),
+    ).toMatchObject({ ok: true, revision: 2 });
+    expect(await part.call("editor_state", { revision: 1 })).toEqual({
+      unchanged: true,
+      revision: 2,
+    });
+    expect(f.writes).toHaveLength(1);
+    expect(f.notes).toHaveLength(1);
+  });
+  it("ignores an older export build after native source synchronization", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    await part.call("editor_native_change", {
+      revision: 1,
+      before: design("80"),
+      after: design("96"),
+    });
+    f.staleBuild();
+    expect(await part.call("editor_state", { revision: 2 })).toEqual({
+      unchanged: true,
+      revision: 2,
+    });
   });
   it("does not overwrite an agent's intervening script edit", async () => {
     const f = fixture();

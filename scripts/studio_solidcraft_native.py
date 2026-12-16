@@ -7,7 +7,7 @@ class Unsupported(ValueError):
     """The trace cannot yet be represented without losing modeling intent."""
 
 
-def projection(trace, steps=None):
+def projection(trace, steps=None, *, bindings_only=False):
     if trace.get('units', 'mm') != 'mm':
         raise Unsupported('Native script projection currently supports millimeter scripts only.')
     if trace.get('components'):
@@ -50,23 +50,25 @@ def projection(trace, steps=None):
         if feature.get('suppressed'):
             raise Unsupported('Suppressed source features are not supported yet.')
         if feature['kind'] == 'Hole':
-            if steps is None:
+            if steps is None and not bindings_only:
                 raise Unsupported('Hole projection requires the exact executed cutter placement.')
-            import build123d as bd
             row = rows[feature['key']]
             edit = feature.get('edit', {})
             if edit.get('command') != 'hole' or edit.get('values', {}).get('type') != 'simple':
                 raise Unsupported('Only simple cylindrical holes round-trip currently.')
-            cuts = [steps[i] for i in row['steps'] if steps[i]['op'] == 'cut']
-            if len(cuts) != 1:
-                raise Unsupported('Multiple hole cutters are not supported yet.')
-            tool = dict(cuts[0]['args']).get('other')
-            if not isinstance(tool, bd.Cylinder):
-                raise Unsupported('Hole cutter must be a single exact cylinder.')
-            frame = bd.Plane(tool.location)
-            position = list(frame.origin)
-            direction = list(-frame.z_dir)
-            params = {'position': position, 'direction': direction, 'name': feature.get('named') or 'Hole', 'type': 'simple', 'targets': ['Part']}
+            params = {'name': feature.get('named') or 'Hole', 'type': 'simple', 'targets': ['Part']}
+            if not bindings_only:
+                import build123d as bd
+                cuts = [steps[i] for i in row['steps'] if steps[i]['op'] == 'cut']
+                if len(cuts) != 1:
+                    raise Unsupported('Multiple hole cutters are not supported yet.')
+                tool = dict(cuts[0]['args']).get('other')
+                if not isinstance(tool, bd.Cylinder):
+                    raise Unsupported('Hole cutter must be a single exact cylinder.')
+                frame = bd.Plane(tool.location)
+                position = list(frame.origin)
+                direction = list(-frame.z_dir)
+                params.update(position=position, direction=direction)
             for label, field in [('Diameter', 'diameter'), ('Depth', 'depth')]:
                 if field == 'depth' and edit['values'].get('through'):
                     continue
@@ -77,7 +79,8 @@ def projection(trace, steps=None):
                     raise Unsupported(f'Hole has no {label} binding.')
                 index, item = items[0]
                 params[field] = parameter(f'sc_h{number}_{field}', expression(item), binding(item, row, index))
-            command('solid.hole', params)
+            if not bindings_only:
+                command('solid.hole', params)
             # Every preceding planar feature owns one sketch and one extrusion.
             hid = next_id
             next_id += 1
@@ -168,4 +171,4 @@ def projection(trace, steps=None):
         features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
     if not features:
         raise Unsupported('No supported script features.')
-    return {'commands': commands, 'bindings': {'parameters': parameters, 'features': features}}
+    return {'commands': [] if bindings_only else commands, 'bindings': {'parameters': parameters, 'features': features}}

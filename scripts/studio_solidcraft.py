@@ -166,6 +166,7 @@ def answer(method, params):
                           tool("part_design", {**sizes, "document": {"type": "string"},
                                                "labels": {"type": "array", "items": {"type": "string"}}, "trace": {"type": "object"}}),
                           tool("part_native_change", {"document": {"type": "string"}, "trace": {"type": "object"}, "before": {"type": "string"}, "after": {"type": "string"}, "mapping": {"type": "object"}}),
+                          tool("part_bindings", {"trace": {"type": "object"}}),
                           tool("part_dimension", {**sizes, "change": {"type": "object"}})]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
@@ -183,6 +184,8 @@ def answer(method, params):
             data = local_module("studio_solidcraft_changes").classify(
                 args["trace"], args["before"], args["after"],
                 mapping=args["mapping"], document=args["document"], replay=replay_parameter)
+        elif name == "part_bindings":
+            data = {"native": local_module("studio_solidcraft_native").projection(args["trace"], bindings_only=True)["bindings"]}
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:

@@ -84,6 +84,18 @@ class ProjectionTests(unittest.TestCase):
             measured = json.loads(invoke(cli(), 'exec', '--in', str(native), 'inspect.measure', '{}'))
             self.assertAlmostEqual(measured['total']['volume_mm3'], 600 - 2.5*math.pi, places=5)
 
+    def test_bindings_endpoint_handles_holes_without_kernel_or_retrace(self):
+        from unittest.mock import patch
+        import studio_solidcraft
+        trace = plate()
+        trace['rows'].append({'key': 'plate.py:9', 'steps': [0], 'inputs': [{'label': 'Diameter', 'value': 2}, {'label': 'Depth', 'value': 3}]})
+        trace['features'].append({'key': 'plate.py:9', 'file': 'plate.py', 'line': 9, 'kind': 'Hole', 'edit': {'command': 'hole', 'values': {'type': 'simple'}}})
+        with patch.object(studio_solidcraft, 'cli', side_effect=AssertionError('must not run kernel')), patch.object(studio_solidcraft, 'invoke', side_effect=AssertionError('must not run kernel')):
+            result = studio_solidcraft.answer('tools/call', {'name': 'part_bindings', 'arguments': {'trace': trace}})['structuredContent']['native']
+        self.assertEqual(result['features']['3']['key'], 'plate.py:9')
+        self.assertEqual(result['parameters']['sc_h1_depth']['input'], {'row': 'plate.py:9', 'index': 1})
+        self.assertEqual(projection(trace, bindings_only=True)['commands'], [])
+
     def test_rejects_unsupported_instead_of_inventing_history(self):
         trace = plate()
         trace['features'][0]['kind'] = 'Sweep'

@@ -440,6 +440,7 @@ packages/provider-pi/src/server/status.ts
 packages/shared/package.json
 packages/shared/src/codexAuthCallback.ts
 packages/shared/src/codexAuthHandoff.ts
+packages/shared/src/composerContextReferences.ts
 packages/shared/src/composerTrigger.ts
 packages/shared/src/htmlRender.ts
 packages/shared/src/markdownPipeline.ts

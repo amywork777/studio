@@ -1,3 +1,4 @@
+import { queueNativeEdit } from "./agentContext";
 import { useEffect, useState } from "react";
 import { pluginEnvironment } from "~/state/plugins";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -51,7 +52,7 @@ export function useScriptPart(
           throw new Error(reply.content?.[0]?.text || "Could not load SolidCraft.");
         return reply.structuredContent;
       },
-      note,
+      note: (text) => queueNativeEdit(environmentId, threadId, text),
       built: modelsChanged,
     })
       .then((part) => {

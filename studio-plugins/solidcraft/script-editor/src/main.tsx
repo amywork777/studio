@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - The standalone plugin runs in a browser without an Effect runtime.
+// @effect-diagnostics globalTimers:off globalConsole:off - The standalone plugin runs in a browser without an Effect runtime.
 import { createRoot } from "react-dom/client";
 import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
@@ -7,7 +7,7 @@ import { start, type SolidCraft } from "./runtime";
 
 const bridge = createBridge();
 const root = createRoot(document.getElementById("root")!);
-type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean };
+type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean; revision?: number };
 type Revision = { document_id: string; revision: number };
 let part: ScriptSnapshot | undefined;
 let app: SolidCraft;
@@ -15,7 +15,7 @@ let baseline: Revision & { text: string };
 let busy = false;
 let notice = "";
 let error = "";
-let unsaved = false;
+let failedNativeRevision: string | undefined;
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
 // Enter was pressed, even when a poll is already reloading a newer version.
@@ -37,28 +37,22 @@ function Editor() {
       </section>
       {message && (
         <div className="notice" role={error ? "alert" : "status"}>
-          <span>{unsaved ? `Native preview not saved to script. ${message}` : message}</span>
-          {unsaved || error ? (
+          <span>{message}</span>
+          {error ? (
             <button
               onClick={() =>
                 void enqueue(async () => {
                   busy = true;
                   render();
                   const next = await bridge.call<State>("editor_state", { force: true });
-                  if (!next.unchanged) {
-                    await load(next);
-                    busy = false;
-                    notice = "";
-                  } else {
-                    notice = "Rebuilding from script…";
-                  }
-                  unsaved = false;
-                  error = "";
+                  if (!next.unchanged) await load(next);
+                  busy = false;
+                  error = notice = "";
                   render();
                 })
               }
             >
-              {unsaved ? "Discard preview" : "Reload from script"}
+              Reload from script
             </button>
           ) : (
             !busy && (
@@ -102,12 +96,17 @@ async function load(next: ScriptSnapshot) {
   await app.request("ui.camera", camera);
   baseline = await app.request("document.export");
   part = next;
+  failedNativeRevision = undefined;
 }
 
 async function checkNative(current: ScriptSnapshot) {
   const revision = await app.request<Revision>("document.revision");
-  if (revision.revision === baseline.revision && revision.document_id === baseline.document_id)
+  if (revision.revision === baseline.revision && revision.document_id === baseline.document_id) {
+    failedNativeRevision = undefined;
     return;
+  }
+  const key = `${revision.document_id}:${revision.revision}`;
+  if (key === failedNativeRevision) return;
   const context = await app.request<{ active_sketch: number | null }>("document.inspect", {
     measure: false,
     sketches: false,
@@ -115,29 +114,61 @@ async function checkNative(current: ScriptSnapshot) {
   if (context.active_sketch !== null && context.active_sketch !== undefined) return;
   const exported = await app.request<typeof baseline>("document.export");
   try {
-    const result = await bridge.call<{ unchanged?: boolean }>("editor_native_change", {
-      revision: current.revision,
-      before: baseline.text,
-      after: exported.text,
-    });
-    if (result.unchanged) {
-      baseline = exported;
-      return;
-    }
-    busy = true;
-    notice = "Rebuilding from script…";
+    const result = await bridge.call<{ unchanged?: boolean; revision?: number }>(
+      "editor_native_change",
+      {
+        revision: current.revision,
+        before: baseline.text,
+        after: exported.text,
+      },
+    );
+    // Acknowledge exactly the export sent, even if the user has edited again meanwhile.
+    baseline = exported;
+    if (result.revision !== undefined) part = { ...current, revision: result.revision };
+    failedNativeRevision = undefined;
   } catch (e) {
-    unsaved = true;
-    error = String(e);
+    // Keep SolidCraft's native result and undo history. Unsupported drift is diagnostic only.
+    failedNativeRevision = key;
+    console.warn("[SolidCraft] Background script sync failed; native preview retained", e);
   }
-  render();
 }
+
+// The host waits here before sending a turn so the agent reads acknowledged source.
+window.addEventListener("message", (event: MessageEvent) => {
+  if (event.source !== window.parent || event.data?.method !== "studio/flush-native") return;
+  const id = event.data.id;
+  void enqueue(async () => {
+    try {
+      if (!part || busy) throw new Error("Wait for the script update to finish before sending.");
+      if (part) {
+        const context = await app.request<{ active_sketch: number | null }>("document.inspect", {
+          measure: false,
+          sketches: false,
+        });
+        if (context.active_sketch !== null && context.active_sketch !== undefined)
+          throw new Error("Finish editing the native sketch before sending.");
+        for (let attempt = 0; attempt < 8; attempt++) {
+          await checkNative(part);
+          if (failedNativeRevision) throw new Error("Native edits could not sync to the script.");
+          const current = await app.request<Revision>("document.revision");
+          if (
+            current.revision === baseline.revision &&
+            current.document_id === baseline.document_id
+          )
+            break;
+          if (attempt === 7) throw new Error("Finish editing the native feature before sending.");
+        }
+      }
+      window.parent.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
+    } catch (e) {
+      window.parent.postMessage({ jsonrpc: "2.0", id, error: { message: String(e) } }, "*");
+    }
+  });
+});
 
 async function poll() {
   await enqueue(async () => {
-    if (unsaved) return;
     if (part && !busy) await checkNative(part);
-    if (unsaved) return;
     const next = await bridge.call<State>("editor_state", { revision: part?.revision });
     if (!next.unchanged) {
       busy = true;

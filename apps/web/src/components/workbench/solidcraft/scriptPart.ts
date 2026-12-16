@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off - Native synchronization diagnostics stay in the developer console.
 import { nativeDelta, type NativeBindings } from "./projection";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
@@ -143,6 +144,7 @@ export class ScriptPart {
   private loading = false;
   private rebuilding = false;
   private dirty = true;
+  private nativeSynced = false;
   private bindings: NativeBindings = { parameters: {} };
   private constructor(
     private file: string,
@@ -266,14 +268,25 @@ export class ScriptPart {
       ...operation,
       file: this.file,
       files: this.trace.files,
+      rebuild: false,
     });
     if (!reply.change) throw new Error("No script change was saved.");
     this.trace = reply;
     this.revision++;
-    this.dirty = true;
-    this.rebuilding = true;
+    this.dirty = false;
+    this.rebuilding = false;
+    this.nativeSynced = true;
     this.port.note(note);
-    return { ok: true };
+    // Refresh source mappings without evaluating or importing a native document.
+    try {
+      const mapped = await this.port.solid("part_bindings", { trace: reply });
+      this.bindings = mapped.native ?? { parameters: {} };
+    } catch (error) {
+      // The source write already succeeded. Acknowledge it, never retry that mutation.
+      this.bindings = { parameters: {} };
+      console.warn("Native source bindings unavailable", error);
+    }
+    return { ok: true, revision: this.revision };
   }
 
   private async refresh(args: Record<string, unknown>) {
@@ -284,12 +297,17 @@ export class ScriptPart {
       if (!build?.documents.includes(read.document) || build.done >= build.scripts.length) {
         build = (await edit(port, "change", { file, build: true })).building;
       }
+      this.nativeSynced = false;
       this.trace = read;
       this.revision++;
       this.dirty = true;
       this.rebuilding = true;
     }
-    if (build?.documents.includes(this.trace.document) && build.done < build.scripts.length) {
+    if (
+      !this.nativeSynced &&
+      build?.documents.includes(this.trace.document) &&
+      build.done < build.scripts.length
+    ) {
       this.rebuilding = true;
       this.dirty = true;
     }
@@ -299,6 +317,8 @@ export class ScriptPart {
       this.rebuilding = false;
       port.built();
     }
+    if (!this.dirty && this.nativeSynced && !args.force)
+      return { unchanged: true, revision: this.revision };
     if (!this.dirty && !args.force && args.revision === this.revision) return { unchanged: true };
     const result = await port.solid("part_design", {
       document: this.trace.document,
