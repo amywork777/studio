@@ -206,12 +206,16 @@ function theme(context: HostContext) {
 
 async function load(next: ScriptSnapshot) {
   if (!next.design) throw new Error("No SolidCraft design was returned.");
+  const camera =
+    part?.path === next.path
+      ? await app.request<Record<string, unknown>>("ui.camera")
+      : { fit: true };
   const { errors } = await app.request<{ errors: number }>("document.import", {
     text: next.design,
     name: next.name,
   });
   if (errors) throw new Error("SolidCraft could not rebuild the imported solid.");
-  await app.request("ui.camera", { fit: true });
+  await app.request("ui.camera", camera);
   baseline = await app.request("document.export");
   part = next;
 }
