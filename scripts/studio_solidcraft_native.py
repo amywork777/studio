@@ -1,0 +1,171 @@
+"""Compile traced planar script features into disposable native SolidCraft history."""
+import math
+import re
+
+
+class Unsupported(ValueError):
+    """The trace cannot yet be represented without losing modeling intent."""
+
+
+def projection(trace, steps=None):
+    if trace.get('units', 'mm') != 'mm':
+        raise Unsupported('Native script projection currently supports millimeter scripts only.')
+    if trace.get('components'):
+        raise Unsupported('Assemblies are not supported by native script projection.')
+    commands, parameters, features = [], {}, {}
+    known = {p['name']: p for p in trace['params']}
+    if len(known) != len(trace['params']):
+        raise Unsupported('Duplicate source parameter names are not supported.')
+
+    def command(name, params):
+        commands.append({'command': name, 'params': params})
+
+    def parameter(name, expression, binding=None):
+        command('parameters.add', {'name': name, 'expression': str(expression), 'unit': ''})
+        if binding:
+            parameters[name] = binding
+        return name
+
+    for p in trace['params']:
+        parameter(p['name'], p['value'], {'literal': p['id']})
+
+    def expression(item):
+        formula = item.get('formula', '')
+        names = set(re.findall(r'[A-Za-z_]\w*', formula))
+        return formula if formula and names <= known.keys() else str(item['value'])
+
+    def binding(item, row, index, scale=1):
+        result = {'row': row['key'], 'index': index, 'scale': scale}
+        if item.get('literal'):
+            result['literal'] = item['literal']
+        elif item.get('formula') in known:
+            result['literal'] = known[item['formula']]['id']
+        else:
+            result['input'] = {'row': row['key'], 'index': index}
+        return result
+
+    rows = {r['key']: r for r in trace['rows']}
+    next_id = 1
+    for number, feature in enumerate(trace['features']):
+        if feature.get('suppressed'):
+            raise Unsupported('Suppressed source features are not supported yet.')
+        if feature['kind'] == 'Hole':
+            if steps is None:
+                raise Unsupported('Hole projection requires the exact executed cutter placement.')
+            import build123d as bd
+            row = rows[feature['key']]
+            edit = feature.get('edit', {})
+            if edit.get('command') != 'hole' or edit.get('values', {}).get('type') != 'simple':
+                raise Unsupported('Only simple cylindrical holes round-trip currently.')
+            cuts = [steps[i] for i in row['steps'] if steps[i]['op'] == 'cut']
+            if len(cuts) != 1:
+                raise Unsupported('Multiple hole cutters are not supported yet.')
+            tool = dict(cuts[0]['args']).get('other')
+            if not isinstance(tool, bd.Cylinder):
+                raise Unsupported('Hole cutter must be a single exact cylinder.')
+            frame = bd.Plane(tool.location)
+            position = list(frame.origin)
+            direction = list(-frame.z_dir)
+            params = {'position': position, 'direction': direction, 'name': feature.get('named') or 'Hole', 'type': 'simple', 'targets': ['Part']}
+            for label, field in [('Diameter', 'diameter'), ('Depth', 'depth')]:
+                if field == 'depth' and edit['values'].get('through'):
+                    continue
+                items = [(i, item) for i, item in enumerate(row['inputs']) if item['label'] == label]
+                if not items:
+                    if field == 'depth' and edit['values'].get('through'):
+                        continue
+                    raise Unsupported(f'Hole has no {label} binding.')
+                index, item = items[0]
+                params[field] = parameter(f'sc_h{number}_{field}', expression(item), binding(item, row, index))
+            command('solid.hole', params)
+            # Every preceding planar feature owns one sketch and one extrusion.
+            hid = next_id
+            next_id += 1
+            features[str(hid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            continue
+        if feature['kind'] not in ('Boss-Extrude', 'Cut-Extrude'):
+            raise Unsupported(f"Native projection does not support {feature['kind']} yet.")
+        row = rows[feature['key']]
+        candidates = [s for s in trace['sketches'] if s.get('consumed') == row['key']]
+        if len(candidates) != 1:
+            raise Unsupported('An extrusion must consume exactly one traced sketch.')
+        view = candidates[0]
+        state = view['state']
+        if not state or state.get('errors'):
+            raise Unsupported('Sketch did not solve.')
+        sid, eid = next_id, next_id + 1
+        next_id += 2
+        points = [{'id': 'origin' if p['id'] == 'Origin' else p['id'], 'pos': [p['x'], p['y']], 'fixed': p['fixed']} for p in state['points']]
+        pi = {p['id']: i for i, p in enumerate(state['points'])}
+        ci = {c['id']: i for i, c in enumerate(state['curves'])}
+        curves, constraints = [], []
+        def constraint(kind, **data):
+            constraints.append({'id': f'k{len(constraints)+1}', 'type': kind, **data})
+        for c in state['curves']:
+            result = {'id': c['id'], 'type': c['kind'], 'construction': c['construction']}
+            if c['kind'] == 'line':
+                result.update(a=pi[c['start']], b=pi[c['end']])
+            elif c['kind'] == 'circle':
+                result.update(c=pi[c['center']], r=c['radius'])
+            elif c['kind'] == 'arc':
+                a, b = c['start'], c['end']
+                if c.get('clockwise'):
+                    a, b = b, a
+                result.update(c=pi[c['center']], a=pi[a], b=pi[b])
+            else:
+                raise Unsupported(f"Sketch curve {c['kind']} is not supported.")
+            curves.append(result)
+        for rel in state['relations']:
+            kind, refs = rel['kind'], rel['refs']
+            if kind == 'coincident':
+                constraint(kind, p=pi[refs[0]], q=pi[refs[1]])
+            elif kind in ('horizontal', 'vertical'):
+                constraint(kind, l=ci[refs[0]])
+            elif kind in ('equal', 'tangent', 'parallel', 'perpendicular', 'concentric', 'collinear'):
+                constraint(kind, a=ci[refs[0]], b=ci[refs[1]])
+            else:
+                raise Unsupported(f'Sketch relation {kind} is not supported.')
+        for di, d in enumerate(state['dimensions']):
+            kind, refs = d['kind'], d['refs']
+            index = next((i for i, x in enumerate(row['inputs']) if x['label'] == f"{d['id']}@{view['name']}"), None)
+            if index is None:
+                raise Unsupported('Sketch dimension has no source input binding.')
+            sign = d.get('data', {}).get('sign', 1) if kind in ('horizontal_distance', 'vertical_distance') else 1
+            formula = expression(d)
+            name = parameter(f'sc_s{sid}_d{di+1}', formula if sign == 1 else f'-({formula})', binding(d, row, index, sign))
+            data = {'param': name, 'value': d['value'] * sign}
+            if kind == 'length':
+                constraint('length', l=ci[refs[0]], **data)
+            elif kind in ('radius', 'diameter'):
+                constraint(kind, c=ci[refs[0]], **data)
+            elif kind in ('horizontal_distance', 'vertical_distance', 'distance'):
+                native = {'horizontal_distance': 'distance_x', 'vertical_distance': 'distance_y', 'distance': 'distance'}[kind]
+                constraint(native, p=pi[refs[0]], q=pi[refs[1]], **data)
+            elif kind == 'linear_pattern':
+                angle = d['data']['angle']
+                for a, b, multiple in d['data']['pairs']:
+                    for axis, trig in [('x', math.cos), ('y', math.sin)]:
+                        factor = multiple * trig(math.radians(angle))
+                        param = parameter(f'{name}_{len(constraints)}', f'{name}*{factor}', binding(d, row, index, 1/factor) if factor else None)
+                        constraint('distance_'+axis, p=pi[a], q=pi[b], value=d['value']*factor, param=param)
+                for a, b in d['data']['radii']:
+                    constraint('equal', a=ci[a], b=ci[b])
+            else:
+                raise Unsupported(f'Sketch dimension {kind} is not supported.')
+        frame = state['frame']
+        sketch = {'points': points, 'curves': curves, 'constraints': constraints, 'counters': {'p': len(points), 'l': len(curves), 'a': len(curves), 'c': len(curves), 'k': len(constraints)}}
+        plane = {'type': 'placed', 'origin': frame['origin'], 'x_dir': frame['x'], 'y_dir': frame['y']}
+        command('timeline.add', {'feature': {'id': sid, 'name': view['name'], 'type': 'sketch', 'plane': plane, 'sketch': sketch, 'suppressed': False}})
+        height = row['inputs'][0]
+        if height['label'] != 'Height' or not math.isfinite(height['value']) or height['value'] == 0:
+            raise Unsupported('Only finite distance extrusions are supported.')
+        scale = -1 if height['value'] < 0 else 1
+        expr = expression(height)
+        distance = parameter(f'sc_f{eid}_depth', f'-({expr})' if scale == -1 else expr, binding(height, row, 0, scale))
+        operation = 'cut' if feature['kind'] == 'Cut-Extrude' else ('new_body' if number == 0 else 'join')
+        command('timeline.add', {'feature': {'id': eid, 'name': feature.get('named') or f"{feature['kind']} {number+1}", 'type': 'extrude', 'sketch': sid, 'extent': {'convention': 'total_distance', 'direction': 'negative' if scale == -1 else 'positive', 'distance': distance}, 'operation': operation, 'profiles': {'type': 'all'}, 'body_names': ['Part'] if number == 0 else [], 'participants': [] if number == 0 else ['Part'], 'suppressed': False}})
+        features[str(sid)] = {'key': row['key'], 'file': view['file'], 'line': view['line'], 'kind': 'Sketch'}
+        features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+    if not features:
+        raise Unsupported('No supported script features.')
+    return {'commands': commands, 'bindings': {'parameters': parameters, 'features': features}}

@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import importlib.util
 from zipfile import ZipFile
 
 URI = "ui://studio/solidcraft"
@@ -46,7 +47,14 @@ def cli():
     return program
 
 
-def run(values, *, document=None, change=None, labels=None):
+def local_module(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(values, *, document=None, change=None, labels=None, trace=None):
     from cad.engine import api, ids
 
     if not isinstance(values, list) or not all(type(v) in (float, int) and math.isfinite(v) for v in values):
@@ -65,6 +73,27 @@ def run(values, *, document=None, change=None, labels=None):
             raise ValueError("Unknown dimension.")
         commands.append({"command": "parameters.change", "params": {
             "name": f"size_{index}", "expression": change["expression"]}})
+    native = None
+    if document is not None:
+        if not isinstance(trace, dict):
+            raise ValueError("Native history needs the current script trace.")
+        steps = None
+        if any(feature.get("kind") in ("Hole", "Fillet") for feature in trace.get("features", [])):
+            from cad.edit import tracer, service
+            part = service.script_for(document)
+            if part is None:
+                raise ValueError("The part has no source script.")
+            root = service.project_root(part)
+            if any(service._hash_inside(root, path) != digest for path, digest in trace["files"].items()):
+                raise ValueError("The script changed. Reload before editing.")
+            evaluated = tracer.trace({"script": str(part), "root": str(root), "mesh": False})
+            if not evaluated.get("ok"):
+                raise ValueError(evaluated.get("error", "The script could not be evaluated."))
+            steps = tracer.STEPS
+        compiled = local_module("studio_solidcraft_native").projection(trace, steps=steps)
+        commands = []
+        commands.extend(compiled["commands"])
+        native = compiled["bindings"]
     commands.append({"command": "parameters.list", "params": {}})
     with tempfile.TemporaryDirectory(prefix="studio-part-") as folder:
         script = Path(folder) / "sizes.json"
@@ -83,14 +112,26 @@ def run(values, *, document=None, change=None, labels=None):
                 source = {"name": part.name, "text": part.read_text(encoding="utf-8")}
             step = script.with_name("Part.step")
             design = script.with_name("Part.json")
-            api.export(document, str(step), log=lambda _: None)
-            args.extend(["--in", str(step), "--save", str(design)])
+            args.extend(["--save", str(design)])
         rows = json.loads(invoke(program, *args))[-1]["parameters"]
         by_name = {p["name"]: p for p in rows}
-        params = [by_name[f"size_{i}"] for i in range(len(values))]
+        params = ([{"name": f"size_{i}", "expression": str(value), "value": value, "unit": ""}
+                   for i, value in enumerate(values)] if document is not None
+                  else [by_name[f"size_{i}"] for i in range(len(values))])
         if any(p.get("error") or not math.isfinite(p["value"]) for p in params):
             raise ValueError("SolidCraft could not resolve the dimension.")
-        return {"parameters": params, "source": source, "design": design.read_text(encoding="utf-8") if design else None}
+        return {"parameters": params, "source": source, "native": native, "design": design.read_text(encoding="utf-8") if design else None}
+
+
+def replay_parameter(design, name, expression):
+    with tempfile.TemporaryDirectory(prefix="studio-native-check-") as folder:
+        root = Path(folder)
+        original, result, batch = root / "before.json", root / "after.json", root / "change.json"
+        original.write_text(json.dumps(design), encoding="utf-8")
+        batch.write_text(json.dumps([{"command": "parameters.change", "params": {
+            "name": name, "expression": expression}}]), encoding="utf-8")
+        invoke(cli(), "run", str(batch), "--in", str(original), "--save", str(result))
+        return json.loads(result.read_text(encoding="utf-8"))
 
 
 def tool(name, properties, **ui):
@@ -123,7 +164,8 @@ def answer(method, params):
         sizes = {"values": {"type": "array", "items": {"type": "number"}}}
         return {"tools": [tool("script_editor", {}, resourceUri=URI, entrypoints=[{"type": "file", "extensions": []}]),
                           tool("part_design", {**sizes, "document": {"type": "string"},
-                                               "labels": {"type": "array", "items": {"type": "string"}}}),
+                                               "labels": {"type": "array", "items": {"type": "string"}}, "trace": {"type": "object"}}),
+                          tool("part_native_change", {"document": {"type": "string"}, "trace": {"type": "object"}, "before": {"type": "string"}, "after": {"type": "string"}, "mapping": {"type": "object"}}),
                           tool("part_dimension", {**sizes, "change": {"type": "object"}})]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
@@ -136,7 +178,11 @@ def answer(method, params):
         if name == "script_editor":
             return {"content": [], "structuredContent": {"script": True}}
         if name == "part_design":
-            data = run(args["values"], document=args["document"], labels=args["labels"])
+            data = run(args["values"], document=args["document"], labels=args["labels"], trace=args["trace"])
+        elif name == "part_native_change":
+            data = local_module("studio_solidcraft_changes").classify(
+                args["trace"], args["before"], args["after"],
+                mapping=args["mapping"], document=args["document"], replay=replay_parameter)
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:

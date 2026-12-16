@@ -110,10 +110,13 @@ if (dev) {
     env: { CAD_TELEMETRY: "0", CAD_UPDATE_CHECK: "0", CAD_STUDIO_ENGINE: "1" },
   };
   NodeFS.writeFileSync(NodePath.join(marketplace, "codex.mcp.json"), JSON.stringify(config));
-  NodeFS.copyFileSync(
-    NodePath.join(appRoot, "scripts/studio_solidcraft.py"),
-    NodePath.join(marketplace, "studio_solidcraft.py"),
-  );
+  for (const name of [
+    "studio_solidcraft.py",
+    "studio_solidcraft_native.py",
+    "studio_solidcraft_changes.py",
+  ]) {
+    NodeFS.copyFileSync(NodePath.join(appRoot, "scripts", name), NodePath.join(marketplace, name));
+  }
   await buildEditorPage(
     appRoot,
     NodePath.join(appRoot, "studio-plugins/solidcraft/script-editor"),

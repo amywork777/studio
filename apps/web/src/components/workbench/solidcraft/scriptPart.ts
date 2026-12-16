@@ -1,3 +1,4 @@
+import { nativeDelta, type NativeBindings } from "./projection";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
 
@@ -19,6 +20,8 @@ interface Trace {
   units: string;
   files: Record<string, string>;
   components: unknown[];
+  sketches?: unknown[];
+  rows?: unknown[];
   params: Size[];
   dimensions: (Pick<ModelDimension, "label" | "anchor" | "lines"> & {
     id: string;
@@ -54,6 +57,10 @@ export interface PartPort {
     parameters: DesignParameter[];
     design: string | null;
     source?: ScriptSource | null;
+    native?: NativeBindings;
+    change?: Record<string, unknown>;
+    note?: string;
+    unchanged?: boolean;
   }>;
   note: (text: string) => void;
   built: () => void;
@@ -83,6 +90,7 @@ function snapshot(
   design: string | null,
   revision: number,
   source?: ScriptSource | null,
+  bindings?: NativeBindings,
 ) {
   const named = trace.params.map((p, i) => ({
     ...parameters[i],
@@ -122,6 +130,7 @@ function snapshot(
     parameters: named,
     design,
     source,
+    native: bindings,
   };
 }
 
@@ -134,6 +143,7 @@ export class ScriptPart {
   private loading = false;
   private rebuilding = false;
   private dirty = true;
+  private bindings: NativeBindings = { parameters: {} };
   private constructor(
     private file: string,
     private port: PartPort,
@@ -160,11 +170,10 @@ export class ScriptPart {
     this.loading = true;
     try {
       if (name === "editor_state") return await this.refresh(args);
+      if (name === "editor_native_change") return await this.nativeChange(args);
       if (name !== "editor_change") {
         this.dirty = true;
-        throw new Error(
-          "Structural edit undone. Ask the agent to change the feature in the script.",
-        );
+        throw new Error("This native operation cannot round-trip yet. The preview is unsaved.");
       }
       if (this.rebuilding || this.dirty || args.revision !== this.revision)
         throw new Error("The part changed. Read the new sizes before editing.");
@@ -206,6 +215,67 @@ export class ScriptPart {
     }
   }
 
+  private async nativeChange(args: Record<string, unknown>) {
+    if (this.rebuilding || this.dirty || args.revision !== this.revision)
+      throw new Error("The part changed. Read the current script before editing.");
+    if (typeof args.before !== "string" || typeof args.after !== "string")
+      throw new Error("Expected native design snapshots.");
+    const delta = nativeDelta(args.before, args.after, this.bindings);
+    if (delta.kind === "unchanged") return { unchanged: true };
+    let operation: Record<string, unknown>;
+    let note: string;
+    if (delta.kind === "size") {
+      const value = Number(delta.expression);
+      if (!delta.expression.trim() || !Number.isFinite(value))
+        throw new Error("Native expressions cannot round-trip yet. Enter a numeric value.");
+      const binding = delta.binding;
+      const text = String(value * (binding.scale ?? 1));
+      const input =
+        binding.input ??
+        (binding.row !== undefined && binding.index !== undefined
+          ? { row: binding.row, index: binding.index }
+          : undefined);
+      operation = binding.literal
+        ? { literal: binding.literal, text }
+        : binding.dimension
+          ? { dimension: binding.dimension, text }
+          : input
+            ? { input, text }
+            : {};
+      if (!Object.keys(operation).length)
+        throw new Error("This native dimension has no script mapping.");
+      note = `In SolidCraft I changed ${delta.name} to ${text}.`;
+    } else {
+      const translated = await this.port.solid("part_native_change", {
+        document: this.trace.document,
+        trace: this.trace,
+        before: args.before,
+        after: args.after,
+        mapping: this.bindings,
+      });
+      if (translated.unchanged) return { unchanged: true };
+      if (!translated.change)
+        throw new Error(
+          `Native ${delta.types.join(", ") || "structural"} edits cannot round-trip yet. The preview is unsaved.`,
+        );
+      operation = translated.change;
+      note =
+        translated.note ?? `In SolidCraft I edited ${delta.types.join(", ")} in the part script.`;
+    }
+    const reply = await edit(this.port, "change", {
+      ...operation,
+      file: this.file,
+      files: this.trace.files,
+    });
+    if (!reply.change) throw new Error("No script change was saved.");
+    this.trace = reply;
+    this.revision++;
+    this.dirty = true;
+    this.rebuilding = true;
+    this.port.note(note);
+    return { ok: true };
+  }
+
   private async refresh(args: Record<string, unknown>) {
     const { file, port } = this;
     const read = await edit(port, "state", { file, files: this.trace.files });
@@ -232,6 +302,7 @@ export class ScriptPart {
     if (!this.dirty && !args.force && args.revision === this.revision) return { unchanged: true };
     const result = await port.solid("part_design", {
       document: this.trace.document,
+      trace: this.trace,
       values: sizes(this.trace),
       labels: [
         ...this.trace.params.map((p) => p.name),
@@ -245,6 +316,14 @@ export class ScriptPart {
       return { unchanged: true, rebuilding: true };
     }
     this.dirty = false;
-    return snapshot(this.trace, result.parameters, result.design, this.revision, result.source);
+    this.bindings = result.native ?? { parameters: {} };
+    return snapshot(
+      this.trace,
+      result.parameters,
+      result.design,
+      this.revision,
+      result.source,
+      result.native,
+    );
   }
 }

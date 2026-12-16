@@ -1,15 +1,12 @@
 // @effect-diagnostics globalTimers:off - The standalone plugin runs in a browser without an Effect runtime.
-import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Box, CodeXml, Layers, PencilRuler, SlidersHorizontal, X } from "lucide-react";
+import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
-import { changedSize } from "../../../../apps/web/src/components/workbench/solidcraft/projection";
 import { start, type SolidCraft } from "./runtime";
 
 const bridge = createBridge();
 const root = createRoot(document.getElementById("root")!);
-type Panel = "Dimensions" | "Script";
 type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean };
 type Revision = { document_id: string; revision: number };
 let part: ScriptSnapshot | undefined;
@@ -18,6 +15,7 @@ let baseline: Revision & { text: string };
 let busy = false;
 let notice = "";
 let error = "";
+let unsaved = false;
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
 // Enter was pressed, even when a poll is already reloading a newer version.
@@ -31,108 +29,39 @@ function enqueue(operation: () => Promise<void>) {
 }
 
 function Editor() {
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const current = part;
   const message = error || notice;
   return (
-    <>
-      <header>
-        <Box size={15} />
-        <strong>SolidCraft</strong>
-        <span className="name">{current?.name}</span>
-        {(["Dimensions", "Script"] as const).map((tab) => (
-          <button
-            key={tab}
-            aria-pressed={panel === tab}
-            onClick={() => setPanel(panel === tab ? null : tab)}
-          >
-            {tab === "Script" ? <CodeXml /> : <SlidersHorizontal />}
-            {tab}
-          </button>
-        ))}
-      </header>
-      <main>
-        <section inert={busy || !current} aria-busy={busy}>
-          <canvas id="solidcraft_canvas" tabIndex={0} />
-        </section>
-        {current && panel && (
-          <aside className={panel === "Script" ? "source" : ""}>
-            <div className="heading">
-              <strong>{panel}</strong>
-              <button aria-label="Close panel" onClick={() => setPanel(null)}>
-                <X />
-              </button>
-            </div>
-            {panel === "Script" ? (
-              <>
-                {current.source ? (
-                  <>
-                    <div className="filename">{current.source.name}</div>
-                    <ol>
-                      {current.source.text.split("\n").map((line, index) => (
-                        <li key={`${current.source?.name}:${index + 1}`}>{line}</li>
-                      ))}
-                    </ol>
-                  </>
-                ) : (
-                  <p>Script unavailable.</p>
-                )}
-              </>
-            ) : (
-              <fieldset disabled={busy}>
-                {current.parameters.map((p) => (
-                  <Size
-                    key={p.name}
-                    id={p.name}
-                    label={p.label}
-                    value={p.expression}
-                    unit={p.unit}
-                  />
-                ))}
-                {current.timeline.map((f) => (
-                  <details open key={f.id}>
-                    <summary>
-                      <Layers />
-                      {f.name} {f.name !== f.type && <small>{f.type}</small>}
-                    </summary>
-                    {f.sketch && (
-                      <div className="sketch">
-                        <PencilRuler />
-                        {f.sketch.label} · {f.sketch.plane}
-                      </div>
-                    )}
-                    {current.dimensions
-                      .filter((d) => f.rows.includes(d.row))
-                      .map((d) => (
-                        <Size
-                          key={d.id}
-                          id={d.id}
-                          label={d.name}
-                          value={d.display}
-                          unit={d.unit ?? ""}
-                        />
-                      ))}
-                  </details>
-                ))}
-                {current.dimensions
-                  .filter((d) => !current.timeline.some((f) => f.rows.includes(d.row)))
-                  .map((d) => (
-                    <Size
-                      key={d.id}
-                      id={d.id}
-                      label={d.name}
-                      value={d.display}
-                      unit={d.unit ?? ""}
-                    />
-                  ))}
-              </fieldset>
-            )}
-          </aside>
-        )}
-        {message && (
-          <div className="notice" role={error ? "alert" : "status"}>
-            {message}
-            {!busy && (
+    <main>
+      <section inert={busy || !part} aria-busy={busy}>
+        <canvas id="solidcraft_canvas" tabIndex={0} />
+      </section>
+      {message && (
+        <div className="notice" role={error ? "alert" : "status"}>
+          <span>{unsaved ? `Native preview not saved to script. ${message}` : message}</span>
+          {unsaved || error ? (
+            <button
+              onClick={() =>
+                void enqueue(async () => {
+                  busy = true;
+                  render();
+                  const next = await bridge.call<State>("editor_state", { force: true });
+                  if (!next.unchanged) {
+                    await load(next);
+                    busy = false;
+                    notice = "";
+                  } else {
+                    notice = "Rebuilding from script…";
+                  }
+                  unsaved = false;
+                  error = "";
+                  render();
+                })
+              }
+            >
+              {unsaved ? "Discard preview" : "Reload from script"}
+            </button>
+          ) : (
+            !busy && (
               <button
                 aria-label="Dismiss"
                 onClick={() => {
@@ -142,56 +71,11 @@ function Editor() {
               >
                 <X />
               </button>
-            )}
-          </div>
-        )}
-      </main>
-    </>
-  );
-}
-
-function Size({
-  id,
-  label,
-  value,
-  unit,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  unit: string;
-}) {
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        const input = event.currentTarget.querySelector("input")!;
-        const expression = input.value;
-        const revision = part?.revision;
-        if (revision !== undefined && expression !== value)
-          void enqueue(() => write(id, expression, revision));
-      }}
-    >
-      <label>
-        {label}
-        <input
-          key={part?.revision}
-          aria-label={`New value for ${label}`}
-          defaultValue={value}
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.currentTarget.value = value;
-              e.currentTarget.blur();
-            }
-          }}
-          onBlur={(e) => {
-            e.currentTarget.value = value;
-          }}
-        />
-      </label>
-      <small>{unit}</small>
-    </form>
+            )
+          )}
+        </div>
+      )}
+    </main>
   );
 }
 
@@ -214,55 +98,46 @@ async function load(next: ScriptSnapshot) {
     text: next.design,
     name: next.name,
   });
-  if (errors) throw new Error("SolidCraft could not rebuild the imported solid.");
+  if (errors) throw new Error("SolidCraft could not rebuild the native features.");
   await app.request("ui.camera", camera);
   baseline = await app.request("document.export");
   part = next;
-}
-
-async function write(name: string, expression: string, revision: number) {
-  if (!part || busy) return;
-  busy = true;
-  error = "";
-  notice = "Rebuilding from script…";
-  render();
-  try {
-    await bridge.call("editor_change", { name, expression, revision });
-  } catch (e) {
-    error = String(e);
-    notice = "";
-    busy = false;
-    await load(part);
-    render();
-  }
 }
 
 async function checkNative(current: ScriptSnapshot) {
   const revision = await app.request<Revision>("document.revision");
   if (revision.revision === baseline.revision && revision.document_id === baseline.document_id)
     return;
+  const context = await app.request<{ active_sketch: number | null }>("document.inspect", {
+    measure: false,
+    sketches: false,
+  });
+  if (context.active_sketch !== null && context.active_sketch !== undefined) return;
   const exported = await app.request<typeof baseline>("document.export");
-  const change =
-    exported.document_id === baseline.document_id
-      ? changedSize(baseline.text, exported.text)
-      : null;
-  if (change === undefined) {
-    baseline = exported;
-    return;
+  try {
+    const result = await bridge.call<{ unchanged?: boolean }>("editor_native_change", {
+      revision: current.revision,
+      before: baseline.text,
+      after: exported.text,
+    });
+    if (result.unchanged) {
+      baseline = exported;
+      return;
+    }
+    busy = true;
+    notice = "Rebuilding from script…";
+  } catch (e) {
+    unsaved = true;
+    error = String(e);
   }
-  const size = change && [...current.parameters, ...current.dimensions][change.index];
-  if (change && size) {
-    await write("param" in size ? size.param : size.name, change.expression, current.revision);
-    return;
-  }
-  await load(current);
-  notice = "Structural edit undone. Ask the agent to change the feature in the script.";
   render();
 }
 
 async function poll() {
   await enqueue(async () => {
+    if (unsaved) return;
     if (part && !busy) await checkNative(part);
+    if (unsaved) return;
     const next = await bridge.call<State>("editor_state", { revision: part?.revision });
     if (!next.unchanged) {
       busy = true;

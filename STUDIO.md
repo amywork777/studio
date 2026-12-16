@@ -916,13 +916,22 @@ as they were.
   (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts
   and shaders and all files listed in the crates' package-inputs.txt. Restart Studio.
   The app-only MCP server (`scripts/studio_solidcraft.py`) checks the native CLI's OCCT
-  route and serves the compressed local editor in bounded chunks. The native CLI converts
-  a temporary STEP export and evaluates sizes. The web editor uses SolidCore to display
-  the resulting SolidCraft design in its non-persistent editor mode. Its tree contains the
-  imported part. Dimensions shows the script's features and sketch information from the
-  Text2CAD trace. A single numeric change goes through the edit service with the file hashes
-  from that trace. Other design changes reload the projection. The project has no second
-  editable design and the agent keeps Text2CAD's skills and tools.
+  route and serves the compressed local editor in bounded chunks. The native CLI compiles traced script operations into disposable native sketch and feature
+  history. The web editor displays that history with SolidCraft's own browser, timeline and
+  on-model dimension controls; Studio adds no Dimensions or Script panel. Source bindings map
+  native numeric changes through the edit service's file hashes and preserve the hand-edit note.
+  Changes with solved sketch movement are checked against a canonical OCCT replay before writing
+  the script. A supported new plain hole on an unambiguous planar face writes a build123d
+  operation, then projects back as a native Hole. Unsupported native changes remain visibly
+  unsaved with a reason and a discard action; the project script stays authoritative.
+
+  The bridge supports millimetre, single-body line/circle/arc sketches with supported constraints,
+  distance extrudes/cuts/joins, and plain cylindrical holes. It does not yet round-trip new
+  sketches/extrudes, fillets, sweeps, lofts, assemblies, feature deletion/reorder, compound edits,
+  or arbitrary expressions. Ambiguous source leaves are refused. Unsupported source constructs
+  report the operation rather than presenting an imported solid as editable native history.
+  The OCCT CLI remains the build and validation route; the WASM viewport uses its existing
+  SolidCore runtime. There is no second editable design file.
 - **Setup, as a CAD tool shows it.** Under the project's name, its units, material (from a library
   of common grades, or any name typed), process and quantity. Picking a value sends the request
   to the chat ("Change the project's material to PETG."); the agent changes the project's

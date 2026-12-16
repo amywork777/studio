@@ -45,6 +45,7 @@ function fixture() {
       const change = args.change as { expression: string } | undefined;
       return {
         design: "design-" + length,
+        native: { parameters: { LENGTH: { literal: "plate.py:4:9" } } },
         parameters: [
           {
             name: "size_0",
@@ -121,12 +122,86 @@ describe("SolidCraft script projection", () => {
     f.done();
     expect(await part.call("editor_state", {})).toMatchObject({ design: "design-90" });
   });
-  it("restores the projection after structural actions without writing to the script", async () => {
+  it("reports unsupported native actions without writing to the script", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;
     const before = await part.call("editor_state", {});
-    await expect(part.call("editor_timeline", { action: "suppress" })).rejects.toThrow("undone");
+    await expect(part.call("editor_timeline", { action: "suppress" })).rejects.toThrow(
+      "cannot round-trip",
+    );
     expect(await part.call("editor_state", { revision: 1 })).toEqual(before);
+    expect(f.writes).toEqual([]);
+    expect(f.notes).toEqual([]);
+  });
+});
+
+describe("native feature write-back", () => {
+  const design = (value: string) =>
+    JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+  it("writes a native mapped dimension with original hashes and preserves a hand-edit note", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    await part.call("editor_native_change", {
+      revision: 1,
+      before: design("80"),
+      after: design("96"),
+    });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, literal: "plate.py:4:9", text: "96" },
+    ]);
+    expect(f.notes).toEqual(["In SolidCraft I changed LENGTH to 96."]);
+  });
+  it("sends a supported structural edit through the hash-checked script writer", async () => {
+    const f = fixture();
+    const solid = f.port.solid;
+    f.port.solid = async (tool, args) =>
+      tool === "part_native_change"
+        ? {
+            parameters: [],
+            design: null,
+            change: { text: "96", command: { kind: "hole" } },
+            note: "In SolidCraft I added a hole.",
+          }
+        : solid(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    await part.call("editor_native_change", {
+      revision: 1,
+      before: design("80"),
+      after: JSON.stringify({
+        params: [{ name: "LENGTH", expr: "80" }],
+        features: [{ id: 1, type: "hole" }],
+      }),
+    });
+    expect(f.writes[0]).toMatchObject({
+      file: "plate",
+      files: { "plate.py": "80" },
+      command: { kind: "hole" },
+    });
+    expect(f.notes).toEqual(["In SolidCraft I added a hole."]);
+  });
+  it("does not overwrite an agent's intervening script edit", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await expect(
+      part.call("editor_native_change", { revision: 1, before: design("80"), after: design("96") }),
+    ).rejects.toThrow("File changed");
+    expect(f.notes).toEqual([]);
+  });
+  it("does not rebuild or note view-only changes", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: design("80"),
+        after: design("80"),
+      }),
+    ).toEqual({ unchanged: true });
     expect(f.writes).toEqual([]);
     expect(f.notes).toEqual([]);
   });
