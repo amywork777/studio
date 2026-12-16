@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install the editor of the same checkout as the native OCCT CLI. No telemetry.
 set -euo pipefail
-cd "${1:-$HOME/code/solidcraft-occt}"
+studio_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${1:-$studio_root/../solidcraft-occt}"
 runtime="$HOME/.local/share/studio/solidcraft-occt"
 if [[ -f "$runtime/revision" && "$(git rev-parse HEAD)" != "$(cat "$runtime/revision")" ]]; then
   echo "Use the SolidCraft checkout matching the installed OCCT CLI." >&2
