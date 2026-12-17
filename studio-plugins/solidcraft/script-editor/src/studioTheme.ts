@@ -1,16 +1,9 @@
 import type { HostContext } from "../../editor/src/bridge";
 
-// Geometry colors used by Studio's CAD viewer (viewportTheme.js and framePresentation.js).
-const VIEWPORT = {
-  light: { top: "#f3f3f3", bottom: "#dbdbdb", grid: "#c3c9d2bf" },
-  dark: { top: "#282e39", bottom: "#282e39", grid: "#8792a51f" },
-};
-const SELECTION = "#3b8cf0";
-const HIGHLIGHT = "#8dc5ff";
+import { studioViewport } from "./studioViewport.js";
 
 export function studioNativeTheme(context: HostContext) {
   const base: "dark" | "light" = context.theme === "light" ? "light" : "dark";
-  const viewport = VIEWPORT[base];
   const vars = context.styles?.variables;
   const color = (token: string, light: string, dark: string) => {
     const value = vars?.[token];
@@ -23,6 +16,10 @@ export function studioNativeTheme(context: HostContext) {
   const muted = color("--color-text-secondary", "#737373", "#adadad");
   const border = color("--color-border-primary", "#e5e5e5", "#3d3d3d");
   const focus = color("--color-ring-primary", "#2c7197", "#62b7ec");
+  const radius = vars?.["--border-radius-md"]?.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+  const corner = radius
+    ? Math.min(16, Math.round(Number(radius[1]) * (radius[2] === "rem" ? 16 : 1)))
+    : 10;
   return {
     format: "solidcraft-theme/1",
     name: base === "dark" ? "Studio Dark" : "Studio Light",
@@ -32,7 +29,7 @@ export function studioNativeTheme(context: HostContext) {
       app_bar_separator: border,
       toolbar: panel,
       panel,
-      panel_header: raised,
+      panel_header: panel,
       border,
       text,
       text_dim: muted,
@@ -44,7 +41,7 @@ export function studioNativeTheme(context: HostContext) {
       form_dim: muted,
       form_primary: focus,
       dialog_body: panel,
-      dialog_footer: raised,
+      dialog_footer: panel,
       dialog_rule: border,
       control_fill: canvas,
       control_border: border,
@@ -52,16 +49,13 @@ export function studioNativeTheme(context: HostContext) {
       hover: raised,
       icon: muted,
       timeline: panel,
-      viewport_top: viewport.top,
-      viewport_bottom: viewport.bottom,
-      grid: viewport.grid,
-      grid_major: viewport.grid,
-      sel_face: HIGHLIGHT + "73",
-      sel_edge: SELECTION,
-      sel_edge_rim: SELECTION,
-      hover_edge: HIGHLIGHT,
-      hover_edge_lit: HIGHLIGHT,
-      body_selected: HIGHLIGHT,
+      ...studioViewport(base),
+    },
+    radii: {
+      radius_lg: corner,
+      radius_md: corner,
+      radius_sm: Math.max(0, corner - 4),
+      control_radius: corner,
     },
     borders: {
       container: { width: 1, color: border },

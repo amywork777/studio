@@ -12,6 +12,7 @@ import {
   type ParameterReconciliation,
 } from "../../../../apps/web/src/components/workbench/solidcraft/reconcileNative";
 import { Workspace } from "./workspace";
+import { NativeRibbonIcons } from "./nativeRibbonIcons.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
 
@@ -62,6 +63,7 @@ function Editor() {
       >
         <canvas id="solidcraft_canvas" tabIndex={0} />
       </section>
+      {!busy && part && <NativeRibbonIcons key={lease} app={app} palette={nativeTheme.colors} />}
       {!busy && faceContext && (
         <NativeFaceTools
           key={faceContext.key}
