@@ -17,6 +17,7 @@ import { NativeViewCube } from "./nativeViewCube.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
 import { CompactTools, panelVisibility } from "./CompactTools";
+import { parseToolbarVariant } from "../../../../apps/web/src/components/workbench/solidcraft/editorMode";
 
 const bridge = createBridge();
 const workspace = new Workspace(bridge);
@@ -37,6 +38,7 @@ let parameterReconciliation: ParameterReconciliation | undefined;
 let lease: number | undefined;
 let faceContext: NativeFaceContext | undefined;
 let presentation: "narrow" | "full" = "full";
+let toolbarVariant = parseToolbarVariant(null);
 let expandedLayout:
   | (Awaited<ReturnType<typeof panelVisibility>> & { ribbonTabsOnly: boolean })
   | undefined;
@@ -83,6 +85,10 @@ function Editor() {
     <>
       {!busy && part && presentation === "narrow" && (
         <CompactTools
+          app={app}
+          dark={nativeTheme.base === "dark"}
+          variant={toolbarVariant}
+          paletteVersion={appliedTheme}
           start={(command) =>
             command === "ui.palette"
               ? app.request("ui.palette")
@@ -196,6 +202,7 @@ async function applyNativeTheme() {
     console.warn("[SolidCraft] Studio appearance could not be applied", error);
   }
   appliedTheme = key;
+  if (presentation === "narrow") render();
 }
 
 async function load(next: ScriptSnapshot, force = false) {
@@ -363,6 +370,11 @@ window.addEventListener("message", (event: MessageEvent) => {
     event.data.studioNativeVisible === lease
   ) {
     app?.finishStartupFrames?.();
+    const variant = parseToolbarVariant(event.data.studioNativeToolbarVariant);
+    if (toolbarVariant !== variant) {
+      toolbarVariant = variant;
+      render();
+    }
     const next = event.data.studioNativePresentation;
     if ((next === "narrow" || next === "full") && next !== presentation) {
       presentation = next;

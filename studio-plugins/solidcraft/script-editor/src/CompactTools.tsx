@@ -1,53 +1,121 @@
+import { useMemo } from "react";
+import {
+  Box,
+  ChevronDown,
+  Circle,
+  Clock,
+  Folder,
+  Grid2X2,
+  Pencil,
+  Ruler,
+  Search,
+  Square,
+  Triangle,
+  type LucideIcon,
+} from "lucide-react";
+import type { ToolbarVariant } from "../../../../apps/web/src/components/workbench/solidcraft/editorMode";
 import type { SolidCraft } from "./runtime";
 
+type ToolArt = readonly [name: string, fallback: LucideIcon];
+
 const commonTools = [
-  ["Sketch", "sketch.create"],
-  ["Extrude / Cut", "solid.extrude"],
-  ["Hole", "solid.hole"],
-  ["Fillet", "solid.fillet"],
+  ["Sketch", "sketch.create", ["sketch", Pencil]],
+  ["Extrude / Cut", "solid.extrude", ["extrude", Box]],
+  ["Hole", "solid.hole", ["hole", Circle]],
+  ["Fillet", "solid.fillet", ["fillet", Square]],
+  ["Chamfer", "solid.chamfer", ["chamfer", Triangle]],
+  ["Pattern", "solid.pattern.rectangular", ["pattern_rect", Grid2X2]],
+  ["Measure", "inspect.measure", ["measure", Ruler]],
 ] as const;
 
-const moreTools = [
-  ["Chamfer", "solid.chamfer"],
-  ["Pattern", "solid.pattern.rectangular"],
-  ["Measure", "inspect.measure"],
-  ["Search all tools", "ui.palette"],
-] as const;
+function ToolIcon({ art, app, dark }: { art: ToolArt; app: SolidCraft; dark: boolean }) {
+  const [name, Fallback] = art;
+  const size = Math.min(96, Math.max(24, Math.round(24 * window.devicePixelRatio)));
+  const src = useMemo(() => {
+    const rgba = app.toolbarIcon?.(name, dark, size);
+    if (rgba?.length !== size * size * 4) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.putImageData(new ImageData(new Uint8ClampedArray(rgba), size, size), 0, 0);
+    return canvas.toDataURL();
+  }, [app, name, dark, size]);
+  return src ? (
+    <img src={src} alt="" className="compact-icon" data-native-icon={name} />
+  ) : (
+    <Fallback className="compact-icon" aria-hidden="true" />
+  );
+}
 
 export function CompactTools({
+  app,
+  dark,
+  variant,
+  paletteVersion,
   start,
   showPanel,
   onError,
 }: {
+  app: SolidCraft;
+  dark: boolean;
+  variant: ToolbarVariant;
+  paletteVersion: string;
   start: (command: string) => Promise<unknown>;
   showPanel: (panel: "showBrowser" | "showTimeline") => Promise<unknown>;
   onError: (error: unknown) => void;
 }) {
+  const visibleLabel = variant === "stacked" || variant === "pills";
+  const icon = (art: ToolArt) => <ToolIcon key={paletteVersion} art={art} app={app} dark={dark} />;
   return (
-    <div className="compact-tools" role="group" aria-label="Common SolidCraft tools">
-      {commonTools.map(([label, command]) => (
-        <button type="button" key={command} onClick={() => void start(command).catch(onError)}>
-          {label}
+    <div
+      className="compact-tools"
+      data-variant={variant}
+      role="group"
+      aria-label="Common SolidCraft tools"
+    >
+      {commonTools.map(([label, command, art]) => (
+        <button
+          type="button"
+          className="compact-tool"
+          data-tooltip={visibleLabel ? undefined : label}
+          aria-label={label}
+          key={command}
+          onClick={() => void start(command).catch(onError)}
+        >
+          {icon(art)}
+          {visibleLabel && <span>{label}</span>}
         </button>
       ))}
-      <button type="button" onClick={() => void showPanel("showBrowser").catch(onError)}>
-        Tree
+      <button
+        type="button"
+        className="compact-tool"
+        data-tooltip={visibleLabel ? undefined : "Feature tree"}
+        aria-label="Feature tree"
+        onClick={() => void showPanel("showBrowser").catch(onError)}
+      >
+        {icon(["folder", Folder])}
+        {visibleLabel && <span>Tree</span>}
       </button>
       <details>
-        <summary>More</summary>
+        <summary
+          className="compact-tool"
+          data-tooltip={visibleLabel ? undefined : "More tools"}
+          aria-label="More tools"
+        >
+          {icon(["list", ChevronDown])}
+          {visibleLabel && <span>More</span>}
+        </summary>
         <div className="compact-tool-menu">
-          {moreTools.map(([label, command]) => (
-            <button
-              type="button"
-              key={command}
-              onClick={(event) => {
-                event.currentTarget.closest("details")!.open = false;
-                void start(command).catch(onError);
-              }}
-            >
-              {label}
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.currentTarget.closest("details")!.open = false;
+              void start("ui.palette").catch(onError);
+            }}
+          >
+            {icon(["zoom", Search])} Search all tools
+          </button>
           <button
             type="button"
             onClick={(event) => {
@@ -55,7 +123,7 @@ export function CompactTools({
               void showPanel("showTimeline").catch(onError);
             }}
           >
-            History
+            {icon(["timeline_1d", Clock])} History
           </button>
         </div>
       </details>

@@ -26,6 +26,7 @@ trap cleanup EXIT
 git -C "$solidcraft_root" worktree add --detach "$scratch/source" "$revision"
 cd "$scratch/source"
 git apply "$studio_root/scripts/studio-solidcraft-typeface.patch"
+git apply "$studio_root/scripts/studio-solidcraft-toolbar-icons.patch"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$solidcraft_root/target}"
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_DEBUG=0

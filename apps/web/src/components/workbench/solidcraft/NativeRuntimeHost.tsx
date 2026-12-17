@@ -4,7 +4,15 @@ import { createPortal } from "react-dom";
 import { Button } from "../../ui/button";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
 import { nativeHostSnapshot, setNativeHostFlush, subscribeNativeHost } from "./nativeHostStore";
-import { editorModeKey, parseEditorMode, resolveEditorMode, type EditorMode } from "./editorMode";
+import {
+  editorModeKey,
+  parseEditorMode,
+  parseToolbarVariant,
+  resolveEditorMode,
+  toolbarDevKey,
+  toolbarVariantKey,
+  type EditorMode,
+} from "./editorMode";
 
 let flushRequest = 0;
 /** A fixed portal keeps the iframe browsing context alive when part tabs and routes change. */
@@ -14,6 +22,10 @@ export function NativeRuntimeHost() {
   const [ready, setReady] = useState<number | null>(null);
   const [mode, setMode] = useState(() =>
     parseEditorMode(window.localStorage.getItem(editorModeKey)),
+  );
+  const [toolbarDev] = useState(() => window.localStorage.getItem(toolbarDevKey) === "1");
+  const [toolbarVariant, setToolbarVariant] = useState(() =>
+    toolbarDev ? parseToolbarVariant(window.localStorage.getItem(toolbarVariantKey)) : "icons",
   );
   function chooseMode(next: EditorMode) {
     setMode(next);
@@ -113,19 +125,21 @@ export function NativeRuntimeHost() {
     let next = 0;
     const first = requestAnimationFrame(() => {
       next = requestAnimationFrame(() => {
-        container.current
-          ?.querySelector("iframe")
-          ?.contentWindow?.postMessage(
-            { studioNativeVisible: state.epoch, studioNativePresentation: presentation },
-            "*",
-          );
+        container.current?.querySelector("iframe")?.contentWindow?.postMessage(
+          {
+            studioNativeVisible: state.epoch,
+            studioNativePresentation: presentation,
+            studioNativeToolbarVariant: toolbarVariant,
+          },
+          "*",
+        );
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(next);
     };
-  }, [shown, state.epoch, presentation]);
+  }, [shown, state.epoch, presentation, toolbarVariant]);
   if (!state.target) return null;
   return createPortal(
     <div
@@ -161,6 +175,23 @@ export function NativeRuntimeHost() {
         >
           <span className="truncate text-sm text-muted-foreground">SolidCraft</span>
           <div className="flex shrink-0 items-center gap-1">
+            {toolbarDev && presentation === "narrow" && (
+              <select
+                aria-label="Compact toolbar preview"
+                className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs text-muted-foreground"
+                value={toolbarVariant}
+                onChange={(event) => {
+                  const next = parseToolbarVariant(event.currentTarget.value);
+                  setToolbarVariant(next);
+                  window.localStorage.setItem(toolbarVariantKey, next);
+                }}
+              >
+                <option value="icons">A · Icons</option>
+                <option value="stacked">B · Labels below</option>
+                <option value="pills">C · Inline pills</option>
+                <option value="rail">D · Left rail</option>
+              </select>
+            )}
             <Button
               size="xs"
               variant="ghost-muted"
