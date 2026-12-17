@@ -147,20 +147,46 @@ section[aria-busy="true"]::after {
   padding: 2px;
 }
 
-.native-ribbon-art {
+.ribbon-typeface {
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
+  height: 30px;
   pointer-events: none;
 }
 
-.native-ribbon-art span {
+.native-view-cube {
   position: absolute;
-  display: grid;
-  place-items: center;
-  background: var(--ribbon-surface);
+  pointer-events: none;
+  --background: var(--panel);
+  --foreground: var(--muted);
+  --cube-base: 94%;
+  --cube-turn: 5%;
+  --cube-bevel: 90%;
+  --cube-active: 82%;
 }
 
-.native-ribbon-art span svg {
+:root[data-theme="dark"] .native-view-cube {
+  --cube-base: 72%;
+  --cube-turn: -8%;
+  --cube-bevel: 78%;
+  --cube-active: 58%;
+}
+
+.native-view-cube [data-view-cube] {
+  position: absolute;
+}
+
+.native-view-cube svg {
   width: 100%;
   height: 100%;
+  overflow: visible;
+}
+
+.native-view-cube [role="button"] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.native-view-cube [role="button"]:focus-visible {
+  outline: 1px solid var(--accent);
 }

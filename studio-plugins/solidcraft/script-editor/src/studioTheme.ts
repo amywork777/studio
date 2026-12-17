@@ -16,6 +16,7 @@ export function studioNativeTheme(context: HostContext) {
   const muted = color("--color-text-secondary", "#737373", "#adadad");
   const border = color("--color-border-primary", "#e5e5e5", "#3d3d3d");
   const focus = color("--color-ring-primary", "#2c7197", "#62b7ec");
+  const iconInk = base === "dark" ? "#62b7ec" : "#2c7197";
   const radius = vars?.["--border-radius-md"]?.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
   const corner = radius
     ? Math.min(16, Math.round(Number(radius[1]) * (radius[2] === "rem" ? 16 : 1)))
@@ -47,7 +48,9 @@ export function studioNativeTheme(context: HostContext) {
       control_border: border,
       dialog_label: text,
       hover: raised,
-      icon: muted,
+      icon: iconInk,
+      app_bar_text: iconInk,
+      navigator_text: iconInk,
       timeline: panel,
       ...studioViewport(base),
     },
@@ -62,10 +65,10 @@ export function studioNativeTheme(context: HostContext) {
       control: { width: 1, color: border },
     },
     icon_palette: {
-      ink: text,
-      line: muted,
-      solid: [raised, focus, text],
-      sketch: [raised, focus, text],
+      ink: iconInk,
+      line: iconInk,
+      solid: [raised, focus, iconInk],
+      sketch: [raised, focus, iconInk],
     },
     options: [{ id: "accent", type: "none" }],
   };

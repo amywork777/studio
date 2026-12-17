@@ -12,7 +12,8 @@ import {
   type ParameterReconciliation,
 } from "../../../../apps/web/src/components/workbench/solidcraft/reconcileNative";
 import { Workspace } from "./workspace";
-import { NativeRibbonIcons } from "./nativeRibbonIcons.jsx";
+import { RibbonTypeface } from "./RibbonTypeface";
+import { NativeViewCube } from "./nativeViewCube.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
 
@@ -63,7 +64,10 @@ function Editor() {
       >
         <canvas id="solidcraft_canvas" tabIndex={0} />
       </section>
-      {!busy && part && <NativeRibbonIcons key={lease} app={app} palette={nativeTheme.colors} />}
+      {!busy && part && (
+        <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
+      )}
+      {!busy && part && <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} />}
       {!busy && faceContext && (
         <NativeFaceTools
           key={faceContext.key}
@@ -116,9 +120,11 @@ function render() {
 }
 let nativeTheme: ReturnType<typeof studioNativeTheme>;
 let appliedTheme = "";
+let ribbonFont = "system-ui, sans-serif";
 
 function theme(context: HostContext) {
   nativeTheme = studioNativeTheme(context);
+  ribbonFont = context.styles?.variables?.["--font-sans"] ?? "system-ui, sans-serif";
   document.documentElement.dataset.theme = context.theme ?? "dark";
   for (const [key, value] of Object.entries(context.styles?.variables ?? {}))
     document.documentElement.style.setProperty(key, value);
@@ -392,7 +398,10 @@ async function boot() {
   lease = context["studio/nativeLease"];
   scope = context["studio/nativeScope"] ?? "";
   bridge.onContext((next) => {
+    const previousFont = ribbonFont;
     theme(next);
+    if (app && (previousFont !== ribbonFont || JSON.stringify(nativeTheme) !== appliedTheme))
+      render();
     if (app) void enqueue(applyNativeTheme);
     studio.context(next);
     if (next["studio/nativeLease"] === lease) return;

@@ -719,3 +719,33 @@ html[data-studio-focus="hardware"] [data-active-tab] > button:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--ring);
 }
+
+/* Keep the icon paint in Studio's palette while retaining each glyph and its box. */
+:root {
+  --studio-icon-ink: #2c7197;
+}
+.dark {
+  --studio-icon-ink: #62b7ec;
+}
+
+/* Relative color preserves existing status and brand hues. Near-black
+   currentColor takes Studio's icon ink. Text color stays on its own token. */
+svg {
+  color: rgb(
+    from currentColor calc(r + (44 - r) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+      calc(g + (113 - g) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+      calc(b + (151 - b) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+  );
+}
+svg:not([fill]) {
+  fill: currentColor;
+}
+svg :is([fill="#000" i], [fill="#000000" i], [fill="black" i]):not(:is(mask, clipPath, filter) *) {
+  fill: var(--studio-icon-ink);
+}
+svg
+  :is([stroke="#000" i], [stroke="#000000" i], [stroke="black" i]):not(
+    :is(mask, clipPath, filter) *
+  ) {
+  stroke: var(--studio-icon-ink);
+}
