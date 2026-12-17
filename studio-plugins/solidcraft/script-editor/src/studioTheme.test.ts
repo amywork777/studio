@@ -32,7 +32,25 @@ it("uses Studio's light scene and rejects colors the native importer cannot read
     theme: "light",
     styles: { variables: { "--color-text-primary": "var(--foreground)" } },
   });
-  expect(theme.colors.text).toBe("#0a0a0a");
+  expect(theme.colors.text).toBe("#525252");
   expect(theme.colors.viewport_top).toBe("#e9edf3");
   expect(theme.colors.viewport_bottom).toBe("#cdd4df");
+});
+
+it("keeps hard black out of both palettes and keeps the light accent", () => {
+  const variables = {
+    "--color-background-primary": "#000000",
+    "--color-background-secondary": "#110e10",
+    "--color-text-secondary": "#232323",
+    "--color-ring-primary": "#2c7197",
+  };
+  const light = studioNativeTheme({ theme: "light", styles: { variables } });
+  const dark = studioNativeTheme({ theme: "dark", styles: { variables } });
+  expect(light.colors.control_fill).toBe("#ffffff");
+  expect(light.colors.text_dim).toBe("#737373");
+  expect(light.colors.sketch_fixed).toBe("#525252");
+  expect(light.colors.accent).toBe("#2c7197");
+  expect(dark.colors.control_fill).toBe("#292929");
+  expect(dark.colors.panel).toBe("#303030");
+  expect(dark.colors.text_dim).toBe("#adadad");
 });

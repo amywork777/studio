@@ -124,11 +124,23 @@ let ribbonFont = "system-ui, sans-serif";
 
 function theme(context: HostContext) {
   nativeTheme = studioNativeTheme(context);
-  ribbonFont = context.styles?.variables?.["--font-sans"] ?? "system-ui, sans-serif";
+  ribbonFont = context.styles?.variables?.["--font-sans"]?.trim() || "system-ui, sans-serif";
   document.documentElement.dataset.theme = context.theme ?? "dark";
+  const { colors, base } = nativeTheme;
+  document.documentElement.dataset.studioShadowInk =
+    base === "light" ? colors.text_dim : colors.panel;
   // Keep the atlas on one face until the runtime is reopened.
   document.documentElement.dataset.studioCanvasFont ??= ribbonFont;
   for (const [key, value] of Object.entries(context.styles?.variables ?? {}))
+    document.documentElement.style.setProperty(key, value);
+  for (const [key, value] of Object.entries({
+    "--bg": colors.control_fill,
+    "--panel": colors.panel,
+    "--raised": colors.hover,
+    "--text": colors.text,
+    "--muted": colors.text_dim,
+    "--border": colors.border,
+  }))
     document.documentElement.style.setProperty(key, value);
 }
 

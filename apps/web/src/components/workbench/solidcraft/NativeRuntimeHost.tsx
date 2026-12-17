@@ -134,7 +134,7 @@ export function NativeRuntimeHost() {
       {shown && lease?.props.onOpenCadViewer && (
         <Button
           size="xs"
-          variant="secondary"
+          variant="secondary-muted"
           className="absolute bottom-2 right-2"
           onClick={lease.props.onOpenCadViewer}
         >

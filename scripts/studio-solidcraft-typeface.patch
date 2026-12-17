@@ -1,5 +1,5 @@
 diff --git a/vendor/egui/crates/eframe/src/web/app_runner.rs b/vendor/egui/crates/eframe/src/web/app_runner.rs
-index 986a554ee2..ed21bf266a 100644
+index 986a554ee2..c4cd14ab25 100644
 --- a/vendor/egui/crates/eframe/src/web/app_runner.rs
 +++ b/vendor/egui/crates/eframe/src/web/app_runner.rs
 @@ -48,6 +48,14 @@ impl AppRunner {
@@ -17,38 +17,79 @@ index 986a554ee2..ed21bf266a 100644
 
          #[allow(clippy::allow_attributes, unused_assignments)]
          #[cfg(feature = "glow")]
+@@ -310,7 +318,9 @@ impl AppRunner {
+
+             self.handle_platform_output(platform_output);
+             self.textures_delta.append(textures_delta);
+-            self.clipped_primitives = Some(self.egui_ctx.tessellate(shapes, pixels_per_point));
++            let mut primitives = self.egui_ctx.tessellate(shapes, pixels_per_point);
++            soften_studio_paint(&mut primitives);
++            self.clipped_primitives = Some(primitives);
+         } else {
+             // The tab is hidden, so we run no egui pass at all.
+             // That way all ui state is left untouched, and is still there
+@@ -469,3 +479,36 @@ impl epi::Storage for LocalStorage {
+
+     fn flush(&mut self) {}
+ }
++
++/// Soften literal egui paint, such as the transport triangle, after theme
++/// resolution. Native viewport callbacks and image textures keep their colors.
++fn soften_studio_paint(primitives: &mut [egui::ClippedPrimitive]) {
++    let Some(root) = web_sys::window()
++        .and_then(|window| window.document())
++        .and_then(|document| document.document_element())
++    else {
++        return;
++    };
++    let Some(tint) = root.get_attribute("data-studio-shadow-ink") else {
++        return;
++    };
++    let Some(rgb) = tint.strip_prefix('#').and_then(|hex| u32::from_str_radix(hex, 16).ok()) else {
++        return;
++    };
++    let threshold = if root.get_attribute("data-theme").as_deref() == Some("light") { 51 } else { 24 };
++    for primitive in primitives {
++        if let egui::epaint::Primitive::Mesh(mesh) = &mut primitive.primitive {
++            if mesh.texture_id != egui::TextureId::default() {
++                continue;
++            }
++            for vertex in &mut mesh.vertices {
++                let [r, g, b, alpha] = vertex.color.to_srgba_unmultiplied();
++                if alpha != 0 && (54 * r as u32 + 183 * g as u32 + 19 * b as u32) < threshold * 256 {
++                    vertex.color = egui::Color32::from_rgba_unmultiplied(
++                        (rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, alpha,
++                    );
++                }
++            }
++        }
++    }
++}
 diff --git a/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs b/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs
-index ee9b11a9db..86aa0aa1b3 100644
+index ee9b11a9db..e1d5f778ab 100644
 --- a/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs
 +++ b/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs
-@@ -268,3 +268,78 @@ pub(super) fn glyph_rasterizer() -> GlyphRasterizer {
+@@ -268,3 +268,49 @@ pub(super) fn glyph_rasterizer() -> GlyphRasterizer {
          })
      })
  }
 +
-+/// Fill the native glyph's existing ink box with the browser's Studio face.
-+/// Font choice here never affects layout, shaping, or caret/selection metrics.
++/// Paint the browser face at the atlas's physical scale. Centre its natural
++/// advance under the native pen so widths, caret positions and clipping stay put.
 +pub(super) fn paint_studio_glyph(
 +    character: char,
 +    size: f32,
 +    weight: f32,
-+    bitmap: &mut GlyphBitmap,
-+) -> Option<()> {
-+    if character.is_whitespace() || character.is_control() {
++    native_advance: f32,
++    subpixel_offset: f32,
++) -> Option<GlyphBitmap> {
++    if character.is_whitespace() || character.is_control() || native_advance <= 0.0 {
 +        return None;
 +    }
 +    let window = web_sys::window()?;
 +    let root = window.document()?.document_element()?;
 +    let family = root.get_attribute("data-studio-canvas-font")?;
-+    if family.is_empty() {
-+        return None;
-+    }
 +    let font = format!("{weight:.0} {size}px {family}");
-+    let [width, height] = bitmap.image.size;
-+    // One-pixel glyphs and texture sentinels already have their native coverage.
-+    if width < 2 || height < 2 {
-+        return None;
-+    }
 +    CANVAS_GLYPHS.with(|state| {
 +        let mut state = state.borrow_mut();
 +        if state.is_none() {
@@ -56,52 +97,30 @@ index ee9b11a9db..86aa0aa1b3 100644
 +        }
 +        let state = state.as_mut()?;
 +        let text = character.to_string();
-+        let drawn = state.draw(&text, &font, "white", 0.0)?;
-+        if state.is_tofu(&drawn, &font, 0.0) {
++        state.context.set_font(&font);
++        let advance = state.context.measure_text(&text).ok()?.width() as f32;
++        let offset = subpixel_offset + (native_advance - advance) * 0.5;
++        let integral = offset.floor();
++        let fractional = offset - integral;
++        let drawn = state.draw(&text, &font, "white", fractional)?;
++        if state.is_tofu(&drawn, &font, fractional) {
 +            return None;
 +        }
-+        let right = drawn.advance;
-+        if right <= 0.0 {
-+            return None;
-+        }
-+        let mut bounds = (drawn.width as usize, drawn.height as usize, 0, 0);
-+        for (i, rgba) in drawn.rgba.chunks_exact(4).enumerate() {
-+            if rgba[3] != 0 {
-+                let (x, y) = (i % drawn.width as usize, i / drawn.width as usize);
-+                bounds.0 = bounds.0.min(x);
-+                bounds.1 = bounds.1.min(y);
-+                bounds.2 = bounds.2.max(x + 1);
-+                bounds.3 = bounds.3.max(y + 1);
-+            }
-+        }
-+        let (left, top, right, bottom) = bounds;
-+        if right <= left || bottom <= top {
-+            return None;
-+        }
-+        // Resample browser coverage into the exact native bitmap rectangle.
-+        for y in 0..height {
-+            for x in 0..width {
-+                let sx = left as f64 + (x as f64 + 0.5) * (right - left) as f64 / width as f64 - 0.5;
-+                let sy = top as f64 + (y as f64 + 0.5) * (bottom - top) as f64 / height as f64 - 0.5;
-+                let alpha_at = |x: i32, y: i32| {
-+                    if x < 0 || y < 0 || x >= drawn.width as i32 || y >= drawn.height as i32 {
-+                        return 0.0;
-+                    }
-+                    drawn.rgba[(y as usize * drawn.width as usize + x as usize) * 4 + 3] as f64
-+                };
-+                let (x0, y0) = (sx.floor() as i32, sy.floor() as i32);
-+                let (dx, dy) = (sx.fract().rem_euclid(1.0), sy.fract().rem_euclid(1.0));
-+                let a = alpha_at(x0, y0) * (1.0 - dx) + alpha_at(x0 + 1, y0) * dx;
-+                let b = alpha_at(x0, y0 + 1) * (1.0 - dx) + alpha_at(x0 + 1, y0 + 1) * dx;
-+                bitmap.image.pixels[y * width + x] =
-+                    egui::Color32::from_white_alpha((a * (1.0 - dy) + b * dy).round() as u8);
-+            }
-+        }
-+        Some(())
++        Some(GlyphBitmap {
++            image: ColorImage::from_rgba_unmultiplied(
++                [drawn.width as usize, drawn.height as usize],
++                &drawn.rgba,
++            ),
++            offset_px: vec2(
++                integral - (drawn.left + PADDING) as f32,
++                -(drawn.ascent + PADDING) as f32,
++            ),
++            is_color: false,
++        })
 +    })
 +}
 diff --git a/vendor/egui/crates/epaint/src/text/font_face.rs b/vendor/egui/crates/epaint/src/text/font_face.rs
-index d0666592ce..38149b4e31 100644
+index d0666592ce..f6a6b8a080 100644
 --- a/vendor/egui/crates/epaint/src/text/font_face.rs
 +++ b/vendor/egui/crates/epaint/src/text/font_face.rs
 @@ -338,6 +338,8 @@ pub struct FontFace {
@@ -122,13 +141,13 @@ index d0666592ce..38149b4e31 100644
              advance_width_cache: Default::default(),
          })
      }
-@@ -669,8 +673,28 @@ impl FontFace {
+@@ -669,8 +673,31 @@ impl FontFace {
          bin: SubpixelBin,
      ) -> Option<GlyphBitmap> {
          let hinting_target = self.tweak.hinting_target.into();
 -        self.font
 -            .rasterize_glyph(metrics, glyph_id, bin, hinting_target)
-+        let mut bitmap = self.font.rasterize_glyph(metrics, glyph_id, bin, hinting_target)?;
++        let bitmap = self.font.rasterize_glyph(metrics, glyph_id, bin, hinting_target)?;
 +        #[cfg(target_arch = "wasm32")]
 +        if !bitmap.is_color
 +            && let Some(paint) = super::glyph_rasterizer::bitmap_painter()
@@ -146,7 +165,10 @@ index d0666592ce..38149b4e31 100644
 +                let weight = self.tweak.coords.as_ref().iter()
 +                    .find_map(|(tag, weight)| (tag == &font_types::Tag::new(b"wght")).then_some(*weight))
 +                    .unwrap_or(400.0);
-+                let _ = paint(character, metrics.scale, weight, &mut bitmap);
++                let advance = self.advance_width_unscaled(character, metrics) * metrics.px_scale_factor;
++                if let Some(replacement) = paint(character, metrics.scale, weight, advance, bin.as_float()) {
++                    return Some(replacement);
++                }
 +            }
 +        }
 +        Some(bitmap)
@@ -154,17 +176,17 @@ index d0666592ce..38149b4e31 100644
  }
 
 diff --git a/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs b/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs
-index bae08e865e..1e5587b10d 100644
+index bae08e865e..964a5fc5f8 100644
 --- a/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs
 +++ b/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs
 @@ -5,6 +5,24 @@ use crate::{
      text::{FontFamily, FontPriority},
  };
 
-+/// A paint-only replacement for an installed glyph. Its atlas dimensions,
-+/// bearing and advance remain those of the original font.
++/// A paint-only replacement for an installed glyph. The returned bitmap
++/// supplies ink and bearings. Layout continues to use the installed advance.
 +#[cfg(target_arch = "wasm32")]
-+type BitmapPainter = fn(char, f32, f32, &mut GlyphBitmap) -> Option<()>;
++type BitmapPainter = fn(char, f32, f32, f32, f32) -> Option<GlyphBitmap>;
 +
 +#[cfg(target_arch = "wasm32")]
 +static BITMAP_PAINTER: std::sync::OnceLock<BitmapPainter> = std::sync::OnceLock::new();

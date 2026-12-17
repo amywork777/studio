@@ -2,18 +2,29 @@ import type { HostContext } from "../../editor/src/bridge";
 
 import { studioViewport } from "./studioViewport.js";
 
+function lightness(hex: string) {
+  const rgb = Number.parseInt(hex.slice(1), 16);
+  return (54 * (rgb >> 16) + 183 * ((rgb >> 8) & 255) + 19 * (rgb & 255)) / 256;
+}
+
 export function studioNativeTheme(context: HostContext) {
   const base: "dark" | "light" = context.theme === "light" ? "light" : "dark";
   const vars = context.styles?.variables;
-  const color = (token: string, light: string, dark: string) => {
+  const color = (token: string, light: string, dark: string, darkMinimum = 24) => {
     const value = vars?.[token];
-    return value && /^#[\da-f]{6}$/i.test(value) ? value : base === "dark" ? dark : light;
+    return value &&
+      /^#[\da-f]{6}$/i.test(value) &&
+      lightness(value) >= (base === "light" ? 51 : darkMinimum)
+      ? value
+      : base === "dark"
+        ? dark
+        : light;
   };
   const canvas = color("--color-background-primary", "#ffffff", "#292929");
   const panel = color("--color-background-secondary", "#ffffff", "#303030");
   const raised = color("--color-background-tertiary", "#f5f5f5", "#383838");
-  const text = color("--color-text-primary", "#0a0a0a", "#fafafa");
-  const muted = color("--color-text-secondary", "#737373", "#adadad");
+  const text = color("--color-text-primary", "#525252", "#fafafa", 144);
+  const muted = color("--color-text-secondary", "#737373", "#adadad", 96);
   const border = color("--color-border-primary", "#e5e5e5", "#3d3d3d");
   const focus = color("--color-ring-primary", "#2c7197", "#62b7ec");
   const iconInk = base === "dark" ? "#62b7ec" : "#2c7197";
@@ -54,6 +65,7 @@ export function studioNativeTheme(context: HostContext) {
       dialog_label: text,
       hover: raised,
       icon: iconInk,
+      sketch_fixed: text,
       app_bar_text: iconInk,
       navigator_text: iconInk,
       timeline: panel,
