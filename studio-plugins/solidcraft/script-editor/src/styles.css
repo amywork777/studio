@@ -50,6 +50,38 @@ input {
   display: flex;
   flex-direction: column;
 }
+.compact-tools {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: none;
+  gap: 2px 4px;
+  padding: 3px 6px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.compact-tools summary {
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.compact-tools details {
+  position: relative;
+}
+.compact-tool-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  min-width: max-content;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.compact-tool-menu button {
+  width: 100%;
+}
 button,
 .notice {
   display: flex;

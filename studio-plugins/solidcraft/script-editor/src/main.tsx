@@ -16,6 +16,7 @@ import { RibbonTypeface } from "./RibbonTypeface";
 import { NativeViewCube } from "./nativeViewCube.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
+import { CompactTools, panelVisibility } from "./CompactTools";
 
 const bridge = createBridge();
 const workspace = new Workspace(bridge);
@@ -35,6 +36,29 @@ let failedNativeRevision: string | undefined;
 let parameterReconciliation: ParameterReconciliation | undefined;
 let lease: number | undefined;
 let faceContext: NativeFaceContext | undefined;
+let presentation: "narrow" | "full" = "full";
+let expandedLayout:
+  | (Awaited<ReturnType<typeof panelVisibility>> & { ribbonTabsOnly: boolean })
+  | undefined;
+
+async function applyPresentation() {
+  if (presentation === "narrow" && !expandedLayout) {
+    const prefs = await app.request<{ ribbon_tabs_only?: boolean }>("ui.prefs");
+    expandedLayout = {
+      ...(await panelVisibility(app)),
+      ribbonTabsOnly: prefs.ribbon_tabs_only === true,
+    };
+  }
+  if (!expandedLayout) return;
+  const { ribbonTabsOnly, ...panels } = expandedLayout;
+  const narrow = presentation === "narrow";
+  await app.request("engine.execute", {
+    command: "view.ribbon_tabs_only",
+    params: { on: narrow || ribbonTabsOnly },
+  });
+  await app.request("ui.set", narrow ? { showBrowser: false, showTimeline: false } : panels);
+  if (!narrow) expandedLayout = undefined;
+}
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
 // Enter was pressed, even when a poll is already reloading a newer version.
@@ -56,62 +80,81 @@ function Editor() {
   const message = error || notice;
   const activeFaceKey = faceContext?.key;
   return (
-    <main>
-      <section
-        inert={busy || !part}
-        aria-busy={busy}
-        style={{ visibility: error && !part ? "hidden" : "visible" }}
-      >
-        <canvas id="solidcraft_canvas" tabIndex={0} />
-      </section>
-      {!busy && part && !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
-        <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
-      )}
-      {!busy && part && <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} />}
-      {!busy && faceContext && (
-        <NativeFaceTools
-          key={faceContext.key}
-          face={faceContext}
-          bridge={bridge}
-          app={app}
-          owns={() => faceContext?.key === activeFaceKey}
+    <>
+      {!busy && part && presentation === "narrow" && (
+        <CompactTools
+          start={(command) =>
+            command === "ui.palette"
+              ? app.request("ui.palette")
+              : app.request("ui.start", { command })
+          }
+          showPanel={async (panel) => {
+            const visibility = await panelVisibility(app);
+            await app.request("ui.set", { [panel]: !visibility[panel] });
+          }}
+          onError={(problem) => {
+            notice = String(problem);
+            render();
+          }}
         />
       )}
-      {message && (
-        <div className="notice" role={error ? "alert" : "status"}>
-          <span>{message}</span>
-          {error ? (
-            <button
-              onClick={() =>
-                void enqueue(async () => {
-                  busy = true;
-                  render();
-                  const next = await bridge.call<State>("editor_state", { force: true });
-                  if (!next.unchanged) await load(next, true);
-                  busy = false;
-                  error = notice = "";
-                  render();
-                })
-              }
-            >
-              Reload from script
-            </button>
-          ) : (
-            !busy && (
+      <main>
+        <section
+          inert={busy || !part}
+          aria-busy={busy}
+          style={{ visibility: error && !part ? "hidden" : "visible" }}
+        >
+          <canvas id="solidcraft_canvas" tabIndex={0} />
+        </section>
+        {!busy && part && !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
+          <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
+        )}
+        {!busy && part && <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} />}
+        {!busy && faceContext && (
+          <NativeFaceTools
+            key={faceContext.key}
+            face={faceContext}
+            bridge={bridge}
+            app={app}
+            owns={() => faceContext?.key === activeFaceKey}
+          />
+        )}
+        {message && (
+          <div className="notice" role={error ? "alert" : "status"}>
+            <span>{message}</span>
+            {error ? (
               <button
-                aria-label="Dismiss"
-                onClick={() => {
-                  error = notice = "";
-                  render();
-                }}
+                onClick={() =>
+                  void enqueue(async () => {
+                    busy = true;
+                    render();
+                    const next = await bridge.call<State>("editor_state", { force: true });
+                    if (!next.unchanged) await load(next, true);
+                    busy = false;
+                    error = notice = "";
+                    render();
+                  })
+                }
               >
-                <X />
+                Reload from script
               </button>
-            )
-          )}
-        </div>
-      )}
-    </main>
+            ) : (
+              !busy && (
+                <button
+                  aria-label="Dismiss"
+                  onClick={() => {
+                    error = notice = "";
+                    render();
+                  }}
+                >
+                  <X />
+                </button>
+              )
+            )}
+          </div>
+        )}
+      </main>
+    </>
   );
 }
 
@@ -181,6 +224,7 @@ async function load(next: ScriptSnapshot, force = false) {
   baseline = loaded.baseline;
   parameterReconciliation = undefined;
   if (!loaded.hit) await app.request("ui.camera", camera);
+  if (presentation === "narrow") await applyPresentation();
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
   failedNativeRevision = undefined;
@@ -319,6 +363,14 @@ window.addEventListener("message", (event: MessageEvent) => {
     event.data.studioNativeVisible === lease
   ) {
     app?.finishStartupFrames?.();
+    const next = event.data.studioNativePresentation;
+    if ((next === "narrow" || next === "full") && next !== presentation) {
+      presentation = next;
+      void enqueue(async () => {
+        if (part) await applyPresentation();
+        render();
+      });
+    }
     return;
   }
   if (event.data?.method !== "studio/flush-native") return;
