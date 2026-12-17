@@ -54,12 +54,12 @@ button,
 .notice {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 button {
   background: transparent;
   border: none;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-radius: var(--radius);
   cursor: pointer;
 }
@@ -144,5 +144,5 @@ section[aria-busy="true"]::after {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   white-space: nowrap;
-  padding: 2px;
+  padding: 4px;
 }

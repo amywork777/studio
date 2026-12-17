@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import { start, type SolidCraft } from "./runtime";
+import { studioNativeTheme } from "./studioTheme";
 import { NativeSessions } from "../../../../apps/web/src/components/workbench/solidcraft/nativeSessions";
 import { persistentSnapshots } from "./nativeSnapshotPort";
 import {
@@ -111,10 +112,25 @@ function Editor() {
 function render() {
   root.render(<Editor />);
 }
+let nativeTheme: ReturnType<typeof studioNativeTheme>;
+let appliedTheme = "";
+
 function theme(context: HostContext) {
+  nativeTheme = studioNativeTheme(context);
   document.documentElement.dataset.theme = context.theme ?? "dark";
   for (const [key, value] of Object.entries(context.styles?.variables ?? {}))
     document.documentElement.style.setProperty(key, value);
+}
+
+async function applyNativeTheme() {
+  const key = JSON.stringify(nativeTheme);
+  if (key === appliedTheme) return;
+  try {
+    await app.request("ui.prefs", { theme_import: nativeTheme });
+  } catch (error) {
+    console.warn("[SolidCraft] Studio appearance could not be applied", error);
+  }
+  appliedTheme = key;
 }
 
 async function load(next: ScriptSnapshot, force = false) {
@@ -375,6 +391,7 @@ async function boot() {
   scope = context["studio/nativeScope"] ?? "";
   bridge.onContext((next) => {
     theme(next);
+    if (app) void enqueue(applyNativeTheme);
     studio.context(next);
     if (next["studio/nativeLease"] === lease) return;
     lease = next["studio/nativeLease"];
@@ -419,6 +436,7 @@ async function boot() {
       }),
   ]);
   app = runtime;
+  await applyNativeTheme();
   sessions = new NativeSessions(
     app,
     3,
