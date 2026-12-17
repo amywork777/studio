@@ -12102,5 +12102,11 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "ba26ce4cf92135b4": "Close below",
+  "e821e842697a30c3": "{count} more tabs",
+  "e0622b71acba4a8a": "All tabs",
+  "51a6253a30722d04": "{count} more",
+  "e562cc4aa11fe4bb": "Vertical tabs",
+  "d7588be46c6a7a79": "Open tabs"
 }
