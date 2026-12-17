@@ -343,6 +343,8 @@ apps/web/src/desktopAppActivation.ts
 apps/web/src/hooks/useHandleNewThread.test.ts
 apps/web/src/hooks/useHandleNewThread.ts
 apps/web/src/hooks/useHtmlRenderTheme.ts
+apps/web/src/hooks/useRightPanelSurfaceClose.browser.test.tsx
+apps/web/src/hooks/useRightPanelSurfaceClose.ts
 apps/web/src/hooks/useSidebarProjectGroups.ts
 apps/web/src/index.css
 apps/web/src/legalLinks.ts

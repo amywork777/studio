@@ -1,3 +1,5 @@
+import { useTabLayout } from "./workbench/tabLayout";
+import { TabLayoutToggle, VerticalTabs } from "./workbench/TabStripExtras";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -1123,6 +1125,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
   const browserProfiles = useBrowserDefaults().profiles;
   const studio = studioTabs.useStudioTabs(props);
+  const vertical = useTabLayout((state) => state.vertical) && studio.engineering;
   const titleOf = (surface: RightPanelSurface) =>
     studio.title(surface) ??
     surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages);
@@ -1313,7 +1316,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       },
       {
         id: "close-to-right",
-        label: gt("Close to the right"),
+        label: vertical ? gt("Close below") : gt("Close to the right"),
         disabled: surfaceIndex >= studio.tabSurfaces.length - 1,
       },
       {
@@ -1461,13 +1464,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
         data-right-panel-tabbar
       >
         {studio.leadingTab}
+        {vertical ? studio.afterTabs : null}
         <ScrollArea
           radius="none"
           ref={attachTabList}
           hideScrollbars
           scrollFade
           className={cn(
-            "min-w-0 flex-1",
+            vertical ? "hidden" : "min-w-0 flex-1",
             ownsDesktopTitleBar && tabScrollState.hasOverflow && "[-webkit-app-region:no-drag]",
           )}
           data-right-panel-tab-list
@@ -1592,15 +1596,18 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             ) : null}
           </div>
         </ScrollArea>
-        {studio.engineering && tabScrollState.hasOverflow ? (
+        {studio.engineering ? (
           <studioTabs.TabOverflowMenu
             list={tabListRef}
             surfaces={studio.tabSurfaces}
             titleOf={titleOf}
             onActivate={onActivateTab}
+            onClose={onCloseTab}
+            onContextMenu={onTabContextMenu}
           />
         ) : null}
-        {tabScrollState.hasOverflow ? (
+        {studio.engineering ? <TabLayoutToggle /> : null}
+        {!vertical && tabScrollState.hasOverflow ? (
           <div
             className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]"
             role="group"
@@ -1666,7 +1673,21 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           />
         ) : null}
       </div>
-      <studioTabs.PanelBody aside={props.aside}>
+      <studioTabs.PanelBody
+        aside={props.aside}
+        tabs={
+          vertical ? (
+            <VerticalTabs
+              surfaces={studio.tabSurfaces}
+              activeId={props.activeSurfaceId}
+              titleOf={titleOf}
+              onActivate={onActivateTab}
+              onClose={onCloseTab}
+              onContextMenu={onTabContextMenu}
+            />
+          ) : undefined
+        }
+      >
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
             onAddBrowser={props.onAddBrowser}

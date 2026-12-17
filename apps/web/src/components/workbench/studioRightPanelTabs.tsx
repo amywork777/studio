@@ -494,9 +494,14 @@ export function ToolbarSlot(props: { readonly toolbar: ReactNode | undefined }) 
 }
 
 /** The panel's body: the surface in front, and the aside slot beside it. */
-export function PanelBody(props: { readonly aside: ReactNode | undefined; children: ReactNode }) {
+export function PanelBody(props: {
+  readonly aside: ReactNode | undefined;
+  readonly tabs?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-h-0 flex-1" data-right-panel-body>
+      {props.tabs}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-right-panel-surface-content>
         {props.children}
       </div>
