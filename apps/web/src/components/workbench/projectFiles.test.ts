@@ -167,3 +167,12 @@ describe("project files", () => {
     ]);
   });
 });
+
+it("keeps SolidCraft workspace sidecars in project files without treating them as geometry", () => {
+  expect(classifyProjectFile("parts/bracket.solidcraft.json")).toMatchObject({
+    group: "Documents",
+    kind: "SolidCraft workspace",
+  });
+  expect(isProjectWork("parts/bracket.solidcraft.json")).toBe(true);
+  expect(classifyProjectFile("parts/.bracket.solidcraft.json.lock")).toBeNull();
+});

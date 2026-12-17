@@ -1,3 +1,4 @@
+import { queueNativeEdit } from "./solidcraft/agentContext";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { studioFolderKey } from "@t3tools/shared/studioProjects";
@@ -213,9 +214,10 @@ export function PartVersions(props: {
       return;
     }
     const when = formatRelativeTimeLabel(new Date(version.time * 1000).toISOString());
-    props.composerRef?.current?.insertTextAtEnd(
+    queueNativeEdit(
+      props.environmentId,
+      props.threadRef.threadId,
       restoreNote({ part: part.file.title, version: newer.label, when, files: result.restored }),
-      { ensureLeadingBoundary: true, stayHidden: true },
     );
     toastManager.add({
       type: "success",

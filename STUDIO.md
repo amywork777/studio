@@ -822,7 +822,15 @@ as they were.
   it touches; a shape said as what it is on the face, so a rectangle drawn on a face slanted to the
   view is the polygon of its four corners there), as a text part after the references, in every way
   Quick Edit goes.
-- **Edit mode in the CAD view.** A model with a part script beside it opens in edit mode, the full
+- **Edit a part in SolidCraft.** With CAD tools shown, a supported script-backed part opens
+  directly in SolidCraft's own browser, timeline and modeling controls. Native edits regenerate
+  immediately; validated source changes, exports and a hidden summary for the next agent turn
+  follow in the background. Script changes from the agent or Versions reload the native history.
+  A single prewarmed runtime stays alive across tabs; returning from Overview to the same part
+  preserves its camera and undo history. Switching to another part imports that part's history.
+  Hide CAD tools returns to the Text2CAD viewer. Assemblies and documents without a supported
+  single-body script keep their existing viewer.
+- **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its
   features numbered as SolidWorks numbers them, and the selected feature's inputs, each with the
@@ -862,8 +870,7 @@ as they were.
   routes, and `commands.py`, which matches a selection to the part by its geometry and writes a
   command's line); the frame is `text-to-cad/packages/ui/src/renderers/xbf/edit/`. The CAD skill's
   `references/edit-mode.md` tells the agent how to write parts that edit well.
-- **Hide CAD tools.** One view: a part opens with its CAD tools (the full workspace, edit mode),
-  where the pick bar's Quick Edit opens Quick Edit. Hide CAD tools on Studio's bar (Show CAD tools
+- **Hide CAD tools.** Hide CAD tools on Studio's bar (Show CAD tools
   once hidden; `workbench/CadToolsButton.tsx`) puts them away: the viewer's ai layout, text-to-cad's
   view exactly as it ships, where a selection opens Quick Edit. Either way a selection goes to the
   agent. One choice for the person, across projects, kept on this device (`studio:simple-view`,
@@ -899,13 +906,70 @@ as they were.
   edge, an extrude can end Up To Surface or Up To Vertex, and a revolve and a drafted extrude are
   previewed as they will be made. In a sketch, Convert Entities brings the model's edges in, held On
   Edge so they follow the part as it changes.
-- **SolidCraft, on request.** `STUDIO_SOLIDCRAFT=1`, with SolidCraft (a parametric CAD engine,
-  Apache-2.0) in Applications, adds `studio-plugins/solidcraft`: its engine headless per thread
-  behind an editor page of its own, for `.sc` and `.solidcraft` designs (the overview lists a design
-  and its STEP as one part). `STUDIO_SOLIDCRAFT_APP=1` bridges it to the SolidCraft app instead.
-  Bundled plugins come from several marketplace folders (`T3CODE_PLUGIN_MARKETPLACE`, separated as
-  PATH is), and one whose folder changed is updated at the next start, so its tools and views are
-  listed again; one the app stops offering is uninstalled, and offered again if it is offered again.
+- **SolidCraft runtime.** This editor uses the OCCT adapter from SolidCraft's
+  `occt-naming-fix` branch. With the OCCT C API shim in `OCCT_CAPI_LIB_DIR`, build there with
+  `cargo build --locked -j 2 -p solidcraft-cli -p solidcraft-kernel --bin solidcraft-cli --features solidcraft-kernel/backend-occt`.
+  Copy `target/debug/solidcraft-cli` to `~/.local/share/studio/solidcraft-occt/` and on Mac put
+  `libocct_capi.dylib` and its matching OCCT libraries in `lib/` beside it.
+  Record the SolidCraft commit in `revision` beside the CLI. From Studio, run
+  `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-occt` with the Rust target
+  `wasm32-unknown-unknown` and the wasm-bindgen CLI version in SolidCraft's Cargo.lock
+  (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts
+  and shaders and all files listed in the crates' package-inputs.txt. Restart Studio.
+  The app-only MCP server (`scripts/studio_solidcraft.py`) checks the native CLI's OCCT
+  route and serves the compressed local editor in bounded chunks. The native CLI compiles traced script operations into disposable native sketch and feature
+  history. The web editor displays that history with SolidCraft's own browser, timeline and
+  on-model dimension controls; Studio adds no Dimensions or Script panel. Source bindings map
+  native numeric changes through hash-checked, validated source edits. Explicit sketch dimensions
+  can share Python inputs across constraints, including values used inside loops and expressions
+  the tracer can invert unambiguously. Acknowledgment restores derived native expressions against
+  the exact saved document revision. A native Parameters dialog syncs after Apply and leaves the
+  source unchanged on Cancel. Each transaction refreshes the target script's tracer context,
+  including after switching parts. Native edits do not wait
+  for OCCT export generation or replace the displayed native document. Background failures and
+  unsupported geometry drift are logged; the native preview is retained. Sending an agent turn
+  or exporting waits for supported native changes to reach the script, and fails rather than
+  using stale source or exports.
+
+  Supported writeback includes bounded line/circle/arc sketches and constraints, distance
+  extrudes/cuts/joins, plain holes, fillets, chamfers, new sketch/extrude operations, full revolves,
+  one-sided partial revolves of polygonal profiles wholly on one side of their axis, supported
+  rectangular/circular patterns, bounded dependent hole/fillet/chamfer deletion/reordering, and single-body healed
+  Delete Face when OCCT confirms the source result matches. Structural insertion currently needs
+  a function returning a named body variable. New sketches can use offset planes or a uniquely
+  matched planar source face. Ambiguous face matches, curved faces and changes to a face's normal
+  require a new attachment. Curved partial revolves, symmetric/two-sided sweeps,
+  arbitrary dependent history changes, lofts and sweeps do not round-trip. History changes preserve
+  exclusive selector bundles and finishing aliases, and must match the native OCCT geometry before
+  source is written. Shared selectors and arbitrary helper/control-flow dependencies are refused.
+  Ambiguous topology, combined unsupported edits and stale source are refused. A bounded session
+  journal supports exact structural undo/redo; agent edits invalidate it, and it is not saved
+  across process restarts.
+
+  Native drawing definitions persist in a sibling `.solidcraft.json` project document with
+  source hashes and atomic revision checks. This metadata file owns no geometry. Source-owned native
+  assemblies retain component histories, shared instances, placements, grounding and copies of existing
+  definitions in executable Python. Rigid, revolute, slider, cylindrical, pin-slot, planar and
+  ball frame joints and uniquely mapped planar face mates persist and follow source dimension
+  changes. New component definitions can serialize multiple sketch/extrude joins and cuts with
+  expressions that reference source-owned component parameters. Nested/imported definitions, picked
+  cylindrical/edge attachments, existing `cad.mates` syntax and closed constraint loops remain
+  unsupported. Specialty workspace state is not yet serialized. Existing regular
+  same-stem STEP/STL/3MF exports regenerate after source changes; missing formats or differently
+  named outputs are not created automatically. Explicit tab/project exports await the latest
+  build and older file writers cannot overwrite newer generations.
+
+  The OCCT CLI remains the build and validation route; the current WASM viewport uses SMLib.
+  Native document caches are derived from the source, compiler and runtime identity. Three evaluated
+  documents remain resident for part switches. Same-runtime native snapshots are disposable, bounded
+  IndexedDB caches; source hashes, workspace revision, scope and runtime changes invalidate them.
+  Desktop runtime assets use a narrowly scoped, content-versioned public asset protocol, while web
+  clients retain scoped MCP delivery. On macOS Electron, the native editor defaults to its supported
+  WebGL renderer to avoid a measured WebGPU first-paint stall; explicit renderer overrides remain
+  available. WebGL uses 1× MSAA and lacks WebGPU compute/render capabilities. The kernel prewarms
+  on authenticated app startup. The web
+  client's sandbox permits WASM only through explicit plugin metadata; its origin remains opaque.
+
 - **Setup, as a CAD tool shows it.** Under the project's name, its units, material (from a library
   of common grades, or any name typed), process and quantity. Picking a value sends the request
   to the chat ("Change the project's material to PETG."); the agent changes the project's

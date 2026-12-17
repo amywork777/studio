@@ -6,6 +6,15 @@
  */
 
 export interface HostContext {
+  readonly "studio/nativeLease"?: number;
+  readonly "studio/nativeScope"?: string;
+  readonly "studio/focus"?: { path: string; line: number; nonce: number } | null;
+  readonly "studio/select"?: {
+    references: readonly string[];
+    nonce: number;
+    file: string | null;
+  } | null;
+  readonly "studio/canAddContext"?: boolean;
   readonly theme?: "light" | "dark";
   readonly styles?: { readonly variables?: Readonly<Record<string, string>> };
 }
@@ -49,6 +58,7 @@ export function createBridge() {
   }
 
   window.addEventListener("message", (event: MessageEvent<Message>) => {
+    if (event.source !== window.parent) return;
     const message = event.data;
     if (message === null || typeof message !== "object" || message.jsonrpc !== "2.0") return;
     if (message.method === undefined && message.id !== undefined) {
@@ -73,6 +83,15 @@ export function createBridge() {
   });
 
   return {
+    addContext(content: readonly unknown[]) {
+      return request("ui/update-model-context", { content });
+    },
+    notify(method: string, params: Record<string, unknown>) {
+      post({ method, params });
+    },
+    openFile(path: string) {
+      return request("studio/open-file", { path });
+    },
     async initialize(): Promise<HostContext> {
       const result = await request<{ hostContext?: HostContext }>("ui/initialize", {
         protocolVersion: PROTOCOL_VERSION,
@@ -83,9 +102,31 @@ export function createBridge() {
       post({ method: "ui/notifications/initialized", params: {} });
       return context;
     },
+    async readChunk(uri: string): Promise<string> {
+      const result = await request<ToolResult & { contents?: { blob: string }[] }>(
+        "resources/read",
+        { uri },
+      );
+      const blob = result.contents?.[0]?.blob;
+      if (blob === undefined)
+        throw new Error(result.content?.[0]?.text || "Missing SolidCraft runtime.");
+      return blob;
+    },
+    async readText(uri: string): Promise<string> {
+      const result = await request<{ contents?: { text?: string }[] }>("resources/read", { uri });
+      const text = result.contents?.[0]?.text;
+      if (typeof text !== "string") throw new Error("Missing runtime identity.");
+      return text;
+    },
     /** A tool on this page's server; its structured reply, or an Error with the tool's message. */
     async call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-      const result = await request<ToolResult>("tools/call", { name, arguments: args });
+      const lease = context["studio/nativeLease"];
+      const result = await request<ToolResult>("tools/call", {
+        name,
+        arguments: { ...args, ...(lease === undefined ? {} : { _studioLease: lease }) },
+      });
+      if (lease !== context["studio/nativeLease"])
+        throw new Error("The native document changed during this request.");
       if (result.isError) {
         const text = (result.content ?? [])
           .map((item) => item.text ?? "")

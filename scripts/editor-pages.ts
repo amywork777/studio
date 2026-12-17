@@ -5,15 +5,8 @@
  * app and three.js from client-runtime, so the pages need no packages of their own.
  */
 import * as NodeFS from "node:fs";
-import * as NodeModule from "node:module";
+import { build } from "esbuild";
 import * as NodePath from "node:path";
-
-/** What this uses of esbuild, which is loaded from beside Vite and so has no types here. */
-interface Esbuild {
-  readonly build: (
-    options: Readonly<Record<string, unknown>>,
-  ) => Promise<{ readonly outputFiles: ReadonlyArray<{ readonly text: string }> }>;
-}
 
 /** Builds the page in `editor` (its index.html and src/main.tsx) to `outFile`. */
 export async function buildEditorPage(
@@ -21,15 +14,7 @@ export async function buildEditorPage(
   editor: string,
   outFile: string,
 ): Promise<void> {
-  const viteRoot = NodePath.dirname(
-    NodeFS.realpathSync(
-      NodePath.join(appRoot, "apps", "web", "node_modules", "vite", "package.json"),
-    ),
-  );
-  const esbuild = NodeModule.createRequire(NodePath.join(viteRoot, "package.json"))(
-    "esbuild",
-  ) as Esbuild;
-  const built = await esbuild.build({
+  const built = await build({
     entryPoints: [NodePath.join(editor, "src", "main.tsx")],
     bundle: true,
     format: "esm",
@@ -53,4 +38,13 @@ export async function buildEditorPage(
     .replace("/*SCRIPT*/", () => script.replaceAll("</script", "<\\/script"));
   NodeFS.mkdirSync(NodePath.dirname(outFile), { recursive: true });
   NodeFS.writeFileSync(outFile, page);
+}
+
+if (import.meta.main) {
+  const root = NodePath.dirname(import.meta.dirname);
+  await buildEditorPage(
+    root,
+    NodePath.join(root, "studio-plugins/solidcraft/script-editor"),
+    process.argv[2]!,
+  );
 }

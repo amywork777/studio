@@ -1,3 +1,4 @@
+import { useNativeRuntimePrewarm } from "./solidcraft/useNativeRuntimePrewarm";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type {
   EnvironmentId,
@@ -189,6 +190,7 @@ export function useStudioChatView(input: {
     composerRef,
     rightPanelOpen,
   } = input;
+  useNativeRuntimePrewarm(environmentId, activeThread?.id ?? null, engineeringSurfaces);
   const [handEditNotes, setHandEditNotes] = useState<{
     readonly threadKey: string | null;
     readonly notes: ReadonlyArray<string>;

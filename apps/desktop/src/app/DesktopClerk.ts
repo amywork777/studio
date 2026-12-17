@@ -86,7 +86,7 @@ export const desktopClerkFrontendApiHostname = resolveDesktopClerkFrontendApiHos
 );
 
 function createDesktopClerkBridge(stateDir: string, isDevelopment: boolean, userDataPath: string) {
-  return createClerkBridge({
+  const bridge = createClerkBridge({
     storage: openClerkTokenStorage(
       stateDir,
       (directory) => storage({ path: directory }),
@@ -99,6 +99,10 @@ function createDesktopClerkBridge(stateDir: string, isDevelopment: boolean, user
       host: ElectronProtocol.DESKTOP_HOST,
     },
   });
+  // Clerk registers only its renderer scheme, replacing Chromium's fetch/CORS scheme lists.
+  // Restore the complete desktop set synchronously, before any renderer or app readiness.
+  ElectronProtocol.registerDesktopSchemePrivilegesSync();
+  return bridge;
 }
 
 /** @public */

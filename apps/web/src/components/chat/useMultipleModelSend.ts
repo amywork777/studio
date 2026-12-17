@@ -100,9 +100,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     usesAttachmentUploads,
     readFileBlockReason,
     buildOutgoingMessageContext,
+    onContextSent,
     isCurrentSend,
     draftChangedDuringPreparation,
   }: {
+    readonly onContextSent?: () => void;
     readonly threadId: ThreadId;
     readonly project: EnvironmentProject;
     readonly branch: string;
@@ -237,6 +239,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           }),
         );
       }
+      if (failedSelections.length === 0) onContextSent?.();
       if (failedSelections.length === 0 && usesAttachmentUploads) {
         releaseDraftAttachments(attachmentsSnapshot);
       }

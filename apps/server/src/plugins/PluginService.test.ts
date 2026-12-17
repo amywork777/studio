@@ -59,7 +59,11 @@ describe("plugins", () => {
             arguments: { part: 1 },
           });
           assert.strictEqual(document.html, "<p>demo view</p>");
-          assert.deepEqual(document.csp, { connectDomains: ["https://api.example.com"] });
+          assert.deepEqual(document.csp, {
+            connectDomains: ["https://api.example.com"],
+            resourceDomains: ["blob:"],
+            wasmUnsafeEval: true,
+          });
           assert.deepEqual(document.toolInput, { part: 1 });
 
           // A file opens against the thread's workspace, never outside it.

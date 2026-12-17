@@ -1,3 +1,4 @@
+import { flushNativeExports } from "./solidcraft/agentContext";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, StudioDeliverablesInput } from "@t3tools/contracts";
@@ -34,6 +35,19 @@ export function useDeliverables(environmentId: EnvironmentId) {
           : "Exporting each part with the CAD tools.",
       timeout: 0,
     });
+    try {
+      await flushNativeExports(environmentId, plan.cwd);
+    } catch (error) {
+      setBusy(false);
+      toastManager.update(toastId, {
+        type: "error",
+        title: "Could not export the project",
+        description:
+          error instanceof Error ? error.message : "The latest edits could not be saved.",
+        timeout: 8_000,
+      });
+      return;
+    }
     const result = await pack({ environmentId, input: plan });
     setBusy(false);
     if (result._tag === "Failure") {

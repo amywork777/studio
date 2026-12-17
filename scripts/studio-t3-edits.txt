@@ -65,6 +65,8 @@ apps/desktop/src/app/DesktopApp.ts
 apps/desktop/src/app/DesktopAppActivation.ts
 apps/desktop/src/app/DesktopAppActivationBroker.ts
 apps/desktop/src/app/DesktopAssets.ts
+apps/desktop/src/app/DesktopClerk.test.ts
+apps/desktop/src/app/DesktopClerk.ts
 apps/desktop/src/app/DesktopCliCommand.ts
 apps/desktop/src/app/DesktopConfig.ts
 apps/desktop/src/app/DesktopEnvironment.ts
@@ -442,6 +444,7 @@ packages/provider-pi/src/server/status.ts
 packages/shared/package.json
 packages/shared/src/codexAuthCallback.ts
 packages/shared/src/codexAuthHandoff.ts
+packages/shared/src/composerContextReferences.ts
 packages/shared/src/composerTrigger.ts
 packages/shared/src/htmlRender.ts
 packages/shared/src/markdownPipeline.ts
@@ -473,3 +476,5 @@ scripts/release-smoke.ts
 scripts/tsconfig.json
 third-party-licenses.config.json
 vite.config.ts
+packages/shared/src/mcpApp.test.ts
+packages/shared/src/mcpApp.ts

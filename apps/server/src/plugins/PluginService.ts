@@ -420,6 +420,7 @@ const make = Effect.gen(function* () {
               ...(connectDomains === undefined ? {} : { connectDomains }),
               ...(resourceDomains === undefined ? {} : { resourceDomains }),
               ...(frameDomains === undefined ? {} : { frameDomains }),
+              ...(csp.wasmUnsafeEval === true ? { wasmUnsafeEval: true } : {}),
             },
       toolInput,
       toolResult,

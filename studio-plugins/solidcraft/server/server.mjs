@@ -18,7 +18,11 @@ const EDITOR_URI = "ui://solidcraft/editor";
 const RESOURCE_META = {
   ui: {
     prefersBorder: false,
-    csp: { connectDomains: ["data:", "blob:"], resourceDomains: ["data:", "blob:"] },
+    csp: {
+      wasmUnsafeEval: true,
+      connectDomains: ["data:", "blob:"],
+      resourceDomains: ["data:", "blob:"],
+    },
   },
 };
 const EDITOR_FILE = NodePath.join(here, "..", "editor", "editor.html");

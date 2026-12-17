@@ -3,15 +3,15 @@
  * `node scripts/studio.ts [dev|dev:desktop]`: T3 Code as text-to-cad Studio, with the `text-to-cad/`
  * submodule as plugin marketplace, `brand/`, samples, and state in `~/.text-to-cad-studio`. Env:
  * TEXT_TO_CAD_ROOT (another checkout), TEXT_TO_CAD_STUDIO_HOME (state), TEXT_TO_CAD_DEV=1 (the
- * checkout's CAD working copy), STUDIO_SOLIDCRAFT=1 (offer SolidCraft; `_APP=1` bridges the app).
+ * checkout's CAD working copy).
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { checkoutEngineEnv, studioPath } from "../apps/desktop/src/studio/studioEngine.ts";
 import { buildEditorPage } from "./editor-pages.ts";
+import { checkoutEngineEnv, studioPath } from "../apps/desktop/src/studio/studioEngine.ts";
 
 const appRoot = NodePath.dirname(import.meta.dirname);
 const checkout = NodePath.resolve(
@@ -56,7 +56,7 @@ const cadEnv = {
     NodePath.join(NodeOS.homedir(), "Documents", "Studio"),
 };
 // The checkout's development plugin: its skills and server on its .venv, its page built fresh.
-let marketplace = checkout;
+let marketplace: string;
 if (dev) {
   process.stderr.write(`Building the development plugin from ${checkout}...\n`);
   // The checkout's own Python (its .venv, as new as the CAD tools need), else the system's, which on a
@@ -83,67 +83,53 @@ if (dev) {
     ["-m", "cad_server.engine", "stop"],
     { cwd: appRoot, env: cadEnv, stdio: ["ignore", "ignore", "inherit"] },
   );
-}
-
-// Studio's own plugins (studio-plugins/), copied fresh each start with this computer's paths
-// written into their MCP configs, so nothing in the repository names a path on one computer.
-const own = NodePath.join(home, "studio-plugins");
-NodeFS.rmSync(own, { recursive: true, force: true });
-NodeFS.cpSync(NodePath.join(appRoot, "studio-plugins"), own, { recursive: true });
-const markets = [marketplace];
-const defaults = ["text-to-cad"];
-const writeConfig = (plugin: string, name: string, args: ReadonlyArray<string>) =>
-  NodeFS.writeFileSync(
-    NodePath.join(own, plugin, "codex.mcp.json"),
-    JSON.stringify({ mcpServers: { [name]: { command: process.execPath, args } } }, null, 2),
-  );
-
-// SolidCraft (a parametric CAD engine) behind an editor page of its own, only when asked:
-// STUDIO_SOLIDCRAFT=1, with it installed in Applications. STUDIO_SOLIDCRAFT_APP=1 bridges its
-// engine to the SolidCraft app instead of running it headless.
-const SOLIDCRAFT_APP = process.env.SOLIDCRAFT_APP?.trim() || "/Applications/SolidCraft.app";
-const SOLIDCRAFT_PORT = "7878";
-const bridged = process.env.STUDIO_SOLIDCRAFT_APP?.trim() === "1";
-if (process.env.STUDIO_SOLIDCRAFT?.trim() === "1" && NodeFS.existsSync(SOLIDCRAFT_APP)) {
-  const projects =
-    process.env.STUDIO_PROJECTS_DIR?.trim() || NodePath.join(NodeOS.homedir(), "studio-projects");
-  const allowed = [
-    projects,
-    ...(process.env.SOLIDCRAFT_ALLOW_PATHS?.split(NodePath.delimiter) ?? []),
-  ]
-    .map((folder) => folder.trim())
-    .filter(Boolean);
+} else {
+  // Keep the released plugin's agent, skills and server. Stage its editor beside them without changing the checkout.
+  marketplace = NodePath.join(home, "studio-release-plugin");
+  for (const folder of [".claude-plugin", ".codex-plugin", "skills"]) {
+    const destination = NodePath.join(marketplace, folder);
+    NodeFS.rmSync(destination, { recursive: true, force: true });
+    NodeFS.cpSync(NodePath.join(checkout, folder), destination, { recursive: true });
+  }
+  const config = JSON.parse(NodeFS.readFileSync(NodePath.join(checkout, "codex.mcp.json"), "utf8"));
+  config.mcpServers.solidcraft = {
+    command: "uvx",
+    args: [
+      "--isolated",
+      "--no-config",
+      "--managed-python",
+      "--python",
+      "3.14",
+      "--from",
+      `cad@${cadEnv.STUDIO_TEXT_TO_CAD_VERSION}`,
+      "python",
+      "-P",
+      "-B",
+      "${PLUGIN_ROOT}/studio_solidcraft.py",
+    ],
+    env: { CAD_TELEMETRY: "0", CAD_UPDATE_CHECK: "0", CAD_STUDIO_ENGINE: "1" },
+  };
+  NodeFS.writeFileSync(NodePath.join(marketplace, "codex.mcp.json"), JSON.stringify(config));
+  for (const name of [
+    "studio_solidcraft.py",
+    "studio_solidcraft_native.py",
+    "studio_solidcraft_changes.py",
+    "studio_solidcraft_workspace.py",
+    "studio_solidcraft_assembly.py",
+    "studio_solidcraft_assembly_faces.py",
+    "studio_solidcraft_history_undo.py",
+    "studio_solidcraft_finishing.py",
+    "studio_solidcraft_sketch_writeback.py",
+    "studio_solidcraft_history_writeback.py",
+  ]) {
+    NodeFS.copyFileSync(NodePath.join(appRoot, "scripts", name), NodePath.join(marketplace, name));
+  }
   await buildEditorPage(
     appRoot,
-    NodePath.join(appRoot, "studio-plugins", "solidcraft", "editor"),
-    NodePath.join(own, "solidcraft", "editor", "editor.html"),
+    NodePath.join(appRoot, "studio-plugins/solidcraft/script-editor"),
+    NodePath.join(marketplace, "editor.html"),
   );
-  writeConfig("solidcraft", "solidcraft", [
-    NodePath.join(own, "solidcraft", "server", "server.mjs"),
-    "--cli",
-    NodePath.join(SOLIDCRAFT_APP, "Contents", "MacOS", "solidcraft-cli"),
-    ...(bridged ? ["--connect", `127.0.0.1:${SOLIDCRAFT_PORT}`] : []),
-    ...allowed.flatMap((folder) => ["--allow-path", folder]),
-  ]);
-  defaults.push("solidcraft");
-  if (bridged) {
-    // Opens SolidCraft beside Studio, ready for the agent; one already open keeps its own window.
-    NodeChildProcess.spawn("open", ["-a", SOLIDCRAFT_APP, "--args", "--control", SOLIDCRAFT_PORT], {
-      stdio: "ignore",
-      detached: true,
-    }).unref();
-  }
-} else {
-  // Left out entirely, so its skills never point the agent at tools that are not there.
-  NodeFS.rmSync(NodePath.join(own, "solidcraft"), { recursive: true, force: true });
-  const listing = NodePath.join(own, ".claude-plugin", "marketplace.json");
-  const market = JSON.parse(NodeFS.readFileSync(listing, "utf8"));
-  market.plugins = market.plugins.filter(
-    (plugin: { name: string }) => plugin.name !== "solidcraft",
-  );
-  NodeFS.writeFileSync(listing, JSON.stringify(market, null, 2));
 }
-if (defaults.length > 1) markets.push(own);
 
 // text-to-cad's name, mark, icons and accent (brand/README.md).
 const brandDir = NodePath.join(appRoot, "brand");
@@ -163,8 +149,8 @@ const run = NodeChildProcess.spawnSync(
     stdio: "inherit",
     env: {
       ...cadEnv,
-      T3CODE_PLUGIN_MARKETPLACE: markets.join(NodePath.delimiter),
-      T3CODE_DEFAULT_PLUGINS: defaults.join(","),
+      T3CODE_PLUGIN_MARKETPLACE: marketplace,
+      T3CODE_DEFAULT_PLUGINS: "text-to-cad",
       VITE_APP_BASE_NAME: brand.name,
       T3CODE_BRAND_DIR: brandDir,
       T3CODE_SAMPLES_DIR: NodePath.join(appRoot, "studio-sample"),

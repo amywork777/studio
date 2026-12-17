@@ -37,10 +37,14 @@ interface DesignState {
   readonly canRedo: boolean;
   readonly timeline: ReadonlyArray<TimelineEntry>;
   readonly sketches: ReadonlyArray<Sketch>;
-  readonly parameters: ReadonlyArray<DesignParameter>;
+  readonly script?: boolean;
+  readonly dimensions?: ReadonlyArray<ModelDimension>;
+  readonly parameters: ReadonlyArray<DesignParameter & { label?: string }>;
   readonly mesh: string | null;
 }
-type StateReply = DesignState | { readonly unchanged: true; readonly revision: number | string };
+type StateReply =
+  | DesignState
+  | { readonly unchanged: true; readonly rebuilding?: boolean; readonly revision: number | string };
 interface EditReply {
   readonly ok: boolean;
   readonly errors?: ReadonlyArray<unknown>;
@@ -239,6 +243,8 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
   const { bridge } = props;
   const [state, setState] = useState<DesignState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [showDimensions, setShowDimensions] = useState(true);
@@ -256,10 +262,14 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
           ...(opening.current === null ? {} : { open: opening.current }),
         });
         opening.current = null;
+        setRebuilding(reply.unchanged && Boolean(reply.rebuilding));
+        setProblem(null);
         if (reply.unchanged) return;
+        setSelected((current) =>
+          reply.timeline.some((feature) => feature.name === current) ? current : null,
+        );
         revision.current = reply.revision;
         setState(reply);
-        setProblem(null);
       } catch (cause) {
         setProblem(describeError(cause));
       }
@@ -323,9 +333,11 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
   );
   const dimensions = useMemo(() => {
     if (state === null || !showDimensions) return [];
+    if (state.dimensions)
+      return selected ? state.dimensions.filter((d) => d.sketch === selected) : state.dimensions;
     const sketches = selectedSketch === null ? state.sketches : [selectedSketch];
     return sketches.flatMap((sketch) => sketchDimensions(sketch));
-  }, [state, showDimensions, selectedSketch]);
+  }, [state, showDimensions, selectedSketch, selected]);
 
   useEffect(() => {
     viewport?.setDimensions(
@@ -346,8 +358,9 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
   const edit = useCallback(
     (name: string, args: Record<string, unknown>) => {
       setSaving(true);
+      setNotice(null);
       return bridge
-        .call<EditReply>(name, args)
+        .call<EditReply>(name, { ...args, revision: state?.revision })
         .then((reply) => {
           if (reply.ok === false) {
             const detail = (reply.errors ?? []).map((error) =>
@@ -356,12 +369,15 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
             throw new Error(detail.join("; ") || "SolidCraft refused the change");
           }
         })
+        .catch((error: unknown) => {
+          setNotice(describeError(error));
+        })
         .finally(async () => {
           await refresh(true);
           setSaving(false);
         });
     },
-    [bridge, refresh],
+    [bridge, refresh, state?.revision],
   );
   const change = useCallback(
     (name: string, expression: string) => edit("editor_change", { name, expression }),
@@ -369,18 +385,20 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
   );
 
   const build = state === null ? null : buildSummary(state.timeline);
-  const status = saving
-    ? "Rebuilding"
-    : state === null
-      ? "Opening"
-      : build?.tone !== "ok"
-        ? build!.text
-        : state.path === null
-          ? "Not saved to a file"
-          : state.dirty
-            ? "Unsaved"
-            : "Saved";
-  const empty = state !== null && state.timeline.length === 0;
+  const status = problem
+    ? "Unavailable"
+    : saving || rebuilding
+      ? "Rebuilding"
+      : state === null
+        ? "Opening"
+        : build?.tone !== "ok"
+          ? build!.text
+          : state.path === null
+            ? "Not saved to a file"
+            : state.dirty
+              ? "Unsaved"
+              : "Saved";
+  const empty = state !== null && state.timeline.length === 0 && !state.mesh;
 
   return (
     <div className="editor">
@@ -388,32 +406,36 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
         <div className="title">
           <span className="name">{state === null ? "Part editor" : humanName(state.name)}</span>
           <span className="meta">
-            Part · {state?.units ?? "mm"} ·{" "}
+            {state?.script ? "SolidCraft" : "Part"} · {state?.units ?? "mm"} ·{" "}
             <span className={`status ${build?.tone ?? "ok"}`}>{status}</span>
           </span>
         </div>
         <div className="tools">
-          <button
-            type="button"
-            className="icon"
-            data-tip="Undo"
-            aria-label="Undo"
-            disabled={state === null || saving}
-            onClick={() => void edit("editor_undo", {})}
-          >
-            <Undo2 size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="icon"
-            data-tip="Redo"
-            aria-label="Redo"
-            disabled={state === null || saving}
-            onClick={() => void edit("editor_redo", {})}
-          >
-            <Redo2 size={15} aria-hidden="true" />
-          </button>
-          <span className="divider" />
+          {!state?.script && (
+            <>
+              <button
+                type="button"
+                className="icon"
+                data-tip="Undo"
+                aria-label="Undo"
+                disabled={state === null || saving}
+                onClick={() => void edit("editor_undo", {})}
+              >
+                <Undo2 size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon"
+                data-tip="Redo"
+                aria-label="Redo"
+                disabled={state === null || saving}
+                onClick={() => void edit("editor_redo", {})}
+              >
+                <Redo2 size={15} aria-hidden="true" />
+              </button>
+              <span className="divider" />
+            </>
+          )}
           <button
             type="button"
             className="icon"
@@ -436,10 +458,11 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
         </div>
       </header>
 
-      <div className="body">
+      <div className="body" aria-busy={saving || rebuilding}>
         <div className="view" ref={host}>
           {viewport === null ? null : (
             <DimensionChips
+              key={state?.revision}
               viewport={viewport}
               dimensions={dimensions}
               named={named}
@@ -453,10 +476,17 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
               project's Files.
             </p>
           ) : null}
-          {problem === null ? null : <p className="problem">{problem}</p>}
+          {problem || notice ? (
+            <p role="status" className="problem">
+              {problem || notice}
+              <button aria-label="Dismiss" onClick={() => setNotice(null)} hidden={!!problem}>
+                Dismiss
+              </button>
+            </p>
+          ) : null}
         </div>
 
-        <aside className="side">
+        <aside className="side" inert={saving || rebuilding || !!problem}>
           <section aria-label="Parameters">
             <h2>Parameters</h2>
             {panels === null || panels.named.length === 0 ? (
@@ -469,9 +499,12 @@ export function App(props: { readonly bridge: Bridge; readonly context: HostCont
               <ul className="rows">
                 {panels.named.map((parameter) => (
                   <ParameterRow
-                    key={parameter.name}
+                    key={state?.revision + ":" + parameter.name}
                     parameter={parameter}
-                    label={parameter.name}
+                    label={
+                      state?.parameters.find((p) => p.name === parameter.name)?.label ??
+                      parameter.name
+                    }
                     onChange={change}
                   />
                 ))}

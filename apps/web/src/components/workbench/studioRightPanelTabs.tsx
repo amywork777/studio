@@ -1,3 +1,4 @@
+import { flushNativeExports } from "./solidcraft/agentContext";
 import { useAtomValue } from "@effect/atom-react";
 import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -100,6 +101,18 @@ export function useStudioTabFileMenu(
     const file = plan.destination(format);
     const name = file.split("/").pop() ?? file;
     const toastId = toastManager.add({ type: "loading", title: `Exporting ${name}`, timeout: 0 });
+    try {
+      await flushNativeExports(environmentId, folder);
+    } catch (error) {
+      toastManager.update(toastId, {
+        type: "error",
+        title: `Could not export ${name}`,
+        description:
+          error instanceof Error ? error.message : "The latest edits could not be saved.",
+        timeout: 8_000,
+      });
+      return;
+    }
     const result = await exportModel({
       environmentId,
       input: { cwd: folder, source: plan.source, destinations: [file] },
@@ -125,7 +138,7 @@ export function useStudioTabFileMenu(
   };
   return {
     items: (surface) => {
-      if (!isEngineeringInterface()) return [];
+      if (!hasEngineeringSurfaces()) return [];
       const plan = folder === null ? null : tabExportPlan(surfaceFile(surface), knownModelScript);
       const rows: ContextMenuItem<StudioTabAction>[] =
         plan === null
@@ -200,7 +213,7 @@ function studioTitle(
       return resultTabLabel(surface.relativePath) ?? partLabel(name);
     }
     case "plugin-app":
-      return isEngineeringInterface() ? viewTabTitle(surface, modelTitles) : surface.title;
+      return hasEngineeringSurfaces() ? viewTabTitle(surface, modelTitles) : surface.title;
     default:
       return null;
   }
@@ -293,7 +306,7 @@ export function useStudioTabs(props: {
       shortTitles.get(surface.id) ?? studioTitle(surface, modelTitles, resolve),
     /** Two open tabs never read the same: each of a clash carries what it is, in grey. */
     suffixes: (titleOf: (surface: RightPanelSurface) => string) =>
-      engineering
+      engineeringSurfaces
         ? tabSuffixes(
             tabSurfaces.map((surface) => {
               const file = surfaceFile(surface);
@@ -407,7 +420,7 @@ function TabMoreAtEnd(props: {
   readonly onOpen: (event: ReactMouseEvent) => void;
 }) {
   const gt = useGT();
-  if (!WORKBENCH_LAYOUT || !isEngineeringInterface() || tabFilePath(props.surface, "/") === null) {
+  if (!WORKBENCH_LAYOUT || !hasEngineeringSurfaces() || tabFilePath(props.surface, "/") === null) {
     return null;
   }
   return (

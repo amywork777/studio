@@ -1,0 +1,415 @@
+"""App-only MCP view. SolidCraft receives disposable copies, never the project path."""
+import base64
+from collections import OrderedDict
+import copy
+import hashlib
+import time
+from contextlib import redirect_stdout
+from functools import lru_cache
+import json
+import math
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import importlib.util
+from zipfile import ZipFile
+
+URI = "ui://studio/solidcraft"
+MIME = "text/html;profile=mcp-app"
+RESOURCE_META = {"ui": {"prefersBorder": False, "csp": {
+    "connectDomains": ["blob:", "data:", "studio-solidcraft://runtime"],
+    "resourceDomains": ["blob:", "data:", "studio-solidcraft://runtime"],
+    "wasmUnsafeEval": True}}}
+
+
+def invoke(program, *args):
+    env = dict(os.environ, SOLIDCRAFT_KERNEL="occt")
+    env.pop("SOLIDCRAFT_KERNEL_ROUTE", None)
+    env.pop("SOLIDCRAFT_KERNEL_FALLBACK", None)
+    if sys.platform == "darwin":
+        env["DYLD_LIBRARY_PATH"] = str(program.parent / "lib")
+    result = subprocess.run([program, *args], env=env, capture_output=True, timeout=90, text=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or "SolidCraft could not read the part.")
+    return result.stdout
+
+
+@lru_cache(maxsize=1)
+def cli():
+    root = Path.home() / ".local/share/studio/solidcraft-occt"
+    program = root / ("solidcraft-cli.exe" if os.name == "nt" else "solidcraft-cli")
+    if not program.is_file():
+        raise FileNotFoundError(f"Install the SolidCraft OCCT build at {program} to edit dimensions.")
+    # A stock CLI can accept the kernel setting and silently use SolidCore.
+    # Check the saved route once per editor process, before sending any part.
+    with tempfile.TemporaryDirectory(prefix="studio-kernel-") as folder:
+        probe = Path(folder) / "probe.sc"
+        invoke(program, "exec", "--save", str(probe), "parameters.list")
+        with ZipFile(probe) as design:
+            stamp = json.loads(design.read("document.json")).get("kernel") or {}
+        if stamp.get("route") != {"*": "occt"}:
+            raise ValueError(f"{program} needs the SolidCraft OCCT backend enabled.")
+    return program
+
+
+_HELPERS = ("studio_solidcraft_assembly_faces", "studio_solidcraft_assembly", "studio_solidcraft_workspace", "studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
+            "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes")
+_HELPER_IDENTITY = None
+_HELPER_MODULES = {}
+
+
+def _restore_helper_modules():
+    # A project retrace evicts non-baseline modules. Restore only these already
+    # loaded, fingerprinted sibling modules; never add project paths to imports.
+    for name, module in _HELPER_MODULES.items():
+        sys.modules[name] = module
+
+
+def local_module(name):
+    global _HELPER_IDENTITY, _HELPER_MODULES
+    if name not in _HELPERS:
+        raise ValueError("Unknown SolidCraft helper.")
+    identity = tuple(_fingerprint(Path(__file__).with_name(item + ".py")) for item in _HELPERS)
+    # Tracing a script evicts modules outside its baseline. Content fingerprints
+    # alone do not prove our helpers are still registered (or still our modules).
+    if identity != _HELPER_IDENTITY or any(sys.modules.get(item) is not _HELPER_MODULES.get(item) or item not in _HELPER_MODULES for item in _HELPERS):
+        for item in _HELPERS:
+            sys.modules.pop(item, None)
+        # Fixed sibling paths only: -P remains enabled and no project directory is
+        # added to sys.path. Register before execution for ordinary sibling imports.
+        for item in _HELPERS:
+            spec = importlib.util.spec_from_file_location(item, Path(__file__).with_name(item + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[item] = module
+            spec.loader.exec_module(module)
+        _HELPER_MODULES = {item: sys.modules[item] for item in _HELPERS}
+        for module in _HELPER_MODULES.values():
+            module._restore_helpers = _restore_helper_modules
+        _HELPER_IDENTITY = identity
+    return sys.modules[name]
+
+
+_DESIGNS = OrderedDict()
+_DESIGN_LIMIT = 4
+
+
+@lru_cache(maxsize=256)
+def _content_fingerprint(path, size, modified, changed):
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _fingerprint(path):
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return _content_fingerprint(str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _design_key(document, trace, values, labels, program):
+    runtime = program.parent
+    inputs = [Path(__file__), Path(__file__).with_name("studio_solidcraft_native.py"), program,
+              runtime / "revision", runtime / "web/solidcraft.js", runtime / "web/solidcraft_bg.wasm.gz"]
+    inputs.extend(Path(__file__).with_name(name + ".py") for name in _HELPERS)
+    inputs.extend(sorted((runtime / "lib").glob("*")))
+    identity = [(str(path), _fingerprint(path)) for path in inputs if not path.is_dir()]
+    return hashlib.sha256(json.dumps([document, trace, values, labels, identity, "occt"],
+                                     sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _current_source(document, trace):
+    from cad.edit import service
+    part = service.script_for(document)
+    if part is None:
+        raise ValueError("The part has no source script.")
+    root = service.project_root(part)
+    if not trace.get("files") or any(service._hash_inside(root, path) != digest for path, digest in trace["files"].items()):
+        raise ValueError("The script changed. Reload before editing.")
+    return part
+
+
+def _disk_cache():
+    return Path(os.environ.get("TEXT_TO_CAD_STUDIO_HOME") or Path.home() / ".local/share/studio") / "cache/solidcraft-designs"
+
+
+def _cached_design(key):
+    value = _DESIGNS.get(key)
+    if value is not None:
+        _DESIGNS.move_to_end(key)
+        return copy.deepcopy(value)
+    path = _disk_cache() / (key + ".json")
+    try:
+        if path.stat().st_size > 32 * 1024 * 1024:
+            return None
+        value = json.loads(path.read_text())
+        if not isinstance(value, dict) or not isinstance(value.get("design"), str):
+            return None
+        path.touch()
+        _remember_design(key, value, persist=False)
+        return copy.deepcopy(value)
+    except (OSError, ValueError):
+        return None
+
+
+def _remember_design(key, value, persist=True):
+    _DESIGNS[key] = copy.deepcopy(value)
+    _DESIGNS.move_to_end(key)
+    while len(_DESIGNS) > _DESIGN_LIMIT:
+        _DESIGNS.popitem(last=False)
+    if not persist:
+        return
+    temporary = None
+    try:
+        folder = _disk_cache()
+        folder.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(value)
+        if len(data.encode()) > 32 * 1024 * 1024:
+            return
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as stream:
+            stream.write(data)
+            temporary = Path(stream.name)
+        os.replace(temporary, folder / (key + ".json"))
+        files = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in files[8:]:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass  # Derived cache failures must never prevent opening the source.
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _timing(stage, started):
+    print(json.dumps({"solidcraft_load": stage, "ms": round((time.perf_counter() - started) * 1000, 2)}), file=sys.stderr)
+
+
+def run(values, *, document=None, change=None, labels=None, trace=None):
+    started = stage = time.perf_counter()
+    from cad.engine import ids
+    _timing("python_imports", stage)
+    cache_key = None
+    program = None
+
+    if not isinstance(values, list) or not all(type(v) in (float, int) and math.isfinite(v) for v in values):
+        raise ValueError("Expected numeric dimensions.")
+    # Source names may collide across files or be reserved by SolidCraft.
+    commands = [{"command": "parameters.add", "params": {
+        "name": f"size_{i}", "expression": str(v), "unit": ""}} for i, v in enumerate(values)]
+    if labels is not None:
+        if not isinstance(labels, list) or len(labels) != len(values) or not all(isinstance(s, str) for s in labels):
+            raise ValueError("Expected one label per dimension.")
+        for command, label in zip(commands, labels):
+            command["params"]["comment"] = label
+    if change is not None:
+        index = change["index"]
+        if type(index) is not int or not 0 <= index < len(values):
+            raise ValueError("Unknown dimension.")
+        commands.append({"command": "parameters.change", "params": {
+            "name": f"size_{index}", "expression": change["expression"]}})
+    native = None
+    if document is not None:
+        if not isinstance(trace, dict):
+            raise ValueError("Native history needs the current script trace.")
+        if not isinstance(document, str) or not ids.is_id(document):
+            raise ValueError("Expected a built document.")
+        _current_source(document, trace)
+        stage = time.perf_counter()
+        program = cli()
+        _timing("occt_route", stage)
+        if change is None:
+            stage = time.perf_counter()
+            cache_key = _design_key(document, trace, values, labels, program)
+            _timing("cache_identity", stage)
+            cached = _cached_design(cache_key)
+            if cached is not None:
+                _current_source(document, trace)
+                _timing("cache_hit_total", started)
+                return cached
+        stage = time.perf_counter()
+        steps = None
+        if any(feature.get("kind") in ("Hole", "Fillet") for feature in trace.get("features", [])):
+            from cad.edit import tracer, service
+            part = service.script_for(document)
+            if part is None:
+                raise ValueError("The part has no source script.")
+            root = service.project_root(part)
+            if any(service._hash_inside(root, path) != digest for path, digest in trace["files"].items()):
+                raise ValueError("The script changed. Reload before editing.")
+            evaluated = tracer.trace({"script": str(part), "root": str(root), "mesh": False})
+            if not evaluated.get("ok"):
+                raise ValueError(evaluated.get("error", "The script could not be evaluated."))
+            steps = tracer.STEPS
+        compiled = local_module("studio_solidcraft_native").projection(trace, steps=steps)
+        commands = []
+        commands.extend(compiled["commands"])
+        native = compiled["bindings"]
+        _timing("native_projection", stage)
+    commands.append({"command": "parameters.list", "params": {}})
+    with tempfile.TemporaryDirectory(prefix="studio-part-") as folder:
+        script = Path(folder) / "sizes.json"
+        script.write_text(json.dumps(commands), encoding="utf-8")
+        program = program or cli()
+        args = ["run", str(script), "--results"]
+        design = source = None
+        if document is not None:
+            if not isinstance(document, str) or not ids.is_id(document):
+                raise ValueError("Expected a built document.")
+            from cad.edit.service import script_for
+
+            # Resolve only the built document. The view never supplies a path to read.
+            part = script_for(document)
+            if part is not None:
+                source = {"name": part.name, "text": part.read_text(encoding="utf-8")}
+            step = script.with_name("Part.step")
+            design = script.with_name("Part.json")
+            args.extend(["--save", str(design)])
+        stage = time.perf_counter()
+        rows = json.loads(invoke(program, *args))[-1]["parameters"]
+        _timing("occt_evaluation", stage)
+        by_name = {p["name"]: p for p in rows}
+        params = ([{"name": f"size_{i}", "expression": str(value), "value": value, "unit": ""}
+                   for i, value in enumerate(values)] if document is not None
+                  else [by_name[f"size_{i}"] for i in range(len(values))])
+        if any(p.get("error") or not math.isfinite(p["value"]) for p in params):
+            raise ValueError("SolidCraft could not resolve the dimension.")
+        result = {"parameters": params, "source": source, "native": native, "design": design.read_text(encoding="utf-8") if design else None}
+        if cache_key is not None:
+            _current_source(document, trace)
+            _remember_design(cache_key, result)
+        _timing("total", started)
+        return result
+
+
+def native_bindings_for(trace):
+    return local_module("studio_solidcraft_native").projection(trace, bindings_only=True)["bindings"]
+
+
+def export_native_document(document, output):
+    invoke(cli(), 'exec', '--in', str(document), 'file.export', json.dumps({'path': str(output)}))
+
+
+def replay_parameter(design, name, expression=None):
+    with tempfile.TemporaryDirectory(prefix="studio-native-check-") as folder:
+        root = Path(folder)
+        original, result, batch = root / "before.json", root / "after.json", root / "change.json"
+        original.write_text(json.dumps(design), encoding="utf-8")
+        parameters = {"changes": name} if isinstance(name, dict) else {"name": name, "expression": expression}
+        batch.write_text(json.dumps([{"command": "parameters.change", "params": parameters}]), encoding="utf-8")
+        invoke(cli(), "run", str(batch), "--in", str(original), "--save", str(result))
+        return json.loads(result.read_text(encoding="utf-8"))
+
+
+def tool(name, properties, **ui):
+    return {"name": name, "description": "Studio part editor", "_meta": {"ui": {"visibility": ["app"], **ui}},
+            "inputSchema": {"type": "object", "properties": properties, "required": list(properties)}}
+
+
+# MCP transports bound individual messages. Only serve the two installed runtime assets.
+CHUNK = 1024 * 1024
+
+
+def runtime_resource(uri):
+    if uri == "ui://studio/solidcraft/runtime-manifest":
+        root = Path.home() / ".local/share/studio/solidcraft-occt/web"
+        return {"contents": [{"uri": uri, "text": json.dumps({"wasm": _fingerprint(root / "solidcraft_bg.wasm.gz")}), "mimeType": "application/json"}]}
+    match = re.fullmatch(r"ui://studio/solidcraft/(solidcraft\.js|solidcraft_bg\.wasm\.gz)/(\d{1,5})", uri)
+    if not match:
+        raise ValueError("Unknown SolidCraft resource.")
+    path = Path.home() / ".local/share/studio/solidcraft-occt/web" / match[1]
+    if not path.is_file():
+        raise FileNotFoundError("Install the SolidCraft web editor with scripts/studio-solidcraft-web.sh.")
+    with path.open("rb") as runtime:
+        runtime.seek(int(match[2]) * CHUNK)
+        data = runtime.read(CHUNK)
+    return {"contents": [{"uri": uri, "blob": base64.b64encode(data).decode(), "mimeType": "application/octet-stream"}]}
+
+
+def answer(method, params):
+    if method == "initialize":
+        return {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}, "resources": {}},
+                "serverInfo": {"name": "studio-part", "version": "1"}}
+    if method == "tools/list":
+        sizes = {"values": {"type": "array", "items": {"type": "number"}}}
+        return {"tools": [tool("script_editor", {}, resourceUri=URI, entrypoints=[{"type": "file", "extensions": []}]),
+                          tool("part_design", {**sizes, "document": {"type": "string"},
+                                               "labels": {"type": "array", "items": {"type": "string"}}, "trace": {"type": "object"}}),
+                          tool("part_native_change", {"document": {"type": "string"}, "trace": {"type": "object"}, "before": {"type": "string"}, "after": {"type": "string"}, "mapping": {"type": "object"}}),
+                          tool("part_native_selection", {"document": {"type": "string"}, "trace": {"type": "object"}, "picks": {"type": "array"}}),
+                          tool("part_source_selection", {"document": {"type": "string"}, "trace": {"type": "object"}, "selectors": {"type": "array"}}),
+                          tool("part_history_begin", {"document": {"type": "string"}, "trace": {"type": "object"}, "before": {"type": "string"}, "after": {"type": "string"}}),
+                          tool("part_history_commit", {"document": {"type": "string"}, "trace": {"type": "object"}, "token": {"type": "string"}}),
+                          tool("part_bindings", {"trace": {"type": "object"}}),
+                          tool("part_export_targets", {"document": {"type": "string"}, "files": {"type": "object"}}),
+                          tool("part_workspace_state", {"document": {"type": "string"}, "files": {"type": "object"}}),
+                          tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
+                          tool("part_dimension", {**sizes, "change": {"type": "object"}})]}
+    if method == "resources/read" and params["uri"] == URI:
+        html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
+        return {"contents": [{"uri": URI, "mimeType": MIME, "text": html, "_meta": RESOURCE_META}]}
+    if method == "resources/read":
+        return runtime_resource(params["uri"])
+    if method == "tools/call":
+        name = params["name"]
+        args = params.get("arguments", {})
+        if name == "script_editor":
+            return {"content": [], "structuredContent": {"script": True}}
+        if name == "part_design":
+            data = run(args["values"], document=args["document"], labels=args["labels"], trace=args["trace"])
+        elif name == "part_native_change":
+            data = local_module("studio_solidcraft_changes").classify(
+                args["trace"], args["before"], args["after"],
+                mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document, native_bindings=native_bindings_for)
+        elif name in ("part_native_selection", "part_source_selection"):
+            data = local_module("studio_solidcraft_finishing").map_selection(
+                args["document"], args["trace"], picks=args.get("picks") if name == "part_native_selection" else None,
+                selectors=args.get("selectors"))
+        elif name == "part_history_begin":
+            data = local_module("studio_solidcraft_history_undo").begin(args["document"], args["trace"], args["before"], args["after"])
+        elif name == "part_history_commit":
+            data = local_module("studio_solidcraft_history_undo").commit(args["token"], args["document"], args["trace"])
+        elif name == "part_bindings":
+            bindings = native_bindings_for(args["trace"])
+            if args.get("nativeDocument"):
+                mapper = "studio_solidcraft_assembly" if bindings.get("assembly") else "studio_solidcraft_history_writeback"
+                bindings = local_module(mapper).remap_bindings(
+                    args["trace"], bindings, args["nativeDocument"], args.get("previousMapping"))
+            data = {"native": bindings}
+        elif name == "part_export_targets":
+            data = local_module("studio_solidcraft_workspace").export_targets(args["document"], args["files"])
+        elif name == "part_workspace_state":
+            data = local_module("studio_solidcraft_workspace").state(args["document"], args["files"])
+        elif name == "part_workspace_save":
+            data = local_module("studio_solidcraft_workspace").save(args["document"], args["files"], args.get("revision"), args["workspace"])
+        elif name == "part_dimension":
+            data = run(args["values"], change=args["change"])
+        else:
+            raise ValueError("Unknown part operation.")
+        return {"content": [], "structuredContent": data}
+    if method == "resources/list":
+        return {"resources": [{"uri": URI, "mimeType": MIME, "name": "Part editor"}]}
+    if method == "resources/templates/list":
+        return {"resourceTemplates": []}
+    if method == "ping":
+        return {}
+    raise ValueError("Unknown request.")
+
+
+if __name__ == "__main__":
+    for line in sys.stdin:
+        message = json.loads(line)
+        if "id" not in message:
+            continue
+        try:
+            # cad.export reports written files even with a silent logger. Reserve stdout for MCP.
+            with redirect_stdout(sys.stderr):
+                result = answer(message["method"], message.get("params", {}))
+        except Exception as error:
+            result = {"isError": True, "content": [{"type": "text", "text": str(error)}]}
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
