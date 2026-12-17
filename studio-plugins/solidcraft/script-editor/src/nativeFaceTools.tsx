@@ -20,9 +20,6 @@ export function NativeFaceTools({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ink = useRef<HTMLCanvasElement>(null);
-  const viewport = document.getElementById("solidcraft_canvas");
-  const width = viewport?.clientWidth ?? window.innerWidth;
-  const height = viewport?.clientHeight ?? window.innerHeight;
   async function add() {
     setBusy(true);
     setError("");
@@ -59,8 +56,8 @@ export function NativeFaceTools({
           ref={ink}
           className="face-ink"
           aria-label="Draw on selected face"
-          width={width}
-          height={height}
+          width={window.innerWidth}
+          height={window.innerHeight}
           onPointerDown={(event) => {
             if (busy || event.button !== 0) return;
             const canvas = event.currentTarget;
@@ -87,7 +84,7 @@ export function NativeFaceTools({
         aria-label="Selection"
         className="face-tools"
         style={{
-          left: Math.max(100, Math.min(width - 100, face.anchor[0])),
+          left: Math.max(100, Math.min(window.innerWidth - 100, face.anchor[0])),
           top: Math.max(52, face.anchor[1] - 42),
         }}
       >

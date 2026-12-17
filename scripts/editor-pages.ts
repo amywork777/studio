@@ -23,13 +23,6 @@ export async function buildEditorPage(
     minify: true,
     write: false,
     jsx: "automatic",
-    ...(NodePath.basename(editor) === "script-editor"
-      ? {
-          loader: { ".js": "jsx" },
-          // Viewer components from the submodule must share the editor’s React instance.
-          alias: { react: NodePath.join(appRoot, "apps", "web", "node_modules", "react") },
-        }
-      : {}),
     legalComments: "none",
     nodePaths: [
       NodePath.join(appRoot, "apps", "web", "node_modules"),

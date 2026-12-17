@@ -1,14 +1,13 @@
 import { expect, it } from "vite-plus/test";
 import { studioNativeTheme } from "./studioTheme";
 
-it("maps the live Studio chrome palette and radius while keeping CAD pick colors", () => {
+it("maps the live Studio chrome palette while keeping CAD pick colors", () => {
   const theme = studioNativeTheme({
     theme: "dark",
     styles: {
       variables: {
         "--color-background-primary": "#222234",
         "--color-ring-primary": "#abcdff",
-        "--border-radius-md": "0.5rem",
       },
     },
   });
@@ -16,7 +15,6 @@ it("maps the live Studio chrome palette and radius while keeping CAD pick colors
   expect(theme.colors.accent).toBe("#abcdff");
   expect(theme.colors.selected_ink).toBe("#fafafa");
   expect(theme.colors.sel_edge).toBe("#3b8cf0");
-  expect(theme.radii.radius_md).toBe(8);
   expect(theme.base).toBe("dark");
 });
 

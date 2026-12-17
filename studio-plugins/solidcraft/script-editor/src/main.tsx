@@ -4,7 +4,6 @@ import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import { start, type SolidCraft } from "./runtime";
-import { StudioControls } from "./studioControls.jsx";
 import { studioNativeTheme } from "./studioTheme";
 import { NativeSessions } from "../../../../apps/web/src/components/workbench/solidcraft/nativeSessions";
 import { persistentSnapshots } from "./nativeSnapshotPort";
@@ -62,23 +61,14 @@ function Editor() {
         style={{ visibility: error && !part ? "hidden" : "visible" }}
       >
         <canvas id="solidcraft_canvas" tabIndex={0} />
-        {!busy && faceContext && (
-          <NativeFaceTools
-            key={faceContext.key}
-            face={faceContext}
-            bridge={bridge}
-            app={app}
-            owns={() => faceContext?.key === activeFaceKey}
-          />
-        )}
       </section>
-      {app && (
-        <StudioControls
-          key={lease}
+      {!busy && faceContext && (
+        <NativeFaceTools
+          key={faceContext.key}
+          face={faceContext}
+          bridge={bridge}
           app={app}
-          ready={!busy && !!part}
-          scheme={nativeTheme.base}
-          canvas={() => document.getElementById("solidcraft_canvas")}
+          owns={() => faceContext?.key === activeFaceKey}
         />
       )}
       {message && (
@@ -136,11 +126,7 @@ async function applyNativeTheme() {
   const key = JSON.stringify(nativeTheme);
   if (key === appliedTheme) return;
   try {
-    await app.request("ui.prefs", {
-      theme_import: nativeTheme,
-      ui_font: "Liberation Sans",
-      ribbon_tabs_only: true,
-    });
+    await app.request("ui.prefs", { theme_import: nativeTheme });
   } catch (error) {
     console.warn("[SolidCraft] Studio appearance could not be applied", error);
   }
@@ -405,11 +391,7 @@ async function boot() {
   scope = context["studio/nativeScope"] ?? "";
   bridge.onContext((next) => {
     theme(next);
-    if (app)
-      void enqueue(async () => {
-        await applyNativeTheme();
-        render();
-      });
+    if (app) void enqueue(applyNativeTheme);
     studio.context(next);
     if (next["studio/nativeLease"] === lease) return;
     lease = next["studio/nativeLease"];

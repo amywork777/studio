@@ -23,10 +23,6 @@ export function studioNativeTheme(context: HostContext) {
   const muted = color("--color-text-secondary", "#737373", "#adadad");
   const border = color("--color-border-primary", "#e5e5e5", "#3d3d3d");
   const focus = color("--color-ring-primary", "#2c7197", "#62b7ec");
-  const radius = vars?.["--border-radius-md"]?.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
-  const medium = radius
-    ? Math.min(16, Math.round(Number(radius[1]) * (radius[2] === "rem" ? 16 : 1)))
-    : 10;
   return {
     format: "solidcraft-theme/1",
     name: base === "dark" ? "Studio Dark" : "Studio Light",
@@ -71,11 +67,11 @@ export function studioNativeTheme(context: HostContext) {
       container: { width: 1, color: border },
       control: { width: 1, color: border },
     },
-    radii: { radius_md: medium, radius_sm: Math.max(0, medium - 4), control_radius: medium },
     icon_palette: {
       ink: text,
       line: muted,
-      solid: [raised, muted, text],
+      solid: [raised, focus, text],
+      sketch: [raised, focus, text],
     },
     options: [{ id: "accent", type: "none" }],
   };
