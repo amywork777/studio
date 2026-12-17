@@ -105,6 +105,7 @@ apps/desktop/src/window/DesktopApplicationMenu.ts
 apps/desktop/src/window/DesktopWindow.ts
 apps/desktop/src/wsl/DesktopWslBackend.ts
 apps/desktop/src/wsl/DesktopWslEnvironment.ts
+apps/marketing/package.json
 apps/mobile/src/features/projects/AddProjectScreen.tsx
 apps/mobile/src/features/threads/UsageLimitRecoveryCard.tsx
 apps/mobile/src/features/threads/use-new-task-project-defaults.ts
@@ -194,6 +195,7 @@ apps/server/src/workspace/WorkspaceFileSystem.test.ts
 apps/server/src/workspace/WorkspaceFileSystem.ts
 apps/server/src/ws.test.ts
 apps/server/src/ws.ts
+apps/web/package.json
 apps/web/src/branding.ts
 apps/web/src/cloud/publicConfig.ts
 apps/web/src/components/AppSidebarLayout.tsx
@@ -464,6 +466,7 @@ packaging/aur/scripts/release.sh
 packaging/aur/t3code-bin/PKGBUILD
 packaging/aur/t3code-nightly-bin/PKGBUILD
 pnpm-lock.yaml
+pnpm-workspace.yaml
 README.md
 scripts/build-desktop-artifact.test.ts
 scripts/build-desktop-artifact.ts
