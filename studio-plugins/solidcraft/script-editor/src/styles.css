@@ -67,45 +67,14 @@ input {
   justify-content: center;
   align-items: center;
   gap: 4px;
+  flex-direction: column;
+  font-size: 10px;
   min-width: 34px;
   min-height: 32px;
   padding: 3px 5px;
   border-radius: var(--radius);
   color: var(--text);
   white-space: nowrap;
-}
-.compact-tool[data-tooltip] {
-  position: relative;
-}
-.compact-tool[data-tooltip]::after {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 4px);
-  left: 0;
-  visibility: hidden;
-  opacity: 0;
-  padding: 4px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--text);
-  content: attr(data-tooltip);
-  pointer-events: none;
-  transition:
-    opacity 120ms,
-    visibility 120ms;
-  transition-delay: 250ms;
-}
-.compact-tool[data-tooltip]:is(:hover, :focus-visible)::after {
-  visibility: visible;
-  opacity: 1;
-}
-.compact-tools[data-variant="rail"] .compact-tool[data-tooltip]::after {
-  top: 2px;
-  left: calc(100% + 4px);
-}
-.compact-tools details[open] summary::after {
-  display: none;
 }
 .compact-tools .compact-icon {
   width: 24px;
@@ -123,32 +92,10 @@ input {
 .compact-tools summary:hover {
   background: var(--raised);
 }
-.compact-tools details {
-  position: relative;
-}
-.compact-tools[data-variant="stacked"] .compact-tool {
-  flex-direction: column;
-  font-size: 10px;
-}
-.compact-tools[data-variant="pills"] .compact-tool {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding-inline: 8px;
-}
-#root:has(> .compact-tools[data-variant="rail"]) {
-  flex-direction: row;
-}
-.compact-tools[data-variant="rail"] {
-  flex-flow: column nowrap;
-  align-items: center;
-  padding: 5px 3px;
-  border-bottom: 0;
-  border-right: 1px solid var(--border);
-}
 .compact-tool-menu {
   position: absolute;
   top: 100%;
-  right: 0;
+  right: 6px;
   min-width: max-content;
   padding: 3px;
   background: var(--panel);
@@ -156,10 +103,18 @@ input {
   border-radius: var(--radius);
   box-shadow: 0 3px 12px color-mix(in srgb, var(--text) 16%, transparent);
 }
-.compact-tools[data-variant="rail"] .compact-tool-menu {
-  top: 0;
-  right: auto;
-  left: 100%;
+.compact-tool-menu label {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+}
+.compact-tool-menu select {
+  min-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px;
+  color: var(--text);
+  background: var(--bg);
 }
 .compact-tool-menu button {
   width: 100%;

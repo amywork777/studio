@@ -13,23 +13,30 @@ import {
   Triangle,
   type LucideIcon,
 } from "lucide-react";
-import type { ToolbarVariant } from "../../../../apps/web/src/components/workbench/solidcraft/editorMode";
+import { compactWorkspaces, type CompactWorkspace } from "./compactWorkspaces";
+import { compactToolSets } from "./compactToolSets";
 import type { SolidCraft } from "./runtime";
 
-type ToolArt = readonly [name: string, fallback: LucideIcon];
+const fallbackIcons: Record<string, LucideIcon> = {
+  sketch: Pencil,
+  hole: Circle,
+  fillet: Square,
+  chamfer: Triangle,
+  pattern_rect: Grid2X2,
+  measure: Ruler,
+};
 
-const commonTools = [
-  ["Sketch", "sketch.create", ["sketch", Pencil]],
-  ["Extrude / Cut", "solid.extrude", ["extrude", Box]],
-  ["Hole", "solid.hole", ["hole", Circle]],
-  ["Fillet", "solid.fillet", ["fillet", Square]],
-  ["Chamfer", "solid.chamfer", ["chamfer", Triangle]],
-  ["Pattern", "solid.pattern.rectangular", ["pattern_rect", Grid2X2]],
-  ["Measure", "inspect.measure", ["measure", Ruler]],
-] as const;
-
-function ToolIcon({ art, app, dark }: { art: ToolArt; app: SolidCraft; dark: boolean }) {
-  const [name, Fallback] = art;
+function ToolIcon({
+  name,
+  fallback: Fallback,
+  app,
+  dark,
+}: {
+  name: string;
+  fallback: LucideIcon;
+  app: SolidCraft;
+  dark: boolean;
+}) {
   const size = Math.min(96, Math.max(24, Math.round(24 * window.devicePixelRatio)));
   const src = useMemo(() => {
     const rgba = app.toolbarIcon?.(name, dark, size);
@@ -51,7 +58,8 @@ function ToolIcon({ art, app, dark }: { art: ToolArt; app: SolidCraft; dark: boo
 export function CompactTools({
   app,
   dark,
-  variant,
+  workspace,
+  switchWorkspace,
   paletteVersion,
   start,
   showPanel,
@@ -59,54 +67,68 @@ export function CompactTools({
 }: {
   app: SolidCraft;
   dark: boolean;
-  variant: ToolbarVariant;
+  workspace: CompactWorkspace;
+  switchWorkspace: (workspace: CompactWorkspace) => Promise<unknown>;
   paletteVersion: string;
   start: (command: string) => Promise<unknown>;
   showPanel: (panel: "showBrowser" | "showTimeline") => Promise<unknown>;
   onError: (error: unknown) => void;
 }) {
-  const visibleLabel = variant === "stacked" || variant === "pills";
-  const icon = (art: ToolArt) => <ToolIcon key={paletteVersion} art={art} app={app} dark={dark} />;
+  const icon = (name: string, fallback: LucideIcon = Box) => (
+    <ToolIcon key={paletteVersion} name={name} fallback={fallback} app={app} dark={dark} />
+  );
   return (
     <div
       className="compact-tools"
-      data-variant={variant}
+      data-workspace={workspace}
       role="group"
       aria-label="Common SolidCraft tools"
     >
-      {commonTools.map(([label, command, art]) => (
+      {compactToolSets[workspace].map(([label, command, artwork]) => (
         <button
           type="button"
           className="compact-tool"
-          data-tooltip={visibleLabel ? undefined : label}
           aria-label={label}
           key={command}
           onClick={() => void start(command).catch(onError)}
         >
-          {icon(art)}
-          {visibleLabel && <span>{label}</span>}
+          {icon(artwork, fallbackIcons[artwork])}
+          <span>{label}</span>
         </button>
       ))}
       <button
         type="button"
         className="compact-tool"
-        data-tooltip={visibleLabel ? undefined : "Feature tree"}
         aria-label="Feature tree"
         onClick={() => void showPanel("showBrowser").catch(onError)}
       >
-        {icon(["folder", Folder])}
-        {visibleLabel && <span>Tree</span>}
+        {icon("folder", Folder)}
+        <span>Tree</span>
       </button>
       <details>
-        <summary
-          className="compact-tool"
-          data-tooltip={visibleLabel ? undefined : "More tools"}
-          aria-label="More tools"
-        >
-          {icon(["list", ChevronDown])}
-          {visibleLabel && <span>More</span>}
+        <summary className="compact-tool" aria-label="More tools">
+          {icon("list", ChevronDown)}
+          <span>More</span>
         </summary>
         <div className="compact-tool-menu">
+          <label>
+            Workspace
+            <select
+              aria-label="Workspace"
+              value={workspace}
+              onChange={(event) => {
+                const value = event.currentTarget.value as CompactWorkspace;
+                event.currentTarget.closest("details")!.open = false;
+                void switchWorkspace(value).catch(onError);
+              }}
+            >
+              {Object.entries(compactWorkspaces).map(([value, { label }]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             onClick={(event) => {
@@ -114,7 +136,7 @@ export function CompactTools({
               void start("ui.palette").catch(onError);
             }}
           >
-            {icon(["zoom", Search])} Search all tools
+            {icon("zoom", Search)} Search all tools
           </button>
           <button
             type="button"
@@ -123,7 +145,7 @@ export function CompactTools({
               void showPanel("showTimeline").catch(onError);
             }}
           >
-            {icon(["timeline_1d", Clock])} History
+            {icon("timeline_1d", Clock)} History
           </button>
         </div>
       </details>

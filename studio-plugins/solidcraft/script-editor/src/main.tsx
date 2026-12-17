@@ -17,7 +17,11 @@ import { NativeViewCube } from "./nativeViewCube.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
 import { CompactTools, panelVisibility } from "./CompactTools";
-import { parseToolbarVariant } from "../../../../apps/web/src/components/workbench/solidcraft/editorMode";
+import {
+  compactWorkspaceForTab,
+  compactWorkspaces,
+  type CompactWorkspace,
+} from "./compactWorkspaces";
 
 const bridge = createBridge();
 const workspace = new Workspace(bridge);
@@ -38,10 +42,24 @@ let parameterReconciliation: ParameterReconciliation | undefined;
 let lease: number | undefined;
 let faceContext: NativeFaceContext | undefined;
 let presentation: "narrow" | "full" = "full";
-let toolbarVariant = parseToolbarVariant(null);
+let compactWorkspace: CompactWorkspace = "part";
 let expandedLayout:
   | (Awaited<ReturnType<typeof panelVisibility>> & { ribbonTabsOnly: boolean })
   | undefined;
+
+async function refreshCompactWorkspace() {
+  const current = compactWorkspace;
+  const { ui, forms_prototype } = await app.request<{
+    ui: { tab: string };
+    forms_prototype?: { active: boolean };
+  }>("ui.inspect");
+  if (current !== compactWorkspace) return;
+  const next = compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
+  if (next !== compactWorkspace) {
+    compactWorkspace = next;
+    render();
+  }
+}
 
 async function applyPresentation() {
   if (presentation === "narrow" && !expandedLayout) {
@@ -59,7 +77,8 @@ async function applyPresentation() {
     params: { on: narrow || ribbonTabsOnly },
   });
   await app.request("ui.set", narrow ? { showBrowser: false, showTimeline: false } : panels);
-  if (!narrow) expandedLayout = undefined;
+  if (narrow) await refreshCompactWorkspace();
+  else expandedLayout = undefined;
 }
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
@@ -87,13 +106,19 @@ function Editor() {
         <CompactTools
           app={app}
           dark={nativeTheme.base === "dark"}
-          variant={toolbarVariant}
+          workspace={compactWorkspace}
+          switchWorkspace={async (next) => {
+            await app.request("ui.set", { tab: compactWorkspaces[next].tab });
+            compactWorkspace = next;
+            render();
+          }}
           paletteVersion={appliedTheme}
-          start={(command) =>
-            command === "ui.palette"
+          start={(command) => {
+            document.getElementById("solidcraft_canvas")?.focus({ preventScroll: true });
+            return command === "ui.palette"
               ? app.request("ui.palette")
-              : app.request("ui.start", { command })
-          }
+              : app.request("ui.start", { command });
+          }}
           showPanel={async (panel) => {
             const visibility = await panelVisibility(app);
             await app.request("ui.set", { [panel]: !visibility[panel] });
@@ -370,11 +395,6 @@ window.addEventListener("message", (event: MessageEvent) => {
     event.data.studioNativeVisible === lease
   ) {
     app?.finishStartupFrames?.();
-    const variant = parseToolbarVariant(event.data.studioNativeToolbarVariant);
-    if (toolbarVariant !== variant) {
-      toolbarVariant = variant;
-      render();
-    }
     const next = event.data.studioNativePresentation;
     if ((next === "narrow" || next === "full") && next !== presentation) {
       presentation = next;
@@ -433,6 +453,7 @@ async function poll() {
     const ownScope = scope;
     const owns = () => epoch === lease && ownScope === scope;
     if (part && !busy) {
+      if (presentation === "narrow") await refreshCompactWorkspace();
       await checkNative(part);
       if (!owns()) return;
       try {
