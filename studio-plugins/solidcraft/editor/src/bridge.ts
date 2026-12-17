@@ -14,6 +14,7 @@ export interface HostContext {
     nonce: number;
     file: string | null;
   } | null;
+  readonly "studio/canAddContext"?: boolean;
   readonly theme?: "light" | "dark";
   readonly styles?: { readonly variables?: Readonly<Record<string, string>> };
 }
@@ -82,6 +83,9 @@ export function createBridge() {
   });
 
   return {
+    addContext(content: readonly unknown[]) {
+      return request("ui/update-model-context", { content });
+    },
     notify(method: string, params: Record<string, unknown>) {
       post({ method, params });
     },

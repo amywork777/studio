@@ -61,3 +61,29 @@ it("ignores pending old host events returned after the context changes", async (
   await context.sync(app as unknown as SolidCraft, part, false);
   expect(bridge.openFile).not.toHaveBeenCalled();
 });
+
+it("maps a native face and its normal to the Studio reference behind the context toolbar", async () => {
+  const { context, bridge, part } = setup();
+  context.context({ "studio/nativeLease": 1, "studio/canAddContext": true });
+  const point = [12, 6, 3];
+  const normal = [0, 0, 1];
+  const request = vi.fn(async (method: string) => {
+    if (method === "engine.execute")
+      return { items: [{ kind: "face", point, surface: { normal } }] };
+    if (method === "ui.worldToScreen") return [[40, 50]];
+    return {};
+  });
+  bridge.call.mockResolvedValueOnce({ selection: [{ selector: "f4" }] });
+  const onFaces = vi.fn();
+  const app = { request } as unknown as SolidCraft;
+  await context.sync(app, part, false, onFaces);
+  expect(bridge.call).toHaveBeenCalledWith("editor_selection", { picks: [{ point, normal }] });
+  expect(onFaces).toHaveBeenLastCalledWith({
+    key: expect.any(String),
+    path: "old.py",
+    references: ["old.py#f4"],
+    anchor: [40, 50],
+  });
+  await context.sync(app, part, true, onFaces);
+  expect(onFaces).toHaveBeenLastCalledWith(undefined);
+});

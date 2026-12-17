@@ -4,6 +4,13 @@ import type { ScriptSnapshot } from "../../../../apps/web/src/components/workben
 import type { SolidCraft } from "./runtime";
 import { captureCanvas } from "./capture";
 
+export type NativeFaceContext = {
+  key: string;
+  path: string;
+  references: string[];
+  anchor: [number, number];
+};
+
 /** Native topology names remain native: never reinterpret their indices as OCCT faces. */
 export class StudioContext {
   private host: HostContext = {};
@@ -28,7 +35,12 @@ export class StudioContext {
     this.host = context;
   }
 
-  async sync(app: SolidCraft, part: ScriptSnapshot, busy: boolean) {
+  async sync(
+    app: SolidCraft,
+    part: ScriptSnapshot,
+    busy: boolean,
+    onFaces?: (faces: NativeFaceContext | undefined) => void,
+  ) {
     const epoch = this.host["studio/nativeLease"];
     const scope = this.host["studio/nativeScope"];
     const owns = () =>
@@ -82,12 +94,13 @@ export class StudioContext {
         missing: select.references.length - matches.length,
       });
     }
-    const [selection, camera, inspect] = await Promise.all([
+    const [selection, camera, inspect, interaction] = await Promise.all([
       execute<{
         items: {
           type?: string;
           kind?: string;
           point?: number[];
+          surface?: { normal?: number[] };
           face?: { surface?: { normal?: number[] } };
         }[];
       }>("selection.get", { detail: true }),
@@ -96,6 +109,9 @@ export class StudioContext {
         measure: false,
         sketches: false,
       }),
+      onFaces && this.host["studio/canAddContext"]
+        ? app.request<{ dialog?: unknown }>("ui.selection")
+        : undefined,
     ]);
     if (!owns()) return;
     this.bridge.notify("studio/notifications/edit-state", {
@@ -108,7 +124,10 @@ export class StudioContext {
       this.mappedSelection = [];
       const picks = selection.items
         .filter((item) => (item.kind === "face" || item.type === "face") && item.point)
-        .map((item) => ({ point: item.point, normal: item.face?.surface?.normal }));
+        .map((item) => ({
+          point: item.point,
+          normal: item.surface?.normal ?? item.face?.surface?.normal,
+        }));
       if (picks.length) {
         try {
           const mapped = await this.bridge.call<{ selection: { selector: string }[] }>(
@@ -123,6 +142,31 @@ export class StudioContext {
       }
     }
     if (!owns()) return;
+    if (onFaces) {
+      const point = selection.items.find(
+        (item) => (item.kind === "face" || item.type === "face") && item.point,
+      )?.point;
+      const [anchor] =
+        point &&
+        this.mappedSelection.length &&
+        !busy &&
+        inspect.active_sketch == null &&
+        interaction?.dialog == null &&
+        this.host["studio/canAddContext"]
+          ? await app.request<([number, number] | null)[]>("ui.worldToScreen", { points: [point] })
+          : [];
+      if (!owns()) return;
+      onFaces(
+        anchor
+          ? {
+              key: mappedKey,
+              path: part.path,
+              references: this.mappedSelection,
+              anchor,
+            }
+          : undefined,
+      );
+    }
     const focused = this.touched;
     this.touched = false;
     const reply = await this.bridge.call<{

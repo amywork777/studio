@@ -1,6 +1,6 @@
 // @effect-diagnostics globalTimers:off - Capture is bounded in the standalone browser plugin.
 /** Capture the presented canvas, including native UI, without depending on WebGL buffer retention. */
-export async function captureCanvas(): Promise<string> {
+export async function captureCanvas(ink?: HTMLCanvasElement): Promise<string> {
   const canvas = document.getElementById("solidcraft_canvas") as HTMLCanvasElement;
   const stream = canvas.captureStream(10);
   const video = document.createElement("video");
@@ -23,6 +23,7 @@ export async function captureCanvas(): Promise<string> {
       image.width = Math.max(1, Math.round(canvas.width * scale));
       image.height = Math.max(1, Math.round(canvas.height * scale));
       image.getContext("2d")!.drawImage(video, 0, 0, image.width, image.height);
+      if (ink) image.getContext("2d")!.drawImage(ink, 0, 0, image.width, image.height);
       const png = image.toDataURL("image/png").split(",")[1]!;
       // Studio's MCP Apps transport caps an entire request at 256 KiB.
       if (png.length <= 230000) return png;

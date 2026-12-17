@@ -1,6 +1,6 @@
 import { snapshotCache } from "../workbench/solidcraft/nativeSnapshotCache";
 import { NativeRuntimeSlot } from "../workbench/solidcraft/NativeRuntimeSlot";
-import { registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
+import { flushNativeEdits, registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
 import { useScriptPart } from "../workbench/solidcraft/useScriptPart";
 import type { ScriptPart } from "../workbench/solidcraft/scriptPart";
 import { viewFailure, viewFailureRequest } from "../workbench/cadToolsCause";
@@ -138,6 +138,8 @@ export interface PluginViewFrameProps {
   readonly scriptPart?: ScriptPart | undefined;
   readonly nativeEditor?: boolean;
   readonly nativeLease?: number;
+  readonly onOpenCadViewer?: () => void;
+  readonly cadViewerError?: string;
   readonly contextTarget?: PluginViewTarget | undefined;
   /** Sends text to the thread as the user, after the user approves it. */
   readonly onSendMessage?: ((text: string) => Promise<void>) | undefined;
@@ -172,6 +174,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [loaded, setLoaded] = useState<Loaded>({ _tag: "loading" });
   const [generation, setGeneration] = useState(0);
+  const [viewerRefresh, setViewerRefresh] = useState(0);
   // Desktop: the staged URL; browser: the srcdoc. One of them, once ready.
   const [frame, setFrame] = useState<
     { readonly src: string; readonly origin: string } | { readonly srcdoc: string } | null
@@ -244,6 +247,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     argumentsKey,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Bumped by "Try again" to reopen.
     generation,
+    viewerRefresh,
   ]);
 
   // The document becomes a frame: staged on desktop, inline elsewhere.
@@ -305,7 +309,21 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     typeof launchToken === "string" && launchToken ? launchToken : null,
     props.front,
   );
-  const editLayout = viewerEditLayout(simple || part !== null);
+  const [cadViewerOwner, setCadViewerOwner] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState("");
+  const cadViewer = part !== null && cadViewerOwner === nativeOwner;
+  const nativeCovered = (part !== null && !cadViewer) || nativePending;
+  const openCadViewer = useStableCallback(async () => {
+    setSwitchError("");
+    try {
+      await flushNativeEdits(target.environmentId, target.threadId ?? "");
+      setViewerRefresh((value) => value + 1);
+      setCadViewerOwner(nativeOwner);
+    } catch (error) {
+      setSwitchError(error instanceof Error ? error.message : String(error));
+    }
+  });
+  const editLayout = viewerEditLayout(simple || (part !== null && !cadViewer));
   // Studio: where a reference opens this part's view (`workbench/references/viewerFocus.ts`), and
   // its script, where no feature of the part holds the cited line.
   const focus = useViewerFocus(props.focusPlace);
@@ -331,7 +349,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     working,
     openChatFile,
     viewerControls,
-    nativeCovered: part !== null || nativePending,
+    nativeCovered,
   };
   const latest = useRef(live);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed props and state to the long-lived MCP App host, which reads them asynchronously
@@ -422,6 +440,8 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
         "openai/modelContext": modelContext.current,
         "studio/editLayout": current.editLayout,
+        "studio/canAddContext":
+          current.props.front !== false && current.props.onAddContext !== undefined,
         "studio/nativeLease": current.props.nativeLease,
         "studio/nativeScope": JSON.stringify([
           (current.props.contextTarget ?? current.props.target).environmentId,
@@ -543,7 +563,10 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       },
       updateModelContext: async (context) => {
         const add = latest.current.props.onAddContext;
-        if (add === undefined) {
+        if (
+          add === undefined ||
+          (latest.current.props.nativeEditor && latest.current.props.front === false)
+        ) {
           throw new McpAppHostRefusal({ message: "Plugin views cannot add model context here." });
         }
         const content = context.content ?? [];
@@ -694,8 +717,18 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resends the host context to the view's frame when its theme, size, layout, focus ask or mouse changes
   useEffect(() => {
     hostRef.current?.updateHostContext();
+  }, [
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Context changes trigger a resend.
-  }, [theme, size, editLayout, focus, select, working, viewerControls, props.nativeLease]);
+    theme,
+    size,
+    editLayout,
+    focus,
+    select,
+    working,
+    viewerControls,
+    props.nativeLease,
+    props.front,
+  ]);
 
   const reload = () => {
     setClosed(false);
@@ -745,7 +778,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             // The desktop locks a view's frame to its original staging origin.
             // A newly staged document needs its own browsing context.
             key={"src" in frame ? frame.src : "inline"}
-            inert={part !== null || nativePending}
+            inert={nativeCovered}
             ref={frameRef}
             aria-label={target.title}
             className="block min-h-0 w-full flex-1 border-0"
@@ -756,7 +789,13 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         </>
       )}
       {!closed && (part || nativePending) && !props.nativeEditor ? (
-        <div className="absolute inset-0 z-10 flex flex-col bg-background">
+        <div
+          className={
+            cadViewer
+              ? "invisible absolute inset-0 pointer-events-none"
+              : "absolute inset-0 z-10 flex flex-col bg-background"
+          }
+        >
           <NativeRuntimeSlot
             owner={nativeOwner}
             contextTarget={target}
@@ -767,7 +806,9 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             onOpenFile={props.onOpenFile}
             focusPlace={props.focusPlace}
             editStateKey={props.editStateKey}
-            front={props.front}
+            front={cadViewer ? false : props.front}
+            onOpenCadViewer={() => void openCadViewer()}
+            cadViewerError={switchError}
             target={{
               environmentId: target.environmentId,
               threadId: target.threadId,
@@ -781,6 +822,16 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
           />
         </div>
       ) : null}
+      {cadViewer && !closed && (
+        <Button
+          size="xs"
+          variant="secondary"
+          className="absolute bottom-2 right-2 z-10"
+          onClick={() => setCadViewerOwner(null)}
+        >
+          Back to SolidCraft
+        </Button>
+      )}
       {!closed && nativePending && !props.nativeEditor ? (
         <div
           aria-busy="true"

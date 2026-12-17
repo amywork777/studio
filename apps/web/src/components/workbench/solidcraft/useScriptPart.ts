@@ -42,7 +42,11 @@ export function useScriptPart(
   );
   const { environmentId, threadId, pluginId, server } = target;
   const hasNote = !!note;
-  const intent = manual && hasNote && pluginId === TEXT_TO_CAD;
+  const intent =
+    manual &&
+    hasNote &&
+    pluginId === TEXT_TO_CAD &&
+    (target.tool === "cad_open" || target.tool === "cad_show");
   const model = observed?.owner === owner ? observed.model : initialScriptSource(target);
   const file = intent && (initialScriptSource(target) !== null || editable === true) ? model : null;
   const setModel = (model: string | null) => setObserved({ owner, model });

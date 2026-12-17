@@ -1,6 +1,7 @@
 import { observeResize } from "~/lib/observeResize";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "../../ui/button";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
 import { nativeHostSnapshot, setNativeHostFlush, subscribeNativeHost } from "./nativeHostStore";
 
@@ -130,6 +131,21 @@ export function NativeRuntimeHost() {
         contextTarget={lease?.props.contextTarget ?? lease?.props.target}
         front={shown}
       />
+      {shown && lease?.props.onOpenCadViewer && (
+        <Button
+          size="xs"
+          variant="secondary"
+          className="absolute bottom-2 right-2"
+          onClick={lease.props.onOpenCadViewer}
+        >
+          Studio CAD Viewer
+        </Button>
+      )}
+      {shown && lease?.props.cadViewerError && (
+        <p role="alert" className="absolute bottom-10 right-2 bg-background p-2">
+          {lease.props.cadViewerError}
+        </p>
+      )}
     </div>,
     document.body,
   );

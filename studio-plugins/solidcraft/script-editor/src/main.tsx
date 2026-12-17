@@ -11,7 +11,8 @@ import {
   type ParameterReconciliation,
 } from "../../../../apps/web/src/components/workbench/solidcraft/reconcileNative";
 import { Workspace } from "./workspace";
-import { StudioContext } from "./studioContext";
+import { NativeFaceTools } from "./nativeFaceTools";
+import { StudioContext, type NativeFaceContext } from "./studioContext";
 
 const bridge = createBridge();
 const workspace = new Workspace(bridge);
@@ -30,6 +31,7 @@ let error = "";
 let failedNativeRevision: string | undefined;
 let parameterReconciliation: ParameterReconciliation | undefined;
 let lease: number | undefined;
+let faceContext: NativeFaceContext | undefined;
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
 // Enter was pressed, even when a poll is already reloading a newer version.
@@ -49,6 +51,7 @@ function enqueue(operation: () => Promise<void>) {
 
 function Editor() {
   const message = error || notice;
+  const activeFaceKey = faceContext?.key;
   return (
     <main>
       <section
@@ -58,6 +61,15 @@ function Editor() {
       >
         <canvas id="solidcraft_canvas" tabIndex={0} />
       </section>
+      {!busy && faceContext && (
+        <NativeFaceTools
+          key={faceContext.key}
+          face={faceContext}
+          bridge={bridge}
+          app={app}
+          owns={() => faceContext?.key === activeFaceKey}
+        />
+      )}
       {message && (
         <div className="notice" role={error ? "alert" : "status"}>
           <span>{message}</span>
@@ -322,7 +334,11 @@ async function poll() {
       await checkNative(part);
       if (!owns()) return;
       try {
-        await studio.sync(app, part, busy);
+        await studio.sync(app, part, busy, (faces) => {
+          if (JSON.stringify(faces) === JSON.stringify(faceContext)) return;
+          faceContext = faces;
+          render();
+        });
       } catch (e) {
         console.warn("[SolidCraft] Studio context sync failed", e);
       }
@@ -362,6 +378,7 @@ async function boot() {
     studio.context(next);
     if (next["studio/nativeLease"] === lease) return;
     lease = next["studio/nativeLease"];
+    faceContext = undefined;
     scope = next["studio/nativeScope"] ?? "";
     busy = true;
     render();
