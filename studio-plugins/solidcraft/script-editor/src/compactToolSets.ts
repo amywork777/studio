@@ -34,19 +34,19 @@ export const compactToolSets: Record<CompactWorkspace, readonly CompactTool[]> =
     ["Base View", "drawing.view.base.planned", "drawing_base_view"],
     ["Section", "drawing.view.section.planned", "drawing_section_view"],
     ["Detail", "drawing.view.detail.planned", "drawing_detail_view"],
-    ["Break", "drawing.view.break", "drawing_view_break"],
     ["Dimension", "drawing.dimension", "drawing_dimension"],
     ["Note", "drawing.note", "drawing_note"],
+    ["Break", "drawing.view.break", "drawing_view_break"],
     ["Center Mark", "drawing.centre_mark", "drawing_centre_mark"],
   ],
   rendering: [
     ["Materials", "render.library.appearance.apply", "appearance"],
     ["Environment", "render.library.environment.apply", "settings"],
+    ["Quality", "render.quality.prepare", "settings"],
+    ["Render", "render.start", "render_image"],
     ["Background", "render.stage.backdrop", "render_scene"],
     ["Light Rigs", "render.library.studio.prepare", "inspect"],
-    ["Quality", "render.quality.prepare", "settings"],
     ["Effects", "render.effects.describe", "camera"],
-    ["Render", "render.start", "render_image"],
   ],
   surfacing: [
     sketch,
@@ -60,20 +60,20 @@ export const compactToolSets: Record<CompactWorkspace, readonly CompactTool[]> =
   sheetMetal: [
     sketch,
     ["Flange", "sheet.flange", "flange"],
-    ["Hem", "sheet.hem", "hem"],
     ["Fold", "sheet.fold", "fold"],
-    ["Tab", "sheet.tab", "sheet_tab"],
     ["Unfold", "sheet.unfold", "unfold"],
     ["Flat Pattern", "sheet.flat_pattern", "flat"],
+    ["Hem", "sheet.hem", "hem"],
+    ["Tab", "sheet.tab", "sheet_tab"],
   ],
   weldments: [
     sketch,
     ["Frame", "frame.member", "frame_member"],
     ["Weld", "weld.create", "weld"],
-    ["End Cap", "frame.end_cap", "end_cap"],
-    ["Plate", "frame.plate", "frame_plate"],
     ["Gusset", "frame.gusset", "gusset"],
     ["Trim", "frame.trim", "frame_trim"],
+    ["End Cap", "frame.end_cap", "end_cap"],
+    ["Plate", "frame.plate", "frame_plate"],
   ],
   plastic: [
     ["Boss", "plastic.boss", "boss"],
@@ -92,3 +92,9 @@ export const compactToolSets: Record<CompactWorkspace, readonly CompactTool[]> =
     ["Redo Form Edit", "form.prototype.redo", "redo"],
   ],
 };
+
+export function compactToolbar(workspace: CompactWorkspace) {
+  const primaryCount = workspace === "rendering" || workspace === "forms" ? 4 : 5;
+  const tools = compactToolSets[workspace];
+  return { primary: tools.slice(0, primaryCount), overflow: tools.slice(primaryCount) };
+}

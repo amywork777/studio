@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { compactWorkspaces, type CompactWorkspace } from "./compactWorkspaces";
-import { compactToolSets } from "./compactToolSets";
+import { compactToolbar } from "./compactToolSets";
 import type { SolidCraft } from "./runtime";
 
 const fallbackIcons: Record<string, LucideIcon> = {
@@ -62,6 +62,7 @@ export function CompactTools({
   switchWorkspace,
   paletteVersion,
   start,
+  showPreview,
   showPanel,
   onError,
 }: {
@@ -71,12 +72,15 @@ export function CompactTools({
   switchWorkspace: (workspace: CompactWorkspace) => Promise<unknown>;
   paletteVersion: string;
   start: (command: string) => Promise<unknown>;
+  showPreview: () => Promise<unknown>;
   showPanel: (panel: "showBrowser" | "showTimeline") => Promise<unknown>;
   onError: (error: unknown) => void;
 }) {
   const icon = (name: string, fallback: LucideIcon = Box) => (
     <ToolIcon key={paletteVersion} name={name} fallback={fallback} app={app} dark={dark} />
   );
+  const { primary, overflow } = compactToolbar(workspace);
+  const rendering = workspace === "rendering";
   return (
     <div
       className="compact-tools"
@@ -84,7 +88,7 @@ export function CompactTools({
       role="group"
       aria-label="Common SolidCraft tools"
     >
-      {compactToolSets[workspace].map(([label, command, artwork]) => (
+      {primary.map(([label, command, artwork]) => (
         <button
           type="button"
           className="compact-tool"
@@ -96,15 +100,26 @@ export function CompactTools({
           <span>{label}</span>
         </button>
       ))}
-      <button
-        type="button"
-        className="compact-tool"
-        aria-label="Feature tree"
-        onClick={() => void showPanel("showBrowser").catch(onError)}
-      >
-        {icon("folder", Folder)}
-        <span>Tree</span>
-      </button>
+      {rendering ? (
+        <button
+          type="button"
+          className="compact-tool"
+          onClick={() => void showPreview().catch(onError)}
+        >
+          {icon("render_scene", Box)}
+          <span>Preview</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="compact-tool"
+          aria-label="Feature tree"
+          onClick={() => void showPanel("showBrowser").catch(onError)}
+        >
+          {icon("folder", Folder)}
+          <span>Tree</span>
+        </button>
+      )}
       <details>
         <summary className="compact-tool" aria-label="More tools">
           {icon("list", ChevronDown)}
@@ -129,6 +144,18 @@ export function CompactTools({
               ))}
             </select>
           </label>
+          {overflow.map(([label, command, artwork]) => (
+            <button
+              key={command}
+              type="button"
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                void start(command).catch(onError);
+              }}
+            >
+              {icon(artwork, fallbackIcons[artwork])} {label}
+            </button>
+          ))}
           <button
             type="button"
             onClick={(event) => {
@@ -138,15 +165,17 @@ export function CompactTools({
           >
             {icon("zoom", Search)} Search all tools
           </button>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.currentTarget.closest("details")!.open = false;
-              void showPanel("showTimeline").catch(onError);
-            }}
-          >
-            {icon("timeline_1d", Clock)} History
-          </button>
+          {!rendering && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                void showPanel("showTimeline").catch(onError);
+              }}
+            >
+              {icon("timeline_1d", Clock)} History
+            </button>
+          )}
         </div>
       </details>
     </div>

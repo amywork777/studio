@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { compactToolSets } from "./compactToolSets";
+import { compactToolbar, compactToolSets } from "./compactToolSets";
 import { compactWorkspaceForTab, compactWorkspaces } from "./compactWorkspaces";
 
 it("follows native workspace tabs without losing the tool set for shared tabs", () => {
@@ -24,4 +24,19 @@ it("has six to nine distinct native commands with artwork per workspace", () => 
       tools.every(([label, command, artwork]) => label && command.includes(".") && artwork),
     ).toBe(true);
   }
+});
+
+it("keeps the narrow toolbar short and leaves the remaining native tools in More", () => {
+  for (const workspace of Object.keys(compactToolSets) as (keyof typeof compactToolSets)[]) {
+    const { primary, overflow } = compactToolbar(workspace);
+    expect(primary.length).toBeGreaterThanOrEqual(4);
+    expect(primary.length).toBeLessThanOrEqual(5);
+    expect([...primary, ...overflow]).toEqual(compactToolSets[workspace]);
+  }
+  expect(compactToolbar("rendering").primary.map(([label]) => label)).toEqual([
+    "Materials",
+    "Environment",
+    "Quality",
+    "Render",
+  ]);
 });

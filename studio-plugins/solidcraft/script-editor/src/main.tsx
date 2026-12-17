@@ -43,9 +43,21 @@ let lease: number | undefined;
 let faceContext: NativeFaceContext | undefined;
 let presentation: "narrow" | "full" = "full";
 let compactWorkspace: CompactWorkspace = "part";
+let narrowRender = false;
 let expandedLayout:
   | (Awaited<ReturnType<typeof panelVisibility>> & { ribbonTabsOnly: boolean })
   | undefined;
+
+function renderPreview(on: boolean) {
+  return app.request("engine.execute", { command: "view.render_focus", params: { on } });
+}
+
+async function updateNarrowRender() {
+  const next = presentation === "narrow" && compactWorkspace === "rendering";
+  if (next === narrowRender) return;
+  await renderPreview(next);
+  narrowRender = next;
+}
 
 async function refreshCompactWorkspace() {
   const current = compactWorkspace;
@@ -57,6 +69,7 @@ async function refreshCompactWorkspace() {
   const next = compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
   if (next !== compactWorkspace) {
     compactWorkspace = next;
+    await updateNarrowRender();
     render();
   }
 }
@@ -79,6 +92,7 @@ async function applyPresentation() {
   await app.request("ui.set", narrow ? { showBrowser: false, showTimeline: false } : panels);
   if (narrow) await refreshCompactWorkspace();
   else expandedLayout = undefined;
+  await updateNarrowRender();
 }
 
 // The edit service accepts one operation at a time. Keep the revision displayed when
@@ -110,11 +124,14 @@ function Editor() {
           switchWorkspace={async (next) => {
             await app.request("ui.set", { tab: compactWorkspaces[next].tab });
             compactWorkspace = next;
+            await updateNarrowRender();
             render();
           }}
           paletteVersion={appliedTheme}
-          start={(command) => {
+          showPreview={() => renderPreview(true)}
+          start={async (command) => {
             document.getElementById("solidcraft_canvas")?.focus({ preventScroll: true });
+            if (narrowRender && command !== "render.start") await renderPreview(false);
             return command === "ui.palette"
               ? app.request("ui.palette")
               : app.request("ui.start", { command });
@@ -256,7 +273,7 @@ async function load(next: ScriptSnapshot, force = false) {
   baseline = loaded.baseline;
   parameterReconciliation = undefined;
   if (!loaded.hit) await app.request("ui.camera", camera);
-  if (presentation === "narrow") await applyPresentation();
+  await applyPresentation();
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
   failedNativeRevision = undefined;
