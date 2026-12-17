@@ -3,7 +3,9 @@ import "~/index.css";
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { createRef } from "react";
 
+import { TabOverflowMenu } from "./TabStripExtras";
 import { setStudioInterface } from "./studioInterface";
 import { useTabLayout } from "./tabLayout";
 import themeCss from "../../../../../brand/theme.css?raw";
@@ -92,6 +94,43 @@ function setup(width: number) {
 }
 
 describe("Studio's tab strip", () => {
+  it("keeps the all-tabs button one width as the hidden count changes", async () => {
+    const list = createRef<HTMLDivElement>();
+    const view = (width: number) => (
+      <div>
+        <div ref={list} style={{ width, display: "flex", overflow: "hidden" }}>
+          {TABS.map((tab) => (
+            <div key={tab.id} data-tab-surface={tab.id} style={{ width: 80, flexShrink: 0 }}>
+              {tab.id}
+            </div>
+          ))}
+        </div>
+        <TabOverflowMenu
+          list={list}
+          surfaces={TABS}
+          titleOf={(tab) => tab.id}
+          onActivate={vi.fn()}
+          onClose={vi.fn()}
+          onContextMenu={vi.fn()}
+        />
+      </div>
+    );
+    await using screen = await render(view(500));
+    await expect
+      .element(screen.getByRole("button", { name: "All tabs", exact: true }))
+      .toBeVisible();
+    const button = screen.container.querySelector<HTMLElement>("[data-tab-overflow]")!;
+    const width = button.getBoundingClientRect().width;
+    await screen.rerender(view(100));
+    await expect.element(screen.getByRole("button", { name: "3 more tabs" })).toBeVisible();
+    expect(button.getBoundingClientRect().width).toBe(width);
+    await screen.rerender(view(500));
+    await expect
+      .element(screen.getByRole("button", { name: "All tabs", exact: true }))
+      .toBeVisible();
+    expect(button.getBoundingClientRect().width).toBe(width);
+  });
+
   it("draws every file tab one width, the tab in front too, so a press never moves a tab", async () => {
     const { style, host } = setup(900);
     await using screen = await render(host(<RightPanelTabs {...props(vi.fn())} />));

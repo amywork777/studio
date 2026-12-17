@@ -60,8 +60,7 @@ export function TabHoverCard(props: {
 }
 
 /**
- * Studio: "N more", at the tab strip's end while it scrolls, listing the tabs out of sight (cut
- * by an edge too) to bring one to the front. Counted again as the strip scrolls or resizes.
+ * Studio's all-tabs menu counts tabs out of sight, including those cut by an edge.
  */
 export function TabOverflowMenu(props: {
   readonly list: RefObject<HTMLElement | null>;
@@ -116,7 +115,18 @@ export function TabOverflowMenu(props: {
           />
         }
       >
-        {out.length ? gt("{count} more", { count: out.length }) : gt("All tabs")}
+        {/* Reserve both labels so the hidden count cannot resize the strip it measures. */}
+        <span className="grid tabular-nums">
+          <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+            {gt("All tabs")}
+          </span>
+          <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+            {gt("{count} more", { count: surfaces.length })}
+          </span>
+          <span className="col-start-1 row-start-1">
+            {out.length ? gt("{count} more", { count: out.length }) : gt("All tabs")}
+          </span>
+        </span>
         <ChevronDown className="size-3" aria-hidden="true" />
       </MenuTrigger>
       <MenuPopup align="end" side="bottom" sideOffset={6}>
