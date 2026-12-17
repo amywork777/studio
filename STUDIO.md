@@ -279,7 +279,13 @@ own (`node_modules/.bin/vpr`, which setup installs; `run-studio.sh` puts it on t
 ```sh
 TEXT_TO_CAD_DEV=1 vpr studio            # server and web
 TEXT_TO_CAD_DEV=1 vpr studio:desktop    # the Electron app (what run-studio.sh runs)
+TEXT_TO_CAD_DEV=1 node scripts/studio.ts start:desktop   # the Electron app, built first
 ```
+
+`start:desktop` builds the app and opens it as a person uses it: one window, no DevTools, no Vite
+server and no dev runner. The dev runner stops all of Studio when its processes pass half of RAM
+(at most 16 GiB), and a large CAD job can pass that. Use it where Studio has no packaged app, as on
+Linux, or for long work.
 
 `scripts/studio.ts` reads the checkout as a plugin marketplace and turns its `text-to-cad` plugin on
 at first start, brands the app from `brand/`, and keeps state in `~/.text-to-cad-studio` (never in
