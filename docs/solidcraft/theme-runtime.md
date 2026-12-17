@@ -1,0 +1,5 @@
+# Studio canvas typeface
+
+Run `scripts/studio-solidcraft-web.sh` with the SolidCraft checkout that matches the installed OCCT CLI. The build needs Rust’s `wasm32-unknown-unknown` target and the `wasm-bindgen` CLI version pinned in SolidCraft’s `Cargo.lock` on `PATH`. The script applies Studio’s web renderer patch in a detached checkout and builds the runtime. Reopen the editor after installing. For an isolated Electron check, set `STUDIO_SOLIDCRAFT_WEB_DIR` to the same directory for both the build and the app launch.
+
+The browser paints the glyph coverage using Studio’s font stack, including the macOS system font. SolidCraft keeps its own shaping, advances, bitmap bearings, hit targets, caret metrics, and clip rectangles. The replacement goes into the original glyph-atlas slot instead of creating a second text layer. Glyphs whose source character or browser bitmap cannot be resolved keep their native rendering. Changing Studio’s configured font takes effect when the editor runtime is reopened.

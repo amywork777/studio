@@ -64,7 +64,7 @@ function Editor() {
       >
         <canvas id="solidcraft_canvas" tabIndex={0} />
       </section>
-      {!busy && part && (
+      {!busy && part && !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
         <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
       )}
       {!busy && part && <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} />}
@@ -126,6 +126,8 @@ function theme(context: HostContext) {
   nativeTheme = studioNativeTheme(context);
   ribbonFont = context.styles?.variables?.["--font-sans"] ?? "system-ui, sans-serif";
   document.documentElement.dataset.theme = context.theme ?? "dark";
+  // Keep the atlas on one face until the runtime is reopened.
+  document.documentElement.dataset.studioCanvasFont ??= ribbonFont;
   for (const [key, value] of Object.entries(context.styles?.variables ?? {}))
     document.documentElement.style.setProperty(key, value);
 }

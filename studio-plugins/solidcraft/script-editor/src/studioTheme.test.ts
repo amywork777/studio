@@ -7,12 +7,15 @@ it("maps the live Studio chrome palette while keeping CAD pick colors", () => {
     styles: {
       variables: {
         "--color-background-primary": "#222234",
+        "--color-background-secondary": "#2d2d39",
         "--color-ring-primary": "#abcdff",
         "--border-radius-md": "0.5rem",
       },
     },
   });
-  expect(theme.colors.app_bar).toBe("#222234");
+  expect(theme.colors.app_bar).toBe("#2d2d39");
+  expect(theme.colors.dialog_bg).toBe(theme.colors.toolbar);
+  expect(theme.colors.control_fill).toBe("#222234");
   expect(theme.colors.accent).toBe("#abcdff");
   expect(theme.colors.selected_ink).toBe("#fafafa");
   expect(theme.colors.sel_edge).toBe("#3b8cf0");

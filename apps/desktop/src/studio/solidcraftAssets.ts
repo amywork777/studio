@@ -22,7 +22,8 @@ export const SOLIDCRAFT_ASSET_PRIVILEGES = {
 
 /** Only public, installed runtime bytes: no project paths, documents, tokens or file browsing. */
 export function solidcraftAssetServer(
-  root = NodePath.join(NodeOS.homedir(), ".local/share/studio/solidcraft-occt/web"),
+  root = process.env.STUDIO_SOLIDCRAFT_WEB_DIR?.trim() ||
+    NodePath.join(NodeOS.homedir(), ".local/share/studio/solidcraft-occt/web"),
 ) {
   const files = [
     NodePath.join(root, "solidcraft.js"),

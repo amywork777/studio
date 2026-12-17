@@ -1,0 +1,195 @@
+diff --git a/vendor/egui/crates/eframe/src/web/app_runner.rs b/vendor/egui/crates/eframe/src/web/app_runner.rs
+index 986a554ee2..ed21bf266a 100644
+--- a/vendor/egui/crates/eframe/src/web/app_runner.rs
++++ b/vendor/egui/crates/eframe/src/web/app_runner.rs
+@@ -48,6 +48,14 @@ impl AppRunner {
+     ) -> Result<Self, String> {
+         let egui_ctx = egui::Context::default();
+         egui_ctx.add_glyph_rasterizer(super::canvas_glyphs::glyph_rasterizer());
++        if canvas.id() == "solidcraft_canvas"
++            && let Some(root) = web_sys::window().and_then(|window| window.document())
++                .and_then(|document| document.document_element())
++            && root.has_attribute("data-studio-canvas-font")
++        {
++            egui::epaint::text::install_bitmap_painter(super::canvas_glyphs::paint_studio_glyph);
++            let _ = root.set_attribute("data-studio-font-rasterizer", "active");
++        }
+
+         #[allow(clippy::allow_attributes, unused_assignments)]
+         #[cfg(feature = "glow")]
+diff --git a/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs b/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs
+index ee9b11a9db..86aa0aa1b3 100644
+--- a/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs
++++ b/vendor/egui/crates/eframe/src/web/canvas_glyphs.rs
+@@ -268,3 +268,78 @@ pub(super) fn glyph_rasterizer() -> GlyphRasterizer {
+         })
+     })
+ }
++
++/// Fill the native glyph's existing ink box with the browser's Studio face.
++/// Font choice here never affects layout, shaping, or caret/selection metrics.
++pub(super) fn paint_studio_glyph(
++    character: char,
++    size: f32,
++    weight: f32,
++    bitmap: &mut GlyphBitmap,
++) -> Option<()> {
++    if character.is_whitespace() || character.is_control() {
++        return None;
++    }
++    let window = web_sys::window()?;
++    let root = window.document()?.document_element()?;
++    let family = root.get_attribute("data-studio-canvas-font")?;
++    if family.is_empty() {
++        return None;
++    }
++    let font = format!("{weight:.0} {size}px {family}");
++    let [width, height] = bitmap.image.size;
++    // One-pixel glyphs and texture sentinels already have their native coverage.
++    if width < 2 || height < 2 {
++        return None;
++    }
++    CANVAS_GLYPHS.with(|state| {
++        let mut state = state.borrow_mut();
++        if state.is_none() {
++            *state = CanvasGlyphs::new();
++        }
++        let state = state.as_mut()?;
++        let text = character.to_string();
++        let drawn = state.draw(&text, &font, "white", 0.0)?;
++        if state.is_tofu(&drawn, &font, 0.0) {
++            return None;
++        }
++        let right = drawn.advance;
++        if right <= 0.0 {
++            return None;
++        }
++        let mut bounds = (drawn.width as usize, drawn.height as usize, 0, 0);
++        for (i, rgba) in drawn.rgba.chunks_exact(4).enumerate() {
++            if rgba[3] != 0 {
++                let (x, y) = (i % drawn.width as usize, i / drawn.width as usize);
++                bounds.0 = bounds.0.min(x);
++                bounds.1 = bounds.1.min(y);
++                bounds.2 = bounds.2.max(x + 1);
++                bounds.3 = bounds.3.max(y + 1);
++            }
++        }
++        let (left, top, right, bottom) = bounds;
++        if right <= left || bottom <= top {
++            return None;
++        }
++        // Resample browser coverage into the exact native bitmap rectangle.
++        for y in 0..height {
++            for x in 0..width {
++                let sx = left as f64 + (x as f64 + 0.5) * (right - left) as f64 / width as f64 - 0.5;
++                let sy = top as f64 + (y as f64 + 0.5) * (bottom - top) as f64 / height as f64 - 0.5;
++                let alpha_at = |x: i32, y: i32| {
++                    if x < 0 || y < 0 || x >= drawn.width as i32 || y >= drawn.height as i32 {
++                        return 0.0;
++                    }
++                    drawn.rgba[(y as usize * drawn.width as usize + x as usize) * 4 + 3] as f64
++                };
++                let (x0, y0) = (sx.floor() as i32, sy.floor() as i32);
++                let (dx, dy) = (sx.fract().rem_euclid(1.0), sy.fract().rem_euclid(1.0));
++                let a = alpha_at(x0, y0) * (1.0 - dx) + alpha_at(x0 + 1, y0) * dx;
++                let b = alpha_at(x0, y0 + 1) * (1.0 - dx) + alpha_at(x0 + 1, y0 + 1) * dx;
++                bitmap.image.pixels[y * width + x] =
++                    egui::Color32::from_white_alpha((a * (1.0 - dy) + b * dy).round() as u8);
++            }
++        }
++        Some(())
++    })
++}
+diff --git a/vendor/egui/crates/epaint/src/text/font_face.rs b/vendor/egui/crates/epaint/src/text/font_face.rs
+index d0666592ce..38149b4e31 100644
+--- a/vendor/egui/crates/epaint/src/text/font_face.rs
++++ b/vendor/egui/crates/epaint/src/text/font_face.rs
+@@ -338,6 +338,8 @@ pub struct FontFace {
+     /// Only depends on the font's charmap + `FontTweak`. A miss means the char
+     /// is not in this face's repertoire and the fallback chain should be tried.
+     glyph_id_cache: HashMap<char, GlyphIdResolution>,
++    #[cfg(target_arch = "wasm32")]
++    bitmap_characters: Option<HashMap<GlyphId, char>>,
+
+     /// Location-dependent: `(char, LocationHash) → unscaled advance width`.
+     ///
+@@ -418,6 +420,8 @@ impl FontFace {
+             subpixel_binning,
+             shaper_data,
+             glyph_id_cache: Default::default(),
++            #[cfg(target_arch = "wasm32")]
++            bitmap_characters: None,
+             advance_width_cache: Default::default(),
+         })
+     }
+@@ -669,8 +673,28 @@ impl FontFace {
+         bin: SubpixelBin,
+     ) -> Option<GlyphBitmap> {
+         let hinting_target = self.tweak.hinting_target.into();
+-        self.font
+-            .rasterize_glyph(metrics, glyph_id, bin, hinting_target)
++        let mut bitmap = self.font.rasterize_glyph(metrics, glyph_id, bin, hinting_target)?;
++        #[cfg(target_arch = "wasm32")]
++        if !bitmap.is_color
++            && let Some(paint) = super::glyph_rasterizer::bitmap_painter()
++        {
++            let characters = self.bitmap_characters.get_or_insert_with(|| {
++                let mut characters = HashMap::default();
++                for (codepoint, id) in self.font.borrow_dependent().charmap.mappings() {
++                    if let Some(character) = char::from_u32(codepoint) {
++                        characters.entry(id).or_insert(character);
++                    }
++                }
++                characters
++            });
++            if let Some(&character) = characters.get(&glyph_id) {
++                let weight = self.tweak.coords.as_ref().iter()
++                    .find_map(|(tag, weight)| (tag == &font_types::Tag::new(b"wght")).then_some(*weight))
++                    .unwrap_or(400.0);
++                let _ = paint(character, metrics.scale, weight, &mut bitmap);
++            }
++        }
++        Some(bitmap)
+     }
+ }
+
+diff --git a/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs b/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs
+index bae08e865e..1e5587b10d 100644
+--- a/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs
++++ b/vendor/egui/crates/epaint/src/text/glyph_rasterizer.rs
+@@ -5,6 +5,24 @@ use crate::{
+     text::{FontFamily, FontPriority},
+ };
+
++/// A paint-only replacement for an installed glyph. Its atlas dimensions,
++/// bearing and advance remain those of the original font.
++#[cfg(target_arch = "wasm32")]
++type BitmapPainter = fn(char, f32, f32, &mut GlyphBitmap) -> Option<()>;
++
++#[cfg(target_arch = "wasm32")]
++static BITMAP_PAINTER: std::sync::OnceLock<BitmapPainter> = std::sync::OnceLock::new();
++
++#[cfg(target_arch = "wasm32")]
++pub fn install_bitmap_painter(painter: BitmapPainter) {
++    let _ = BITMAP_PAINTER.set(painter);
++}
++
++#[cfg(target_arch = "wasm32")]
++pub(super) fn bitmap_painter() -> Option<BitmapPainter> {
++    BITMAP_PAINTER.get().copied()
++}
++
+ /// Input to a [`GlyphRasterizer`].
+ pub struct GlyphRasterizerRequest<'a> {
+     /// The grapheme cluster to rasterize.
+diff --git a/vendor/egui/crates/epaint/src/text/mod.rs b/vendor/egui/crates/epaint/src/text/mod.rs
+index 2d188fd295..b89a1bcfa2 100644
+--- a/vendor/egui/crates/epaint/src/text/mod.rs
++++ b/vendor/egui/crates/epaint/src/text/mod.rs
+@@ -79,3 +79,6 @@ impl Default for TextOptions {
+         }
+     }
+ }
++
++#[cfg(target_arch = "wasm32")]
++pub use glyph_rasterizer::install_bitmap_painter;
