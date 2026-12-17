@@ -146,3 +146,113 @@ section[aria-busy="true"]::after {
   white-space: nowrap;
   padding: 4px;
 }
+
+main {
+  padding-block: 38px 42px;
+}
+main > section {
+  position: relative;
+}
+.studio-cad-tools {
+  --nx-blue: var(--accent);
+  --nx-line: var(--panel);
+  position: absolute;
+  inset: 0 0 auto;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.studio-cad-tools button {
+  flex: none;
+  gap: 4px;
+  padding: 4px 6px;
+  font-weight: 500;
+}
+.studio-cad-tools svg {
+  width: 20px;
+  height: 20px;
+}
+.studio-cube {
+  position: absolute;
+  top: 74px;
+  right: 9px;
+  width: 100px;
+  height: 100px;
+  pointer-events: none;
+  --background: var(--panel);
+  --foreground: var(--text);
+  --cube-base: 94%;
+  --cube-turn: 5%;
+  --cube-bevel: 90%;
+  --cube-active: 82%;
+}
+:root[data-theme="dark"] .studio-cube {
+  --cube-base: 72%;
+  --cube-turn: -8%;
+  --cube-bevel: 78%;
+  --cube-active: 58%;
+}
+.studio-cube [data-view-cube] {
+  position: absolute;
+}
+.studio-cube [data-cad-view-cube] {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.studio-cube svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.studio-cube [role="button"] {
+  cursor: pointer;
+}
+.studio-cube [role="button"]:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.studio-command {
+  position: absolute;
+  bottom: 5px;
+  left: 7px;
+  display: flex;
+  align-items: center;
+  width: min(272px, calc(100% - 145px));
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+}
+.studio-command:focus-within {
+  border-color: var(--accent);
+}
+.studio-command input {
+  height: 25px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+}
+.studio-command button {
+  padding: 2px 5px;
+}
+.studio-control-error {
+  position: absolute;
+  bottom: 46px;
+  left: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}

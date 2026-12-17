@@ -9,7 +9,7 @@ const SELECTION = "#3b8cf0";
 const HIGHLIGHT = "#8dc5ff";
 
 export function studioNativeTheme(context: HostContext) {
-  const base = context.theme === "light" ? "light" : "dark";
+  const base: "dark" | "light" = context.theme === "light" ? "light" : "dark";
   const viewport = VIEWPORT[base];
   const vars = context.styles?.variables;
   const color = (token: string, light: string, dark: string) => {
@@ -47,6 +47,11 @@ export function studioNativeTheme(context: HostContext) {
       form_ink: text,
       form_dim: muted,
       form_primary: focus,
+      dialog_body: panel,
+      dialog_footer: raised,
+      dialog_rule: border,
+      control_fill: canvas,
+      control_border: border,
       dialog_label: text,
       hover: raised,
       icon: muted,
@@ -61,6 +66,10 @@ export function studioNativeTheme(context: HostContext) {
       hover_edge: HIGHLIGHT,
       hover_edge_lit: HIGHLIGHT,
       body_selected: HIGHLIGHT,
+    },
+    borders: {
+      container: { width: 1, color: border },
+      control: { width: 1, color: border },
     },
     radii: { radius_md: medium, radius_sm: Math.max(0, medium - 4), control_radius: medium },
     icon_palette: {
