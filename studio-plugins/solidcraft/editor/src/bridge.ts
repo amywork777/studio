@@ -6,6 +6,8 @@
  */
 
 export interface HostContext {
+  readonly "studio/editLayout"?: "manual" | "ai";
+  readonly "studio/working"?: { readonly working: true } | null;
   readonly "studio/nativeLease"?: number;
   readonly "studio/nativeScope"?: string;
   readonly "studio/focus"?: { path: string; line: number; nonce: number } | null;

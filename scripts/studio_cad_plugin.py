@@ -198,7 +198,17 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
         shutil.rmtree(plugin)
     shutil.copytree(checkout / "skills", plugin / "skills", ignore=IGNORED)
     for skill in sorted(plugin.glob("skills/*/SKILL.md")):
-        skill.write_text(studio_skill(skill.read_text(encoding="utf-8")), encoding="utf-8")
+        text = studio_skill(skill.read_text(encoding="utf-8"))
+        if skill.parent.name == "engineering-drawing":
+            text += (
+                "\n## Editable views in Studio\n\n"
+                "When the user wants this drawing in SolidCraft, also call "
+                "`solidcraft.create_native_drawing` with the built model's document ID and a new drawing "
+                "name. It appears in the source part’s Drawing workspace. This creates nominal "
+                "editable views from the same model. Keep the Python drawing and PDF for the confirmed "
+                "dimensions, tolerances, notes, and callouts. Do not imply those annotations were copied.\n"
+            )
+        skill.write_text(text, encoding="utf-8")
     manifest = json.loads((checkout / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
     manifest["version"] = version
     manifest["mcpServers"] = "./codex.mcp.json"

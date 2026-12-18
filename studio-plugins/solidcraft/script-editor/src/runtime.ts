@@ -4,6 +4,7 @@ import { editorLaunchUrl } from "../../../../apps/web/src/components/workbench/s
 import type { Bridge } from "../../editor/src/bridge";
 
 export interface SolidCraft {
+  toolbarIcon?(name: string, dark: boolean, size: number): Uint8Array;
   finishStartupFrames?(): void;
   beginNativeLoad?(): void;
   request<T>(method: string, params?: Record<string, unknown>): Promise<T>;
@@ -94,8 +95,10 @@ export async function start(bridge: Bridge): Promise<SolidCraft> {
   const glue = await glueResponse.blob();
   timing.glueReady = performance.now();
   const url = URL.createObjectURL(glue);
+  let toolbarIcon: SolidCraft["toolbarIcon"];
   try {
-    const { default: init } = await import(url);
+    const { default: init, studio_toolbar_icon } = await import(url);
+    toolbarIcon = studio_toolbar_icon;
     timing.wasmInitStart = performance.now();
     const response = installed
       ? await fetch(`${installed}solidcraft.wasm`)
@@ -139,6 +142,7 @@ export async function start(bridge: Bridge): Promise<SolidCraft> {
   timing.runtimeReady = performance.now();
   const native = window.solidcraft;
   return {
+    ...(toolbarIcon ? { toolbarIcon } : {}),
     beginNativeLoad() {
       stopFrameRace = raceStartupFrames(window);
     },

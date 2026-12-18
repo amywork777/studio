@@ -306,6 +306,55 @@ def replay_parameter(design, name, expression=None):
         return json.loads(result.read_text(encoding="utf-8"))
 
 
+def create_drawing(document, name):
+    """Add a nominal drawing to the current source-backed SolidCraft design."""
+    from cad.edit import service
+    from cad.engine import ids
+
+    if not isinstance(document, str) or not ids.is_id(document):
+        raise ValueError("Use the model's built document ID.")
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        raise ValueError("Give the drawing a name of 1 to 120 characters.")
+    trace = service.shared_service().state(document)
+    if not trace.get("ok"):
+        raise ValueError(trace.get("error") or "Could not read the part script.")
+    files = trace["files"]
+    workspace = local_module("studio_solidcraft_workspace")
+    state = workspace.state(document, files)
+    metadata = state["workspace"] or {}
+    drawings = metadata.get("drawings", [])
+    name = name.strip()
+    if any(drawing.get("name") == name for drawing in drawings):
+        raise ValueError("A native drawing already has that name. Open it to edit it.")
+    design = json.loads(run([], document=document, labels=[], trace=trace)["design"])
+    design["drawings"] = drawings
+    with tempfile.TemporaryDirectory(prefix="studio-drawing-") as folder:
+        source = Path(folder) / "part.json"
+        output = source.with_name("with-drawing.json")
+        source.write_text(json.dumps(design), encoding="utf-8")
+        commands = source.with_name("commands.json")
+        commands.write_text(json.dumps([{"command": "drawing.create", "params": {
+            "name": name, "standard_views": True, "reply": "short",
+        }}]), encoding="utf-8")
+        result = json.loads(invoke(cli(), "run", str(commands), "--in", str(source),
+                                   "--save", str(output), "--results"))[0]
+        native_drawings = json.loads(output.read_text(encoding="utf-8"))["drawings"]
+    workspace.save(document, files, state["revision"], {**metadata, "drawings": native_drawings})
+    return {"drawing": result, "openIn": "SolidCraft Drawing workspace on the source part"}
+
+
+DRAWING_TOOL = {
+    "name": "create_native_drawing",
+    "description": ("Create an editable nominal four-view drawing in SolidCraft for a built Studio part. "
+                    "Use alongside the engineering-drawing skill's PDF when editable views are wanted. "
+                    "Requires a Python-backed part with supported SolidCraft history."),
+    "inputSchema": {"type": "object", "properties": {
+        "document": {"type": "string", "description": "Built document ID printed by the part script"},
+        "name": {"type": "string", "description": "Name of the new editable drawing"},
+    }, "required": ["document", "name"]},
+}
+
+
 def tool(name, properties, **ui):
     return {"name": name, "description": "Studio part editor", "_meta": {"ui": {"visibility": ["app"], **ui}},
             "inputSchema": {"type": "object", "properties": properties, "required": list(properties)}}
@@ -349,7 +398,7 @@ def answer(method, params):
                           tool("part_export_targets", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_state", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
-                          tool("part_dimension", {**sizes, "change": {"type": "object"}})]}
+                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
         return {"contents": [{"uri": URI, "mimeType": MIME, "text": html, "_meta": RESOURCE_META}]}
@@ -387,11 +436,14 @@ def answer(method, params):
             data = local_module("studio_solidcraft_workspace").state(args["document"], args["files"])
         elif name == "part_workspace_save":
             data = local_module("studio_solidcraft_workspace").save(args["document"], args["files"], args.get("revision"), args["workspace"])
+        elif name == "create_native_drawing":
+            data = create_drawing(args["document"], args["name"])
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:
             raise ValueError("Unknown part operation.")
-        return {"content": [], "structuredContent": data}
+        return {"content": [{"type": "text", "text": json.dumps(data)}] if name == "create_native_drawing" else [],
+                "structuredContent": data}
     if method == "resources/list":
         return {"resources": [{"uri": URI, "mimeType": MIME, "name": "Part editor"}]}
     if method == "resources/templates/list":

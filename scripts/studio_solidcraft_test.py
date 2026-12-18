@@ -87,6 +87,36 @@ print("safe-path native Delete Face passed")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('safe-path native Delete Face passed', result.stdout)
 
+    def test_agent_drawing_preserves_existing_sheets_and_source_hashes(self):
+        from cad.edit import service
+        document = "2214dba3-2b27-5933-ac82-f05c6d527dd7"
+        trace = {"ok": True, "files": {"part.py": "current"}}
+        original = {"name": "Original"}
+        added = {"name": "Review"}
+        metadata = {"drawings": [original], "assembly": {"mates": []}}
+        workspace = editor.local_module("studio_solidcraft_workspace")
+
+        def build(_program, verb, batch, in_flag, source, save_flag, output, results):
+            self.assertEqual((verb, in_flag, save_flag, results), ("run", "--in", "--save", "--results"))
+            design = json.loads(Path(source).read_text())
+            self.assertEqual(design["drawings"], [original])
+            params = json.loads(Path(batch).read_text())[0]["params"]
+            self.assertEqual(params, {"name": "Review", "standard_views": True, "reply": "short"})
+            Path(output).write_text(json.dumps({**design, "drawings": [original, added]}))
+            return json.dumps([added])
+
+        with (patch.object(service, "shared_service") as cad,
+              patch.object(workspace, "state", return_value={"workspace": metadata, "revision": "old"}),
+              patch.object(workspace, "save") as save,
+              patch.object(editor, "run", return_value={"design": '{"features":[]}'}),
+              patch.object(editor, "cli"),
+              patch.object(editor, "invoke", side_effect=build)):
+            cad.return_value.state.return_value = trace
+            self.assertEqual(editor.create_drawing(document, "Review")["drawing"], added)
+            save.assert_called_once_with(document, trace["files"], "old", {**metadata, "drawings": [original, added]})
+            with self.assertRaisesRegex(ValueError, "already has that name"):
+                editor.create_drawing(document, "Original")
+
     def test_never_uses_stock_cli(self):
         editor.cli.cache_clear()
         self.addCleanup(editor.cli.cache_clear)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { PluginViewTarget } from "../../plugins/PluginViewFrame";
-import { initialScriptSource, scriptOwner } from "./editorTarget";
+import { initialScriptSource, isScriptSource, scriptOwner } from "./editorTarget";
 
 const target = {
   environmentId: "local",
@@ -44,4 +44,23 @@ describe("native editor target ownership", () => {
     }
     expect(scriptOwner({ ...target })).toBe(scriptOwner(target));
   });
+});
+
+it("leaves specialist results with their existing viewer even beside a script of the same name", () => {
+  for (const extension of [
+    "glb",
+    "stl",
+    "3mf",
+    "pdf",
+    "dxf",
+    "gsl",
+    "urdf",
+    "srdf",
+    "kicad_pcb",
+    "kicad_sch",
+    "png",
+  ])
+    expect(isScriptSource(`/demo/part.${extension}#f1`)).toBe(false);
+  expect(isScriptSource("/demo/part.STEP#f1")).toBe(true);
+  expect(isScriptSource("2214dba3-2b27-5933-ac82-f05c6d527dd7")).toBe(true);
 });

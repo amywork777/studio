@@ -9,13 +9,13 @@ import { TEXT_TO_CAD } from "../library/skillAvailability";
 import { cadHttpArguments, readTunnelJson } from "../partContext";
 import { modelsChanged } from "../useFolderModels";
 import { useViewerEditState } from "../viewerEditState";
-import { initialScriptSource, scriptOwner } from "./editorTarget";
+import { initialScriptSource, isScriptSource, scriptOwner } from "./editorTarget";
 import { ScriptPart, type PartPort } from "./scriptPart";
 
 export function useScriptPart(
   target: PluginViewTarget,
   key: string | undefined,
-  manual: boolean,
+  enabled: boolean,
   note: ((text: string) => void) | undefined,
   connected = true,
   generation = 0,
@@ -43,12 +43,18 @@ export function useScriptPart(
   const { environmentId, threadId, pluginId, server } = target;
   const hasNote = !!note;
   const intent =
-    manual &&
+    enabled &&
     hasNote &&
     pluginId === TEXT_TO_CAD &&
     (target.tool === "cad_open" || target.tool === "cad_show");
   const model = observed?.owner === owner ? observed.model : initialScriptSource(target);
-  const file = intent && (initialScriptSource(target) !== null || editable === true) ? model : null;
+  const file =
+    intent &&
+    model &&
+    isScriptSource(model) &&
+    (initialScriptSource(target) !== null || editable === true)
+      ? model
+      : null;
   const setModel = (model: string | null) => setObserved({ owner, model });
   const resolved = loaded?.owner === owner && loaded.file === file ? loaded : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds the editor to the document actually shown in this frame, including cad_show switches
