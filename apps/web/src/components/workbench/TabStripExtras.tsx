@@ -14,6 +14,7 @@ import { cn } from "~/lib/utils";
 import { observeResize } from "~/lib/observeResize";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { useOpenWorkspaceStore } from "./openWorkspace";
 import { surfaceFile } from "./sameFile";
@@ -159,16 +160,24 @@ export function TabOverflowMenu(props: {
 export function TabLayoutToggle() {
   const { vertical, toggle } = useTabLayout();
   const gt = useGT();
+  const label = vertical ? gt("Turn off vertical tabs") : gt("Turn on vertical tabs");
   return (
-    <Button
-      size="icon-xs"
-      variant="ghost-muted"
-      aria-label={gt("Vertical tabs")}
-      aria-pressed={vertical}
-      onClick={toggle}
-    >
-      <PanelLeft />
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant={vertical ? "default" : "ghost-muted"}
+            aria-label={label}
+            aria-pressed={vertical}
+            onClick={toggle}
+          />
+        }
+      >
+        <PanelLeft />
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 
