@@ -56,7 +56,7 @@ def cli():
 
 
 _HELPERS = ("studio_solidcraft_assembly_faces", "studio_solidcraft_assembly", "studio_solidcraft_workspace", "studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
-            "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes")
+            "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes", "studio_solidcraft_workspace_source")
 _HELPER_IDENTITY = None
 _HELPER_MODULES = {}
 
@@ -190,6 +190,17 @@ def _timing(stage, started):
     print(json.dumps({"solidcraft_load": stage, "ms": round((time.perf_counter() - started) * 1000, 2)}), file=sys.stderr)
 
 
+def workspace_source(document, trace):
+    if document is None:
+        return None
+    script = _current_source(document, trace)
+    source = script.read_bytes().decode("utf-8")
+    if "SOLIDCRAFT_HISTORY = r" not in source:
+        return None
+    native = local_module("studio_solidcraft_workspace_source").read_source(source)
+    return (script, source, native) if native else None
+
+
 def run(values, *, document=None, change=None, labels=None, trace=None):
     started = stage = time.perf_counter()
     from cad.engine import ids
@@ -219,7 +230,11 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
             raise ValueError("Native history needs the current script trace.")
         if not isinstance(document, str) or not ids.is_id(document):
             raise ValueError("Expected a built document.")
-        _current_source(document, trace)
+        authored = workspace_source(document, trace)
+        if authored:
+            script, source, (workspace, design, _) = authored
+            return {"parameters": [], "source": {"name": script.name, "text": source},
+                    "native": {"parameters": {}, "workspace": workspace}, "design": json.dumps(design)}
         stage = time.perf_counter()
         program = cli()
         _timing("occt_route", stage)
@@ -288,6 +303,9 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
 
 
 def native_bindings_for(trace):
+    authored = workspace_source(trace.get("document"), trace)
+    if authored:
+        return {"parameters": {}, "workspace": authored[2][0]}
     return local_module("studio_solidcraft_native").projection(trace, bindings_only=True)["bindings"]
 
 
@@ -355,6 +373,18 @@ DRAWING_TOOL = {
 }
 
 
+WORKSPACE_TOOL = {
+    "name": "create_workspace_part",
+    "description": ("Create a new Python-backed Studio part with editable native SolidCraft history. "
+                    "Use a Studio Surfacing, Weldments, Plastic, or Forms skill for supported commands."),
+    "inputSchema": {"type": "object", "properties": {
+        "path": {"type": "string", "description": "Absolute path to a new .py file under the Studio project"},
+        "workspace": {"type": "string", "enum": ["surfacing", "weldments", "plastic", "forms"]},
+        "commands": {"type": "array", "items": {"type": "object"}},
+    }, "required": ["path", "workspace", "commands"]},
+}
+
+
 def tool(name, properties, **ui):
     return {"name": name, "description": "Studio part editor", "_meta": {"ui": {"visibility": ["app"], **ui}},
             "inputSchema": {"type": "object", "properties": properties, "required": list(properties)}}
@@ -398,7 +428,7 @@ def answer(method, params):
                           tool("part_export_targets", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_state", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
-                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL]}
+                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL, WORKSPACE_TOOL]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
         return {"contents": [{"uri": URI, "mimeType": MIME, "text": html, "_meta": RESOURCE_META}]}
@@ -412,6 +442,13 @@ def answer(method, params):
         if name == "part_design":
             data = run(args["values"], document=args["document"], labels=args["labels"], trace=args["trace"])
         elif name == "part_native_change":
+            authored = workspace_source(args["document"], args["trace"])
+            if authored:
+                from cad.edit import service
+                script, source, _ = authored
+                data = local_module("studio_solidcraft_workspace_source").change(
+                    script, service.project_root(script).resolve(), source, args["after"])
+                return {"content": [], "structuredContent": data}
             data = local_module("studio_solidcraft_changes").classify(
                 args["trace"], args["before"], args["after"],
                 mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document, native_bindings=native_bindings_for)
@@ -425,7 +462,7 @@ def answer(method, params):
             data = local_module("studio_solidcraft_history_undo").commit(args["token"], args["document"], args["trace"])
         elif name == "part_bindings":
             bindings = native_bindings_for(args["trace"])
-            if args.get("nativeDocument"):
+            if args.get("nativeDocument") and not bindings.get("workspace"):
                 mapper = "studio_solidcraft_assembly" if bindings.get("assembly") else "studio_solidcraft_history_writeback"
                 bindings = local_module(mapper).remap_bindings(
                     args["trace"], bindings, args["nativeDocument"], args.get("previousMapping"))
@@ -436,13 +473,16 @@ def answer(method, params):
             data = local_module("studio_solidcraft_workspace").state(args["document"], args["files"])
         elif name == "part_workspace_save":
             data = local_module("studio_solidcraft_workspace").save(args["document"], args["files"], args.get("revision"), args["workspace"])
+        elif name == "create_workspace_part":
+            data = local_module("studio_solidcraft_workspace_source").create(
+                args["path"], args["workspace"], args["commands"], cli, invoke)
         elif name == "create_native_drawing":
             data = create_drawing(args["document"], args["name"])
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:
             raise ValueError("Unknown part operation.")
-        return {"content": [{"type": "text", "text": json.dumps(data)}] if name == "create_native_drawing" else [],
+        return {"content": [{"type": "text", "text": json.dumps(data)}] if name in ("create_native_drawing", "create_workspace_part") else [],
                 "structuredContent": data}
     if method == "resources/list":
         return {"resources": [{"uri": URI, "mimeType": MIME, "name": "Part editor"}]}
