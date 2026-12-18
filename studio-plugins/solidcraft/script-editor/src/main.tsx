@@ -44,6 +44,17 @@ let faceContext: NativeFaceContext | undefined;
 let presentation: "narrow" | "full" = "full";
 let compactWorkspace: CompactWorkspace = "part";
 let narrowRender = false;
+let toolsHidden = false;
+let agentWorking = false;
+let checkAgentDrawing = false;
+
+function applyToolsVisibility() {
+  return app.request("engine.execute", {
+    command: "tab.window.clean",
+    params: { window: 0, on: toolsHidden },
+  });
+}
+
 let expandedLayout:
   | (Awaited<ReturnType<typeof panelVisibility>> & { ribbonTabsOnly: boolean })
   | undefined;
@@ -59,19 +70,24 @@ async function updateNarrowRender() {
   narrowRender = next;
 }
 
-async function refreshCompactWorkspace() {
+async function inspectNativeTools() {
   const current = compactWorkspace;
-  const { ui, forms_prototype } = await app.request<{
+  const { ui, forms_prototype, tool, dialog, windows } = await app.request<{
     ui: { tab: string };
     forms_prototype?: { active: boolean };
+    tool?: string;
+    dialog?: unknown;
+    windows?: string[];
   }>("ui.inspect");
-  if (current !== compactWorkspace) return;
+  const editing = Boolean(tool || dialog || windows?.length || forms_prototype?.active);
+  if (presentation !== "narrow" || current !== compactWorkspace) return editing;
   const next = compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
   if (next !== compactWorkspace) {
     compactWorkspace = next;
     await updateNarrowRender();
     render();
   }
+  return editing;
 }
 
 async function applyPresentation() {
@@ -90,7 +106,7 @@ async function applyPresentation() {
     params: { on: narrow || ribbonTabsOnly },
   });
   await app.request("ui.set", narrow ? { showBrowser: false, showTimeline: false } : panels);
-  if (narrow) await refreshCompactWorkspace();
+  if (narrow) await inspectNativeTools();
   else expandedLayout = undefined;
   await updateNarrowRender();
 }
@@ -116,7 +132,7 @@ function Editor() {
   const activeFaceKey = faceContext?.key;
   return (
     <>
-      {!busy && part && presentation === "narrow" && (
+      {!busy && part && presentation === "narrow" && !toolsHidden && (
         <CompactTools
           app={app}
           dark={nativeTheme.base === "dark"}
@@ -274,6 +290,7 @@ async function load(next: ScriptSnapshot, force = false) {
   parameterReconciliation = undefined;
   if (!loaded.hit) await app.request("ui.camera", camera);
   await applyPresentation();
+  if (toolsHidden) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
   failedNativeRevision = undefined;
@@ -469,12 +486,13 @@ async function poll() {
     const epoch = lease;
     const ownScope = scope;
     const owns = () => epoch === lease && ownScope === scope;
+    let editing = false;
     if (part && !busy) {
-      if (presentation === "narrow") await refreshCompactWorkspace();
+      editing = await inspectNativeTools();
       await checkNative(part);
       if (!owns()) return;
       try {
-        await studio.sync(app, part, busy, (faces) => {
+        await studio.sync(app, part, busy || editing, (faces) => {
           if (JSON.stringify(faces) === JSON.stringify(faceContext)) return;
           faceContext = faces;
           render();
@@ -495,6 +513,29 @@ async function poll() {
       error = notice = "";
       render();
       (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
+    } else if (!next.rebuilding && part && !busy && !editing && checkAgentDrawing) {
+      try {
+        const drawing = await workspace.newDrawing();
+        if (!owns()) return;
+        if (drawing) {
+          const revision = await app.request<Revision>("document.revision");
+          if (
+            !owns() ||
+            revision.document_id !== baseline.document_id ||
+            revision.revision !== baseline.revision
+          )
+            return;
+          await load({ ...part, design: baseline.text }, true);
+          if (!owns()) return;
+          await app.request("ui.workspace", { workspace: "drawing" });
+          await app.request("engine.execute", { command: "drawing.open", params: { drawing } });
+          if (presentation === "narrow") await inspectNativeTools();
+        }
+        checkAgentDrawing = false;
+      } catch (e) {
+        checkAgentDrawing = false;
+        console.warn("[SolidCraft] Agent drawing refresh failed", e);
+      }
     } else if (next.rebuilding) {
       busy = true;
       notice = "Rebuilding from script…";
@@ -510,7 +551,9 @@ async function boot() {
   render();
   const context = await bridge.initialize();
   theme(context);
+  toolsHidden = context["studio/editLayout"] === "ai";
   studio.context(context);
+  agentWorking = Boolean(context["studio/working"]);
   lease = context["studio/nativeLease"];
   scope = context["studio/nativeScope"] ?? "";
   bridge.onContext((next) => {
@@ -520,6 +563,19 @@ async function boot() {
       render();
     if (app) void enqueue(applyNativeTheme);
     studio.context(next);
+    const working = Boolean(next["studio/working"]);
+    if (agentWorking && !working) checkAgentDrawing = true;
+    agentWorking = working;
+    const hide = next["studio/editLayout"] === "ai";
+    if (hide !== toolsHidden) {
+      toolsHidden = hide;
+      if (app && part)
+        void enqueue(async () => {
+          await applyToolsVisibility();
+          render();
+        });
+    }
+
     if (next["studio/nativeLease"] === lease) return;
     lease = next["studio/nativeLease"];
     faceContext = undefined;
@@ -531,6 +587,7 @@ async function boot() {
       parameterReconciliation = undefined;
       failedNativeRevision = undefined;
       workspace.reset();
+      checkAgentDrawing = false;
       busy = true;
       error = notice = "";
       render();

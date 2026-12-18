@@ -1,9 +1,13 @@
 import type { Bridge } from "../../editor/src/bridge";
 
+interface Drawing {
+  name: string;
+}
+
 interface WorkspaceState {
   revision: string | null;
   sourceMatches: boolean;
-  workspace: { drawings?: unknown[]; assembly?: Record<string, unknown> } | null;
+  workspace: { drawings?: Drawing[]; assembly?: Record<string, unknown> } | null;
 }
 
 /** Project metadata has a CAS token separate from the source's geometry revision. */
@@ -26,6 +30,13 @@ export class Workspace {
   reset() {
     this.state = undefined;
     this.saved = "[]";
+  }
+
+  async newDrawing() {
+    const latest = await this.bridge.call<WorkspaceState>("editor_workspace_state");
+    if (latest.revision === this.state?.revision) return;
+    const existing = new Set(this.state?.workspace?.drawings?.map((drawing) => drawing.name));
+    return latest.workspace?.drawings?.find((drawing) => !existing.has(drawing.name))?.name;
   }
 
   async restore(text: string): Promise<string> {

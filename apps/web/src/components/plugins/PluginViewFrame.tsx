@@ -302,7 +302,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   } = useScriptPart(
     target,
     props.editStateKey,
-    !simple && !props.nativeEditor && !props.scriptPart,
+    !props.nativeEditor && !props.scriptPart,
     add ? note : undefined,
     reached,
     generation,

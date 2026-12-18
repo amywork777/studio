@@ -1,3 +1,6 @@
+import { CadToolsButton } from "../CadToolsButton";
+import { setSimpleView, useSimpleView } from "../simpleView";
+import { useViewerEditState } from "../viewerEditState";
 import { observeResize } from "~/lib/observeResize";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -127,6 +130,11 @@ export function NativeRuntimeHost() {
       cancelAnimationFrame(next);
     };
   }, [shown, state.epoch, presentation]);
+  const simple = useSimpleView();
+  const editKey = lease?.props.editStateKey;
+  const held = useViewerEditState(
+    (store) => editKey != null && store.byView[editKey]?.busy === true,
+  );
   if (!state.target) return null;
   return createPortal(
     <div
@@ -162,6 +170,14 @@ export function NativeRuntimeHost() {
         >
           <span className="truncate text-sm text-muted-foreground">SolidCraft</span>
           <div className="flex shrink-0 items-center gap-1">
+            {expanded && (
+              <CadToolsButton
+                shown={!simple}
+                held={held}
+                onChange={(visible) => setSimpleView(!visible)}
+              />
+            )}
+
             <Button
               size="xs"
               variant="ghost-muted"
