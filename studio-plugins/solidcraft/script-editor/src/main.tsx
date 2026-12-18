@@ -289,6 +289,11 @@ async function load(next: ScriptSnapshot, force = false) {
   baseline = loaded.baseline;
   parameterReconciliation = undefined;
   if (!loaded.hit) await app.request("ui.camera", camera);
+  const initialWorkspace = next.native?.workspace;
+  if (!part && !loaded.hit && initialWorkspace) {
+    await app.request("ui.set", { tab: compactWorkspaces[initialWorkspace].tab });
+    compactWorkspace = initialWorkspace;
+  }
   await applyPresentation();
   if (toolsHidden) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;

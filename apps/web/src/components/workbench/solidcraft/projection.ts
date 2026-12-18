@@ -23,6 +23,7 @@ export function changedSize(before: string, after: string) {
 }
 
 export interface NativeBindings {
+  workspace?: "surfacing" | "weldments" | "plastic" | "forms";
   parameters: Record<
     string,
     {

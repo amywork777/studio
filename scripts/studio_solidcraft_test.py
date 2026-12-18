@@ -194,7 +194,7 @@ class NativeDesignCache(unittest.TestCase):
         with patch.dict(sys.modules, {"cad.engine": SimpleNamespace(ids=SimpleNamespace(is_id=lambda _: True))}), \
              patch.object(editor, "cli", return_value=Path("/fake/cli")), \
              patch.object(editor, "_design_key", return_value="cached"), \
-             patch.object(editor, "_current_source") as verify, \
+             patch.object(editor, "_current_source", return_value=Path(__file__)) as verify, \
              patch.object(editor, "invoke") as invoke:
             editor._remember_design("cached", {"design": "native history"})
             self.assertEqual(editor.run([4], document="part", trace={"files": {"part.py": "hash"}}), {"design": "native history"})
