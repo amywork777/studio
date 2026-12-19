@@ -404,6 +404,7 @@ export function PluginViewFrame(props: {
           pluginId: current.pluginId,
           server: current.server,
           name: input.name,
+          front: latest.current.props.front,
           arguments: input.arguments,
           result,
         });
