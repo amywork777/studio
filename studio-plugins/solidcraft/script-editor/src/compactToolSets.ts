@@ -100,3 +100,9 @@ export function compactToolbar(workspace: CompactWorkspace) {
   const tools = compactToolSets[workspace];
   return { primary: tools.slice(0, primaryCount), overflow: tools.slice(primaryCount) };
 }
+
+export function hasVisibleIcon(rgba: Uint8Array | undefined, size: number): rgba is Uint8Array {
+  return (
+    rgba?.length === size * size * 4 && rgba.some((value, index) => index % 4 === 3 && value > 0)
+  );
+}

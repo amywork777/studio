@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { compactToolbar, compactToolSets } from "./compactToolSets";
+import { compactToolbar, compactToolSets, hasVisibleIcon } from "./compactToolSets";
 import { compactWorkspaceForTab, compactWorkspaces } from "./compactWorkspaces";
 
 it("follows native workspace tabs without losing the tool set for shared tabs", () => {
@@ -39,4 +39,11 @@ it("keeps the narrow toolbar short and leaves the remaining native tools in More
     "Quality",
     "Render",
   ]);
+});
+
+it("the compact toolbar falls back for empty or transparent native icons", () => {
+  expect(hasVisibleIcon(undefined, 1)).toBe(false);
+  expect(hasVisibleIcon(Uint8Array.of(44, 113, 151), 1)).toBe(false);
+  expect(hasVisibleIcon(Uint8Array.of(44, 113, 151, 0), 1)).toBe(false);
+  expect(hasVisibleIcon(Uint8Array.of(44, 113, 151, 192), 1)).toBe(true);
 });

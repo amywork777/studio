@@ -23,7 +23,8 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
-git -C "$solidcraft_root" worktree add --detach "$scratch/source" "$revision"
+# Build inputs include bundled fonts and artwork outside some sparse checkout patterns.
+git -C "$solidcraft_root" -c core.sparseCheckout=false worktree add --detach "$scratch/source" "$revision"
 cd "$scratch/source"
 git apply "$studio_root/scripts/studio-solidcraft-typeface.patch"
 git apply "$studio_root/scripts/studio-solidcraft-toolbar-icons.patch"

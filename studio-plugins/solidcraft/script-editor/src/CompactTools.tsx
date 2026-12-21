@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { compactWorkspaces, type CompactWorkspace } from "./compactWorkspaces";
-import { compactToolbar } from "./compactToolSets";
+import { compactToolbar, hasVisibleIcon } from "./compactToolSets";
 import type { SolidCraft } from "./runtime";
 
 const fallbackIcons: Record<string, LucideIcon> = {
@@ -40,7 +40,7 @@ function ToolIcon({
   const size = Math.min(96, Math.max(24, Math.round(24 * window.devicePixelRatio)));
   const src = useMemo(() => {
     const rgba = app.toolbarIcon?.(name, dark, size);
-    if (rgba?.length !== size * size * 4) return;
+    if (!hasVisibleIcon(rgba, size)) return;
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const context = canvas.getContext("2d");

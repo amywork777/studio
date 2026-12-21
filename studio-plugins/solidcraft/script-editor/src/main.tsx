@@ -55,16 +55,16 @@ function applyToolsVisibility() {
   });
 }
 
-let expandedLayout:
-  | (Awaited<ReturnType<typeof panelVisibility>> & { ribbonTabsOnly: boolean })
-  | undefined;
+let expandedLayout: Awaited<ReturnType<typeof panelVisibility>> | undefined;
+let compactAvailable = false;
+let nativeSketchRibbon = false;
 
 function renderPreview(on: boolean) {
   return app.request("engine.execute", { command: "view.render_focus", params: { on } });
 }
 
 async function updateNarrowRender() {
-  const next = presentation === "narrow" && compactWorkspace === "rendering";
+  const next = compactAvailable && presentation === "narrow" && compactWorkspace === "rendering";
   if (next === narrowRender) return;
   await renderPreview(next);
   narrowRender = next;
@@ -81,6 +81,12 @@ async function inspectNativeTools() {
   }>("ui.inspect");
   const editing = Boolean(tool || dialog || windows?.length || forms_prototype?.active);
   if (presentation !== "narrow" || current !== compactWorkspace) return editing;
+  const sketchRibbon = ui.tab === "SKETCH" || ui.tab === "DRAWING SKETCH";
+  if (compactAvailable && sketchRibbon !== nativeSketchRibbon) {
+    await app.request("ui.studioRibbon", { hidden: !sketchRibbon });
+    nativeSketchRibbon = sketchRibbon;
+    render();
+  }
   const next = compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
   if (next !== compactWorkspace) {
     compactWorkspace = next;
@@ -91,23 +97,22 @@ async function inspectNativeTools() {
 }
 
 async function applyPresentation() {
-  if (presentation === "narrow" && !expandedLayout) {
-    const prefs = await app.request<{ ribbon_tabs_only?: boolean }>("ui.prefs");
-    expandedLayout = {
-      ...(await panelVisibility(app)),
-      ribbonTabsOnly: prefs.ribbon_tabs_only === true,
-    };
-  }
-  if (!expandedLayout) return;
-  const { ribbonTabsOnly, ...panels } = expandedLayout;
   const narrow = presentation === "narrow";
-  await app.request("engine.execute", {
-    command: "view.ribbon_tabs_only",
-    params: { on: narrow || ribbonTabsOnly },
-  });
-  await app.request("ui.set", narrow ? { showBrowser: false, showTimeline: false } : panels);
-  if (narrow) await inspectNativeTools();
-  else expandedLayout = undefined;
+  if (narrow && compactAvailable && !expandedLayout) {
+    expandedLayout = await panelVisibility(app);
+  }
+  if (compactAvailable) {
+    await app.request("ui.studioRibbon", { hidden: narrow });
+    nativeSketchRibbon = false;
+    if (expandedLayout) {
+      await app.request(
+        "ui.set",
+        narrow ? { showBrowser: false, showTimeline: false } : expandedLayout,
+      );
+      if (!narrow) expandedLayout = undefined;
+    }
+    if (narrow) await inspectNativeTools();
+  }
   await updateNarrowRender();
 }
 
@@ -130,9 +135,11 @@ function enqueue(operation: () => Promise<void>) {
 function Editor() {
   const message = error || notice;
   const activeFaceKey = faceContext?.key;
+  const narrow = compactAvailable && presentation === "narrow";
+  const showCompact = !busy && part && narrow && !nativeSketchRibbon && !toolsHidden;
   return (
     <>
-      {!busy && part && presentation === "narrow" && !toolsHidden && (
+      {showCompact && (
         <CompactTools
           app={app}
           dark={nativeTheme.base === "dark"}
@@ -170,9 +177,12 @@ function Editor() {
         >
           <canvas id="solidcraft_canvas" tabIndex={0} />
         </section>
-        {!busy && part && !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
-          <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
-        )}
+        {!busy &&
+          part &&
+          (!narrow || nativeSketchRibbon) &&
+          !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
+            <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
+          )}
         {!busy && part && <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} />}
         {!busy && faceContext && (
           <NativeFaceTools
@@ -625,6 +635,14 @@ async function boot() {
       }),
   ]);
   app = runtime;
+  if (app.toolbarIcon) {
+    // Older installed runtimes have no way to suppress their own ribbon.
+    // Keep the native controls available without adding a second toolbar.
+    compactAvailable = await app.request<{ hidden: boolean }>("ui.studioRibbon").then(
+      (status) => typeof status.hidden === "boolean",
+      () => false,
+    );
+  }
   await applyNativeTheme();
   sessions = new NativeSessions(
     app,

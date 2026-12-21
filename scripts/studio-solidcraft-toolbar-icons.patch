@@ -39,3 +39,63 @@ index 0198a7499b..060722ebf3 100644
 +        }
 +    }).collect()
 +}
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -984,6 +984,7 @@
+     /// ribbon, browser, timeline and properties stay, and the host reads and replaces the
+     /// design through `document.export` / `document.import`.
+     pub embed_editor: bool,
++    pub(crate) studio_hide_ribbon: bool,
+     pub session: Session,
+     pub ui: UiState,
+     pub(crate) shell: shell::State,
+@@ -1798,6 +1799,7 @@
+             flat_view: Default::default(),
+             embedded: false,
+             embed_editor: false,
++            studio_hide_ribbon: false,
+             home: home::HomeState::default(),
+             parts_library: parts_library::LibraryState::default(),
+             space_mouse: Default::default(),
+diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
+--- a/crates/ui-egui/src/control.rs
++++ b/crates/ui-egui/src/control.rs
+@@ -1311,6 +1311,16 @@
+         "mcp.options" => ok(json!({"compact": app.preferences.mcp_compact})),
+         "ui.messages" => ok(crate::messages::control(app, p)),
+         "ui.inspect" => ui_inspect(app),
++        "ui.studioRibbon" if app.embed_editor => {
++            if let Some(hidden) = p.get("hidden").and_then(Value::as_bool) {
++                app.studio_hide_ribbon = hidden;
++                app.ui.ribbon_open = false;
++                if hidden {
++                    app.shell.ribbon_overlay = None;
++                }
++            }
++            ok(json!({"hidden": app.studio_hide_ribbon}))
++        }
+         "ui.describe" => with(p, |q| wrap(app.describe_modules(ctx, q))),
+         "ui.file" => with(p, |q| ui_file(app, q)),
+         "ui.documents" => {
+diff --git a/crates/ui-egui/src/panel_runtime/app.rs b/crates/ui-egui/src/panel_runtime/app.rs
+--- a/crates/ui-egui/src/panel_runtime/app.rs
++++ b/crates/ui-egui/src/panel_runtime/app.rs
+@@ -1776,7 +1776,7 @@
+         } else {
+             None
+         };
+-        let cards = if !self.embedded {
++        let cards = if !self.embedded && !self.studio_hide_ribbon {
+             let cards = crate::toolbar::shell_cards(self, placement);
+             placement.min.y = cards.bottom.min(placement.bottom()).max(placement.top());
+             vec![cards.workspace, cards.ribbon]
+@@ -1902,7 +1902,7 @@
+         // Chrome paints and receives input above the full-domain scene. Its
+         // measured rectangles affect usable space, never the camera projection.
+         crate::status_bar::show(self, ui);
+-        if !self.embedded {
++        if !self.embedded && !self.studio_hide_ribbon {
+             crate::toolbar::toolbar(self, ui);
+         }
+         crate::ui_kit::Container::new(ui.ctx(), crate::ui_kit::Surface::Viewport)

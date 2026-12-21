@@ -6,4 +6,4 @@ The browser rasterizes glyphs in Studio’s font stack at the editor’s physica
 
 The embedded chrome and native theme share Studio’s surface and text colors. A renderer check also softens dark fills, strokes, and foregrounds on the egui paint mesh, including paint that bypasses the theme. In light mode it uses Studio’s muted ink below #333. In dark mode it uses the panel tone for near-black paint. It preserves alpha and leaves the separate CAD rendering and image textures intact.
 
-The narrow toolbar uses native SolidCraft icons with the active Studio palette. Older runtimes use the editor’s fallback glyphs.
+The narrow toolbar uses native SolidCraft icons with the active Studio palette. Use the build from the script above for both icon rendering and single-toolbar narrow mode. A runtime without both capabilities keeps its native ribbon. In narrow mode, sketch commands use the contextual native ribbon in place of the compact toolbar. Expanded mode keeps the native ribbon and its original layout.
