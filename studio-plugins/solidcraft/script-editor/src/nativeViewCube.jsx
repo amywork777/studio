@@ -17,7 +17,7 @@ export function setNativeViewerControls(value) {
 // left and 37 up from the compass centre, which is lifted 4 points in the box.
 const SIZE = 116;
 
-export function NativeViewCube({ app, scheme }) {
+export function NativeViewCube({ app, scheme, drop }) {
   const [cube, setCube] = useState(null);
   const [active, setActive] = useState("");
   const [orientation] = useState(() => createViewPlaneOrientationStore());
@@ -115,7 +115,7 @@ export function NativeViewCube({ app, scheme }) {
   return (
     <div
       className="native-view-cube"
-      style={{ left: cube.x, top: cube.y, width: SIZE, height: SIZE }}
+      style={{ left: cube.x, top: cube.y + drop, width: SIZE, height: SIZE }}
     >
       <ViewPlaneControl
         showViewPlane

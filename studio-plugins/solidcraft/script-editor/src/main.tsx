@@ -58,6 +58,8 @@ let because: string | undefined;
 let offer: { label: string; workspace?: CompactWorkspace; show: () => Promise<void> } | undefined;
 /** The script changed while a command or sketch was open. */
 let updateHeld = false;
+/** The canvas changed size while a sheet covered the model, so the model is framed for the old one. */
+let modelNeedsFit = false;
 const finishFirst = "Finish or cancel the command first";
 
 function applyToolsVisibility() {
@@ -132,6 +134,10 @@ async function openWorkspace({ workspace: next, drawing }: Landing) {
   }
   await app.request("ui.set", { tab: compactWorkspaces[next].tab });
   compactWorkspace = next;
+  if (modelNeedsFit && next !== "drawing") {
+    modelNeedsFit = false;
+    await app.request("ui.camera", { fit: true });
+  }
   await updateNarrowRender();
 }
 
@@ -300,7 +306,9 @@ function Editor() {
           !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
             <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
           )}
-        {!busy && part && <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} />}
+        {!busy && part && (
+          <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} drop={narrow ? 32 : 0} />
+        )}
         {!busy && faceContext && (
           <NativeFaceTools
             key={faceContext.key}
@@ -436,6 +444,7 @@ async function load(next: ScriptSnapshot, force = false) {
   workspace.resume(loaded.workspace);
   baseline = loaded.baseline;
   parameterReconciliation = undefined;
+  modelNeedsFit = false;
   if (!loaded.hit) await app.request("ui.camera", camera);
   const context = contextWorkspace(next.native);
   if (!part) {
@@ -833,8 +842,9 @@ async function boot() {
     fit = window.setTimeout(() => {
       if (part && !busy)
         void enqueue(async () => {
-          if (!window.__solidcraftLoad?.nativeSessionHit)
-            await app.request("ui.camera", { fit: true });
+          if (window.__solidcraftLoad?.nativeSessionHit) return;
+          modelNeedsFit = compactWorkspace === "drawing";
+          await app.request("ui.camera", { fit: true });
         });
     }, 120);
   }).observe(canvas);
