@@ -329,6 +329,8 @@ export function currentResults(
 export function drawingsFor(part: ProjectFile, paths: ReadonlyArray<string>): string[] {
   const stem = stemOf(part.name);
   return paths.filter((path) => {
+    // Called for every part over every file, so most paths must stop here.
+    if (!/\.pdf$/i.test(path)) return false;
     const name = baseName(path).toLowerCase();
     return (
       (/[._-]drawing\.pdf$/.test(name) && name.slice(0, -"_drawing.pdf".length) === stem) ||

@@ -29,8 +29,8 @@ const madeFrom = (name: string, source: string) =>
 export function sourceParts(parts: ReadonlyArray<ProjectFile>): ProjectFile[] {
   const stems = parts.map(stem);
   return parts.filter(
-    (part) =>
-      IN_ASSEMBLIES.test(part.folder) || !stems.some((other) => madeFrom(stem(part), other)),
+    (part, index) =>
+      IN_ASSEMBLIES.test(part.folder) || !stems.some((other) => madeFrom(stems[index]!, other)),
   );
 }
 
@@ -50,17 +50,21 @@ export function leadPartOf(
       const manufacturing = manufacturingFor(parts, files);
       const studies = studiesFor(parts, files);
       const sources = sourceParts(parts);
-      return (sources.length > 0 ? sources : parts).map((file) => ({
-        root: folder.root,
-        file,
-        // What is made from it, each kind once: a board's Gerbers are a file per layer, not one
-        // made thing per layer. The parts named after it (its flat pattern) count too.
-        made:
-          drawingsFor(file, paths).length +
-          new Set((manufacturing.get(file.path) ?? []).map((made) => made.kind)).size +
-          (studies.get(file.path)?.length ?? 0) +
-          parts.filter((other) => madeFrom(stem(other), stem(file))).length,
-      }));
+      const stems = parts.map(stem);
+      return (sources.length > 0 ? sources : parts).map((file) => {
+        const source = stem(file);
+        return {
+          root: folder.root,
+          file,
+          // What is made from it, each kind once: a board's Gerbers are a file per layer, not one
+          // made thing per layer. The parts named after it (its flat pattern) count too.
+          made:
+            drawingsFor(file, paths).length +
+            new Set((manufacturing.get(file.path) ?? []).map((made) => made.kind)).size +
+            (studies.get(file.path)?.length ?? 0) +
+            stems.filter((other) => madeFrom(other, source)).length,
+        };
+      });
     })
     .toSorted(
       (a, b) =>

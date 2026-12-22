@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -42,35 +43,39 @@ const reading = (environmentId: EnvironmentId, root: string, relativePath: strin
 const lastRead = new Map<string, FolderChecks>();
 
 // React cannot subscribe to a list of atoms whose length changes, so every folder's listing and
-// every result read happen inside one derived atom keyed by the folders.
-const checksFamily = Atom.family((key: string) =>
+// every result read happen inside one derived atom keyed by the folders. A page draws a whole project
+// from it, so it changes once per read of a folder, not once per file, and not at all for the same
+// answers again.
+export const checksFamily = Atom.family((key: string) =>
   Atom.make((get): ReadonlyArray<FolderChecks> => {
     const { environmentId, folders } = JSON.parse(key) as Target;
     return folders.map((root) => {
-      const entries = Option.getOrNull(
-        AsyncResult.value(get(listing(environmentId, root))),
-      )?.entries;
+      const listed = get(listing(environmentId, root));
+      const entries = Option.getOrNull(AsyncResult.value(listed))?.entries;
       const held = `${environmentId}\n${root}`;
       if (entries === undefined) return lastRead.get(held) ?? { root, paths: null, results: [] };
       const paths = entries
         .filter((entry) => entry.kind === "file" && entry.ignored !== true)
         .map((entry) => entry.path);
       const present = new Set(paths);
-      const results = paths
+      const reads = paths
         .filter((path) => isCheckResultPath(path) || isNamedStudyPath(path, present))
-        .flatMap((path) => {
-          const file = Option.getOrNull(AsyncResult.value(get(reading(environmentId, root, path))));
-          const result =
-            file === null || file.truncated
-              ? null
-              : parseCheckResult(path, file.contents, file.modifiedAt);
-          return result === null ? [] : [result];
-        });
+        .map((path) => ({ path, read: get(reading(environmentId, root, path)) }));
+      if (listed.waiting || reads.some(({ read }) => read.waiting))
+        return lastRead.get(held) ?? { root, paths, results: [] };
+      const results = reads.flatMap(({ path, read }) => {
+        const file = Option.getOrNull(AsyncResult.value(read));
+        const result =
+          file === null || file.truncated
+            ? null
+            : parseCheckResult(path, file.contents, file.modifiedAt);
+        return result === null ? [] : [result];
+      });
       const folder = { root, paths, results };
       lastRead.set(held, folder);
       return folder;
     });
-  }).pipe(Atom.withLabel(`studio:project-checks:${key}`)),
+  }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`studio:project-checks:${key}`)),
 );
 
 /**
