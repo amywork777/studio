@@ -7,8 +7,10 @@ type Snapshot = {
   epoch: number;
   /** Counts restarts of the runtime, so a retry gets a fresh iframe. */
   attempt: number;
+  /** The epoch whose document is up, as the iframe reported it. */
+  ready: number | null;
 };
-let snapshot: Snapshot = { target: null, lease: null, epoch: 0, attempt: 0 };
+let snapshot: Snapshot = { target: null, lease: null, epoch: 0, attempt: 0, ready: null };
 /** What Studio's own viewer shows instead: every part once the runtime failed, or single parts. */
 let runtimeFailed = false;
 const failedOwners = new Set<string>();
@@ -32,6 +34,13 @@ export function prewarmNativeHost(target: PluginViewTarget) {
   snapshot = { ...snapshot, target, lease: null, epoch: snapshot.epoch + 1 };
   emit();
 }
+export function reportNativeReady(epoch: number) {
+  if (snapshot.ready === epoch) return;
+  snapshot = { ...snapshot, ready: epoch };
+  emit();
+}
+export const nativeSlotReady = (owner: string) =>
+  snapshot.lease?.owner === owner && snapshot.ready === snapshot.epoch;
 export type NativeFailure = "runtime" | "document";
 export function nativeFailure(owner: string): NativeFailure | null {
   return runtimeFailed ? "runtime" : failedOwners.has(owner) ? "document" : null;

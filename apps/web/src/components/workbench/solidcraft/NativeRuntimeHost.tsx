@@ -11,6 +11,7 @@ import { ReadyViewChip } from "./ReadyViewChip";
 import {
   nativeHostSnapshot,
   reportNativeFailure,
+  reportNativeReady,
   setNativeHostFlush,
   subscribeNativeHost,
 } from "./nativeHostStore";
@@ -22,7 +23,6 @@ const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
 export function NativeRuntimeHost() {
   const state = useSyncExternalStore(subscribeNativeHost, nativeHostSnapshot);
   const container = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState<number | null>(null);
   const [mode, setMode] = useState(() =>
     parseEditorMode(window.localStorage.getItem(editorModeKey)),
   );
@@ -35,7 +35,8 @@ export function NativeRuntimeHost() {
     const receive = (event: MessageEvent) => {
       const native = container.current?.querySelector("iframe")?.contentWindow;
       if (!native || event.source !== native) return;
-      if (typeof event.data?.studioNativeReady === "number") setReady(event.data.studioNativeReady);
+      if (typeof event.data?.studioNativeReady === "number")
+        reportNativeReady(event.data.studioNativeReady);
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")
         reportNativeFailure(failed, event.data.lease);
@@ -97,7 +98,7 @@ export function NativeRuntimeHost() {
   }, []);
   const lease = state.lease;
   const shown =
-    ready === state.epoch &&
+    state.ready === state.epoch &&
     !!lease &&
     lease.props.front !== false &&
     lease.element.isConnected &&
