@@ -126,6 +126,20 @@ def projection(trace, steps=None, *, bindings_only=False):
     return {'commands': [] if bindings_only else commands, 'bindings': bindings}
 
 
+def own_edge_names(design):
+    """The design without edge names that point into another component.
+
+    Where two parts share a plane before they are placed, the CLI can name one's edge after the
+    other's face, which the app then refuses. The picked edge itself stays, so it still resolves."""
+    value = json.loads(design)
+    owner = {feature['id']: feature.get('component') for feature in value['features']}
+    for feature in value['features']:
+        named = {int(i) for name in feature.get('edge_names') or [] for i in re.findall(r'\bF(\d+):', name)}
+        if any(owner.get(i) != feature.get('component') for i in named):
+            del feature['edge_names']
+    return json.dumps(value)
+
+
 # Kept in the project script so rebuilding/agent editing needs no Studio runtime.
 SOURCE_HELPER = '''def _solidcraft_place_assembly(parts, spec):
     import build123d as _bd

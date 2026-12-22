@@ -335,3 +335,14 @@ class Assembly(unittest.TestCase):
         self.assertIn('hole',[f['type'] for f in native['features']])
         measure=json.loads(invoke(cli(),'exec','--in',str(path),'inspect.measure','{}'))
         self.assertAlmostEqual(measure['total']['volume_mm3'],20*10*3-math.pi*3+8*8*5,places=5)
+
+
+class EdgeNames(unittest.TestCase):
+    def test_drops_only_names_that_point_into_another_component(self):
+        from studio_solidcraft_assembly import own_edge_names
+        own = {'id': 9, 'component': 5, 'edges': [[1, 0, 0]], 'edge_names': ['F8:side:Line2|F8:top']}
+        crossed = {'id': 11, 'component': 5, 'edges': [[2, 0, 0]], 'edge_names': ['F4:side:Line1|F8:top']}
+        design = {'features': [{'id': 4, 'component': 1}, {'id': 8, 'component': 5}, own, crossed]}
+        kept = json.loads(own_edge_names(json.dumps(design)))['features']
+        self.assertEqual(kept[2], own)
+        self.assertEqual(kept[3], {'id': 11, 'component': 5, 'edges': [[2, 0, 0]]})

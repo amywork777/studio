@@ -1,6 +1,12 @@
 import { snapshotCache } from "../workbench/solidcraft/nativeSnapshotCache";
 import { NativeRuntimeSlot } from "../workbench/solidcraft/NativeRuntimeSlot";
-import { flushNativeEdits, registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
+import { registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
+import { initialScriptSource } from "../workbench/solidcraft/editorTarget";
+import {
+  nativeFailure,
+  retryNative,
+  subscribeNativeHost,
+} from "../workbench/solidcraft/nativeHostStore";
 import { useScriptPart } from "../workbench/solidcraft/useScriptPart";
 import type { ScriptPart } from "../workbench/solidcraft/scriptPart";
 import { viewFailure, viewFailureRequest } from "../workbench/cadToolsCause";
@@ -29,7 +35,7 @@ import {
 import { readMcpAppCsp } from "@t3tools/shared/mcpApp";
 import * as Schema from "effect/Schema";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { APP_BASE_NAME, APP_VERSION } from "~/branding";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -138,8 +144,8 @@ export interface PluginViewFrameProps {
   readonly scriptPart?: ScriptPart | undefined;
   readonly nativeEditor?: boolean;
   readonly nativeLease?: number;
-  readonly onOpenCadViewer?: () => void;
-  readonly cadViewerError?: string;
+  /** The native editor itself did not open. */
+  readonly onUnavailable?: () => void;
   readonly contextTarget?: PluginViewTarget | undefined;
   /** Sends text to the thread as the user, after the user approves it. */
   readonly onSendMessage?: ((text: string) => Promise<void>) | undefined;
@@ -174,7 +180,6 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [loaded, setLoaded] = useState<Loaded>({ _tag: "loading" });
   const [generation, setGeneration] = useState(0);
-  const [viewerRefresh, setViewerRefresh] = useState(0);
   // Desktop: the staged URL; browser: the srcdoc. One of them, once ready.
   const [frame, setFrame] = useState<
     { readonly src: string; readonly origin: string } | { readonly srcdoc: string } | null
@@ -204,6 +209,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     });
   }, []);
 
+  const unavailable = useStableCallback(() => props.onUnavailable?.());
   const argumentsKey = JSON.stringify(target.arguments);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment's server to run the view's tool once it is reached, again on a new target or Try again, dropping a superseded answer
   useEffect(() => {
@@ -229,6 +235,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         setLoaded({ _tag: "ready", document: result.value });
       } else if (!isAtomCommandInterrupted(result)) {
         setLoaded({ _tag: "error", message: refusal(result).message });
+        unavailable();
       }
     });
     return () => {
@@ -245,19 +252,55 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     target.file,
     target.workspace,
     argumentsKey,
+    unavailable,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Bumped by "Try again" to reopen.
     generation,
-    viewerRefresh,
   ]);
 
-  // The document becomes a frame: staged on desktop, inline elsewhere.
   const document_ = loaded._tag === "ready" ? loaded.document : null;
+  const launchResult = document_?.toolResult as McpAppCallToolResult | undefined;
+  const launchMeta = launchResult?._meta;
+  const launchToken =
+    launchMeta && typeof launchMeta === "object" && "dev.texttocad/httpToken" in launchMeta
+      ? launchMeta["dev.texttocad/httpToken"]
+      : null;
+  const add = props.onAddContext;
+  const note = useStableCallback((text: string) =>
+    add?.([{ type: "text", text, _meta: { "openai/title": "Hand edit · SolidCraft" } }]),
+  );
+  const {
+    part: opened,
+    pending,
+    owner: nativeOwner,
+    setModel,
+  } = useScriptPart(
+    target,
+    props.editStateKey,
+    !props.nativeEditor && !props.scriptPart,
+    add ? note : undefined,
+    reached,
+    generation,
+    typeof launchToken === "string" && launchToken ? launchToken : null,
+    props.front,
+  );
+  // SolidCraft is the only canvas of a part it can open. Studio's viewer stands in when it cannot.
+  const failure = useSyncExternalStore(subscribeNativeHost, () => nativeFailure(nativeOwner));
+  const part = failure === null ? opened : null;
+  const nativePending = failure === null && pending;
+  const nativeCovered = part !== null || nativePending;
+  const nativeOnly = nativeCovered && initialScriptSource(target) !== null;
+
+  // The document becomes a frame: staged on desktop, inline elsewhere.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stages the document with the desktop bridge and releases the staged URL when the document changes or the frame unmounts
   useEffect(() => {
-    if (document_ === null) return;
+    if (document_ === null || nativeOnly) {
+      // oxlint-disable-next-line react/set-state-in-effect -- A part SolidCraft shows gives up its staged viewer.
+      setFrame(null);
+      return;
+    }
     const bridge = readPluginViewsBridge();
     if (bridge === null) {
-      // oxlint-disable-next-line react/set-state-in-effect -- The srcdoc is ready at once; staging is async.
+      // The srcdoc is ready at once; staging is async.
       setFrame({ srcdoc: srcdocPluginViewHtml(document_) });
       return;
     }
@@ -280,50 +323,11 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       cancelled = true;
       if (staged !== null) void bridge.release(staged);
     };
-  }, [document_]);
+  }, [document_, nativeOnly]);
 
-  // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
-  const launchResult = document_?.toolResult as McpAppCallToolResult | undefined;
-  const launchMeta = launchResult?._meta;
-  const launchToken =
-    launchMeta && typeof launchMeta === "object" && "dev.texttocad/httpToken" in launchMeta
-      ? launchMeta["dev.texttocad/httpToken"]
-      : null;
   const simple = useSimpleView();
-  const add = props.onAddContext;
-  const note = useStableCallback((text: string) =>
-    add?.([{ type: "text", text, _meta: { "openai/title": "Hand edit · SolidCraft" } }]),
-  );
-  const {
-    part,
-    pending: nativePending,
-    owner: nativeOwner,
-    setModel,
-  } = useScriptPart(
-    target,
-    props.editStateKey,
-    !props.nativeEditor && !props.scriptPart,
-    add ? note : undefined,
-    reached,
-    generation,
-    typeof launchToken === "string" && launchToken ? launchToken : null,
-    props.front,
-  );
-  const [cadViewerOwner, setCadViewerOwner] = useState<string | null>(null);
-  const [switchError, setSwitchError] = useState("");
-  const cadViewer = part !== null && cadViewerOwner === nativeOwner;
-  const nativeCovered = (part !== null && !cadViewer) || nativePending;
-  const openCadViewer = useStableCallback(async () => {
-    setSwitchError("");
-    try {
-      await flushNativeEdits(target.environmentId, target.threadId ?? "");
-      setViewerRefresh((value) => value + 1);
-      setCadViewerOwner(nativeOwner);
-    } catch (error) {
-      setSwitchError(error instanceof Error ? error.message : String(error));
-    }
-  });
-  const editLayout = viewerEditLayout(simple || (part !== null && !cadViewer));
+  // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
+  const editLayout = viewerEditLayout(simple || part !== null);
   // Studio: where a reference opens this part's view (`workbench/references/viewerFocus.ts`), and
   // its script, where no feature of the part holds the cited line.
   const focus = useViewerFocus(props.focusPlace);
@@ -583,7 +587,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         }, 0);
       },
       requestDisplayMode: async () => "inline",
-      ...(props.onOpenFile === undefined
+      ...(props.onOpenFile === undefined && !props.nativeEditor
         ? {}
         : {
             openFile: async (path: string, options?: { readonly replace?: boolean }) => {
@@ -593,11 +597,15 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
               open(path, options);
             },
           }),
-      ...(editKey === undefined
+      // The native iframe is hosted before it has a part, so what it reports goes to the live lease.
+      ...(editKey === undefined && !props.nativeEditor
         ? {}
         : {
             onEditState: (state: ViewerEditState) => {
-              if (latest.current.props.nativeEditor || !latest.current.nativeCovered)
+              const { props: current, nativeCovered } = latest.current;
+              const editKey = current.editStateKey;
+              if (editKey === undefined) return;
+              if (current.nativeEditor || !nativeCovered)
                 useViewerEditState.getState().set(editKey, state);
               // CAD mode built a part: Home, the Overview and Cmd+K list it as it now is.
               if (heardBuilds(editKey, state.builds)) modelsChanged();
@@ -607,13 +615,14 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             // asks for the AI layout, hides nothing: only Hide CAD tools does.
             requestEditLayout: async (layout: "manual" | "ai") => {
               if (layout === "ai") return;
+              const editKey = latest.current.props.editStateKey ?? null;
               if (frontViewBusy(useViewerEditState.getState().byView, editKey)) {
                 throw new McpAppHostRefusal({ message: "Finish or cancel the command first" });
               }
               setSimpleView(false);
             },
           }),
-      ...(props.focusPlace == null
+      ...(props.focusPlace == null && !props.nativeEditor
         ? {}
         : {
             onFocusTaken: ({ nonce, found }: { nonce: number; found: boolean }) => {
@@ -744,6 +753,22 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       data-workspace-focus-default=""
       className="relative flex min-h-0 flex-1 flex-col outline-none"
     >
+      {failure !== null && opened !== null && !closed ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 border-b px-3 py-1 text-muted-foreground text-xs"
+        >
+          <span>
+            {failure === "runtime"
+              ? "SolidCraft couldn’t start"
+              : "SolidCraft couldn’t open this part"}
+            , so it is shown in Studio’s viewer.
+          </span>
+          <Button size="xs" variant="ghost-muted" onClick={() => retryNative(nativeOwner)}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
       {closed ? (
         <Notice
           text={`${isEngineeringInterface() ? partLabel(target.title) : target.title} was closed`}
@@ -789,13 +814,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         </>
       )}
       {!closed && (part || nativePending) && !props.nativeEditor ? (
-        <div
-          className={
-            cadViewer
-              ? "invisible absolute inset-0 pointer-events-none"
-              : "absolute inset-0 z-10 flex flex-col bg-background"
-          }
-        >
+        <div className="absolute inset-0 z-10 flex flex-col bg-background">
           <NativeRuntimeSlot
             owner={nativeOwner}
             contextTarget={target}
@@ -806,9 +825,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             onOpenFile={props.onOpenFile}
             focusPlace={props.focusPlace}
             editStateKey={props.editStateKey}
-            front={cadViewer ? false : props.front}
-            onOpenCadViewer={() => void openCadViewer()}
-            cadViewerError={switchError}
+            front={props.front}
             target={{
               environmentId: target.environmentId,
               threadId: target.threadId,
@@ -822,16 +839,6 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
           />
         </div>
       ) : null}
-      {cadViewer && !closed && (
-        <Button
-          size="xs"
-          variant="secondary"
-          className="absolute bottom-2 right-2 z-10"
-          onClick={() => setCadViewerOwner(null)}
-        >
-          Back to SolidCraft
-        </Button>
-      )}
       {!closed && nativePending && !props.nativeEditor ? (
         <div
           aria-busy="true"

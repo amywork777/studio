@@ -294,7 +294,10 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
                   else [by_name[f"size_{i}"] for i in range(len(values))])
         if any(p.get("error") or not math.isfinite(p["value"]) for p in params):
             raise ValueError("SolidCraft could not resolve the dimension.")
-        result = {"parameters": params, "source": source, "native": native, "design": design.read_text(encoding="utf-8") if design else None}
+        text = design.read_text(encoding="utf-8") if design else None
+        if text and native and native.get("assembly"):
+            text = local_module("studio_solidcraft_assembly").own_edge_names(text)
+        result = {"parameters": params, "source": source, "native": native, "design": text}
         if cache_key is not None:
             _current_source(document, trace)
             _remember_design(cache_key, result)
@@ -358,7 +361,53 @@ def create_drawing(document, name):
                                    "--save", str(output), "--results"))[0]
         native_drawings = json.loads(output.read_text(encoding="utf-8"))["drawings"]
     workspace.save(document, files, state["revision"], {**metadata, "drawings": native_drawings})
+    _show(state["path"], "drawing", drawing=name)
     return {"drawing": result, "openIn": "SolidCraft Drawing workspace on the source part"}
+
+
+# The agent and the view beside its chat share this process, so an ask needs no file.
+_SHOWN = {}
+
+
+def _show(path, workspace, **detail):
+    _SHOWN[str(path)] = {"id": time.time_ns() // 1000, "workspace": workspace, **detail}
+
+
+def _shown(path):
+    """The last ask for the part with this workspace file, for an hour: opening the part another day starts afresh."""
+    ask = _SHOWN.get(str(path))
+    return ask if ask and time.time_ns() // 1000 - ask["id"] < 3_600_000_000 else None
+
+
+def show_workspace(document, workspace):
+    """Ask the view of a source-backed part to open one of its workspaces."""
+    from cad.edit import service
+    from cad.engine import ids
+
+    if workspace not in WORKSPACES:
+        raise ValueError("Choose design, assemble, drawing, or render.")
+    if not isinstance(document, str) or not ids.is_id(document):
+        raise ValueError("Use the model's built document ID.")
+    script = service.script_for(document)
+    if script is None:
+        raise ValueError("Only a part with a Python script opens in these workspaces.")
+    _show(script.resolve().with_suffix(".solidcraft.json"), WORKSPACES[workspace])
+    return {"workspace": workspace, "shownAt": "the end of this turn, or when the part is opened"}
+
+
+WORKSPACES = {"design": "part", "assemble": "assembly", "drawing": "drawing", "render": "rendering"}
+
+SHOW_TOOL = {
+    "name": "show_workspace",
+    "description": ("Show a built Studio part in its Design, Assemble, Drawing or Render workspace. "
+                    "Parts, assemblies and new native drawings already open in the right one, so use this "
+                    "after rendering a part, or when the person asks to see a workspace. Open the part "
+                    "with cad_open first if it is not on screen."),
+    "inputSchema": {"type": "object", "properties": {
+        "document": {"type": "string", "description": "Built document ID printed by the part script"},
+        "workspace": {"type": "string", "enum": list(WORKSPACES)},
+    }, "required": ["document", "workspace"]},
+}
 
 
 DRAWING_TOOL = {
@@ -428,7 +477,7 @@ def answer(method, params):
                           tool("part_export_targets", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_state", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
-                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL, WORKSPACE_TOOL]}
+                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL, WORKSPACE_TOOL, SHOW_TOOL]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
         return {"contents": [{"uri": URI, "mimeType": MIME, "text": html, "_meta": RESOURCE_META}]}
@@ -471,6 +520,7 @@ def answer(method, params):
             data = local_module("studio_solidcraft_workspace").export_targets(args["document"], args["files"])
         elif name == "part_workspace_state":
             data = local_module("studio_solidcraft_workspace").state(args["document"], args["files"])
+            data["show"] = _shown(data["path"])
         elif name == "part_workspace_save":
             data = local_module("studio_solidcraft_workspace").save(args["document"], args["files"], args.get("revision"), args["workspace"])
         elif name == "create_workspace_part":
@@ -478,11 +528,13 @@ def answer(method, params):
                 args["path"], args["workspace"], args["commands"], cli, invoke)
         elif name == "create_native_drawing":
             data = create_drawing(args["document"], args["name"])
+        elif name == "show_workspace":
+            data = show_workspace(args["document"], args["workspace"])
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:
             raise ValueError("Unknown part operation.")
-        return {"content": [{"type": "text", "text": json.dumps(data)}] if name in ("create_native_drawing", "create_workspace_part") else [],
+        return {"content": [{"type": "text", "text": json.dumps(data)}] if name in ("create_native_drawing", "create_workspace_part", "show_workspace") else [],
                 "structuredContent": data}
     if method == "resources/list":
         return {"resources": [{"uri": URI, "mimeType": MIME, "name": "Part editor"}]}

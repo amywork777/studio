@@ -22,6 +22,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import type { TurnDiffSummary } from "~/types";
 import { pluginAppSurface } from "../plugins/pluginSurfaces";
 import { openPartTab } from "./partTabs";
+import { openWhenFree } from "./solidcraft/readyView";
 import { shownView } from "./shownModels";
 import { useEngineeringSurfaces } from "./studioInterface";
 
@@ -44,6 +45,9 @@ const NOT_AN_OUTPUT =
 /** A study's or a job's result (an FEA colour map, a toolpath), as text-to-cad names and files them. */
 const RESULT =
   /(?:^|\/)(?:studies|results|fea|cfd|sim|cam)\/|\.(?:fea|cfd|sim|study|result|toolpath)\.[a-z0-9]+$/i;
+
+/** Where SolidCraft keeps a part's drawings, beside its script: made or changed, its part opens. */
+const DRAWINGS = /\.solidcraft\.json$/i;
 
 /** Whether a path can be the agent's work: not an instruction file, a tool folder (`.claude/`) or an environment. */
 function isWork(path: string): boolean {
@@ -92,8 +96,9 @@ export type FollowPick =
 
 /**
  * The one thing a run made most worth showing, or null: a document, else a result a viewer draws,
- * else a changed model, board or drawing, else a table or G-code, else a picture. One the viewer
- * already shows stays, and nothing ranked no higher opens over it (a shared size's ripple).
+ * else a part whose SolidCraft drawings changed, else a changed model, board or drawing, else a
+ * table or G-code, else a picture. One the viewer already shows stays, and nothing ranked no higher
+ * opens over it (a shared size's ripple).
  */
 export function pickFollow(
   paths: ReadonlyArray<string>,
@@ -103,17 +108,20 @@ export function pickFollow(
   let best: { readonly pick: FollowPick; readonly rank: number } | null = null;
   // What the run changed that is on screen already: nothing ranked no higher opens over it.
   let shownRank = 0;
-  for (const path of paths) {
-    if (!isWork(path)) continue;
+  for (const changed of paths) {
+    if (!isWork(changed)) continue;
+    const drawings = DRAWINGS.test(changed);
+    const path = drawings ? changed.replace(DRAWINGS, ".step") : changed;
     let pick: FollowPick | null = null;
     let rank = 0;
     if (claimed(path)) {
+      const viewerRank = RESULT.test(path) ? 5 : drawings ? 4.5 : 3.5;
       if (shown(path)) {
-        shownRank = Math.max(shownRank, RESULT.test(path) ? 5 : 3.5);
+        shownRank = Math.max(shownRank, viewerRank);
         continue;
       }
       pick = { kind: "viewer", path };
-      rank = RESULT.test(path) ? 5 : 3.5;
+      rank = viewerRank;
     } else {
       const output = outputRank(path);
       if (output === 0) continue;
@@ -198,7 +206,7 @@ export function useDocumentFollow(input: {
         pick.path,
       );
       if (part !== null) {
-        panels.openProactive(threadRef, part, run.revision);
+        openWhenFree(threadRef, part, run.revision);
         return;
       }
       if (pick.kind === "file") {
@@ -209,12 +217,12 @@ export function useDocumentFollow(input: {
           revealLine: null,
           revealRequestId: 0,
         };
-        panels.openProactive(threadRef, surface, run.revision);
+        openWhenFree(threadRef, surface, run.revision);
         return;
       }
       const choice = plugins === undefined ? undefined : pluginFileHandlers(plugins, pick.path)[0];
       if (choice !== undefined) {
-        panels.openProactive(threadRef, pluginAppSurface(choice, pick.path), run.revision);
+        openWhenFree(threadRef, pluginAppSurface(choice, pick.path), run.revision);
       }
     };
 

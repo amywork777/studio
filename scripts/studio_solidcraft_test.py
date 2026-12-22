@@ -106,13 +106,14 @@ print("safe-path native Delete Face passed")
             return json.dumps([added])
 
         with (patch.object(service, "shared_service") as cad,
-              patch.object(workspace, "state", return_value={"workspace": metadata, "revision": "old"}),
+              patch.object(workspace, "state", return_value={"workspace": metadata, "revision": "old", "path": "sheet"}),
               patch.object(workspace, "save") as save,
               patch.object(editor, "run", return_value={"design": '{"features":[]}'}),
               patch.object(editor, "cli"),
               patch.object(editor, "invoke", side_effect=build)):
             cad.return_value.state.return_value = trace
             self.assertEqual(editor.create_drawing(document, "Review")["drawing"], added)
+            self.assertEqual(editor._shown("sheet")["drawing"], "Review")
             save.assert_called_once_with(document, trace["files"], "old", {**metadata, "drawings": [original, added]})
             with self.assertRaisesRegex(ValueError, "already has that name"):
                 editor.create_drawing(document, "Original")
@@ -204,3 +205,21 @@ class NativeDesignCache(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "script changed"):
                 editor.run([4], document="part", trace={"files": {"part.py": "hash"}})
             invoke.assert_not_called()
+
+    def test_an_agent_can_show_a_workspace_of_a_scripted_part(self):
+        from cad.edit import service
+        document = "12345678-1234-4234-8234-123456789abc"
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "part.py"
+            shown = script.resolve().with_suffix(".solidcraft.json")
+            with patch.object(service, "script_for", return_value=script):
+                editor.answer("tools/call", {"name": "show_workspace", "arguments": {
+                    "document": document, "workspace": "render"}})
+                self.assertEqual(editor._shown(shown)["workspace"], "rendering")
+                with self.assertRaisesRegex(ValueError, "Choose design"):
+                    editor.show_workspace(document, "fea")
+            with patch.object(service, "script_for", return_value=None), \
+                    self.assertRaisesRegex(ValueError, "Python script"):
+                editor.show_workspace(document, "design")
+            editor._SHOWN[str(shown)]["id"] -= 2 * 3_600_000_000
+            self.assertIsNone(editor._shown(shown))

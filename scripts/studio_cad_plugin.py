@@ -208,6 +208,13 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
                 "editable views from the same model. Keep the Python drawing and PDF for the confirmed "
                 "dimensions, tolerances, notes, and callouts. Do not imply those annotations were copied.\n"
             )
+        if skill.parent.name == "render":
+            text += (
+                "\n## The Render workspace in Studio\n\n"
+                "After rendering a part that has a Python script, also call `solidcraft.show_workspace` with "
+                "the built model's document ID and `render`, so the part is in its Render workspace when the "
+                "person returns to it. The picture you rendered opens on its own.\n"
+            )
         skill.write_text(text, encoding="utf-8")
     manifest = json.loads((checkout / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
     manifest["version"] = version

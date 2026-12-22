@@ -2,14 +2,22 @@ import { CadToolsButton } from "../CadToolsButton";
 import { setSimpleView, useSimpleView } from "../simpleView";
 import { useViewerEditState } from "../viewerEditState";
 import { observeResize } from "~/lib/observeResize";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../ui/button";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
-import { nativeHostSnapshot, setNativeHostFlush, subscribeNativeHost } from "./nativeHostStore";
+import { ReadyViewChip } from "./ReadyViewChip";
+import {
+  nativeHostSnapshot,
+  reportNativeFailure,
+  setNativeHostFlush,
+  subscribeNativeHost,
+} from "./nativeHostStore";
 import { editorModeKey, parseEditorMode, resolveEditorMode, type EditorMode } from "./editorMode";
 
 let flushRequest = 0;
+const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
 /** A fixed portal keeps the iframe browsing context alive when part tabs and routes change. */
 export function NativeRuntimeHost() {
   const state = useSyncExternalStore(subscribeNativeHost, nativeHostSnapshot);
@@ -25,11 +33,12 @@ export function NativeRuntimeHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for this iframe's import acknowledgment before revealing its leased document
   useEffect(() => {
     const receive = (event: MessageEvent) => {
-      if (
-        event.source === container.current?.querySelector("iframe")?.contentWindow &&
-        typeof event.data?.studioNativeReady === "number"
-      )
-        setReady(event.data.studioNativeReady);
+      const native = container.current?.querySelector("iframe")?.contentWindow;
+      if (!native || event.source !== native) return;
+      if (typeof event.data?.studioNativeReady === "number") setReady(event.data.studioNativeReady);
+      const failed = event.data?.studioNativeFailed;
+      if (failed === "runtime" || failed === "document")
+        reportNativeFailure(failed, event.data.lease);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
@@ -62,7 +71,7 @@ export function NativeRuntimeHost() {
             reject(new Error("Native editor is not ready to save."));
             return;
           }
-          const id = `native-lease-flush-${++flushRequest}`;
+          const id = nextFlushId();
           const cleanup = () => {
             window.clearTimeout(timer);
             window.removeEventListener("message", receive);
@@ -136,6 +145,7 @@ export function NativeRuntimeHost() {
     (store) => editKey != null && store.byView[editKey]?.busy === true,
   );
   if (!state.target) return null;
+  const source = lease?.props.contextTarget ?? lease?.props.target;
   return createPortal(
     <div
       ref={container}
@@ -169,7 +179,13 @@ export function NativeRuntimeHost() {
           style={expanded ? { paddingLeft: 84 } : undefined}
         >
           <span className="truncate text-sm text-muted-foreground">SolidCraft</span>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1">
+            {source?.threadId != null && (
+              <ReadyViewChip
+                thread={scopeThreadRef(source.environmentId, source.threadId)}
+                held={held}
+              />
+            )}
             {expanded && (
               <CadToolsButton
                 shown={!simple}
@@ -188,7 +204,7 @@ export function NativeRuntimeHost() {
             </Button>
             <Button
               size="xs"
-              variant="secondary-muted"
+              variant="secondary"
               data-return-to-studio=""
               onClick={() => chooseMode(presentation === "full" ? "narrow" : "full")}
             >
@@ -198,29 +214,15 @@ export function NativeRuntimeHost() {
         </div>
       )}
       <PluginViewFrame
-        key={state.target.environmentId}
+        key={`${state.target.environmentId}:${state.attempt}`}
         {...lease?.props}
         target={state.target}
         nativeEditor
         nativeLease={state.epoch}
-        contextTarget={lease?.props.contextTarget ?? lease?.props.target}
+        contextTarget={source}
         front={shown}
+        onUnavailable={() => reportNativeFailure("runtime")}
       />
-      {shown && lease?.props.onOpenCadViewer && (
-        <Button
-          size="xs"
-          variant="secondary-muted"
-          className="absolute bottom-2 right-2"
-          onClick={lease.props.onOpenCadViewer}
-        >
-          Studio CAD Viewer
-        </Button>
-      )}
-      {shown && lease?.props.cadViewerError && (
-        <p role="alert" className="absolute bottom-10 right-2 bg-background p-2">
-          {lease.props.cadViewerError}
-        </p>
-      )}
     </div>,
     document.body,
   );

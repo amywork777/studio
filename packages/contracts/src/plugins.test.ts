@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { PluginViewDocument } from "./plugins";
+import { PluginViewDocument } from "./plugins.ts";
 
 const decodeView = Schema.decodeUnknownSync(PluginViewDocument);
 const encodeView = Schema.encodeSync(PluginViewDocument);

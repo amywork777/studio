@@ -24,6 +24,8 @@ export function changedSize(before: string, after: string) {
 
 export interface NativeBindings {
   workspace?: "surfacing" | "weldments" | "plastic" | "forms";
+  /** Only an assembly has it. */
+  assembly?: object;
   parameters: Record<
     string,
     {

@@ -2,6 +2,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
+import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../../test/render";
 
 // The view's environment, reduced to what opening one needs: its document, and a server that answers.
@@ -55,6 +56,7 @@ vi.mock("../../plugins/pluginViewHost", async (importOriginal) => ({
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { setSimpleView } from "../simpleView";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
+import { reportNativeFailure } from "../solidcraft/nativeHostStore";
 import { useViewerFocusStore, viewerFocusOf } from "./viewerFocus";
 
 const thread = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread-1"));
@@ -169,51 +171,39 @@ it("opens the part's script at the cited line when the view finds no feature the
   ]);
 });
 
-it("opens SolidCraft over the synced part and gives Quick Edit and unsupported models their viewer back", async () => {
-  setup();
-  setSimpleView(false);
-  await using screen = await render(
-    <PluginViewFrame target={target} editStateKey="part" onAddContext={() => {}} />,
-  );
-  await settle();
-  const frame = screen.container.querySelector("iframe");
-  const send = (method: string, params: unknown) =>
-    act(async () => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: frame?.contentWindow ?? null,
-          data: { jsonrpc: "2.0", method, params, ...(method === "tools/call" ? { id: 1 } : {}) },
-        }),
-      );
-    });
-  const sync = (model: string) => send("tools/call", { name: "cad_sync", arguments: { model } });
-  const editor = () => screen.container.querySelector("[data-native-runtime-slot]");
-  await send("studio/notifications/edit-state", { editable: true, busy: false });
-  await sync("part");
-  await vi.waitFor(() => expect(editor()).not.toBeNull());
-  expect(frame?.inert).toBe(true);
-  await act(async () => setSimpleView(true));
-  expect(editor()).toBeNull();
-  expect(frame?.inert).toBe(false);
-  await sync("unsupported");
-  await act(async () => setSimpleView(false));
-  await settle();
-  expect(editor()).toBeNull();
-});
-
-it("opens a known model directly and covers the legacy viewer during script discovery", async () => {
+it("makes SolidCraft the only viewer of a part it opens, and Studio's viewer the way back when it cannot", async () => {
   setup();
   setSimpleView(false);
   const direct = { ...target, tool: "cad_open", arguments: { source: "part" } };
   await using screen = await render(
     <PluginViewFrame target={direct} editStateKey="early-part" onAddContext={() => {}} />,
   );
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("[data-native-runtime-slot]")).not.toBeNull(),
+  const editor = () => screen.container.querySelector("[data-native-runtime-slot]");
+  const viewer = () => screen.container.querySelector('iframe[aria-label="bracket.step"]');
+  await vi.waitFor(() => expect(editor()).not.toBeNull());
+  await settle();
+  expect(viewer()).toBeNull();
+  await act(async () => reportNativeFailure("runtime"));
+  await vi.waitFor(() => expect(viewer()).not.toBeNull());
+  expect(editor()).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await vi.waitFor(() => expect(editor()).not.toBeNull());
+  expect(viewer()).toBeNull();
+});
+
+it("leaves a part SolidCraft has no script for in Studio's viewer", async () => {
+  setup();
+  setSimpleView(false);
+  const direct = { ...target, tool: "cad_open", arguments: { source: "unsupported" } };
+  await using screen = await render(
+    <PluginViewFrame target={direct} editStateKey="unsupported" onAddContext={() => {}} />,
   );
-  expect(
-    screen.container.querySelector<HTMLIFrameElement>('iframe[aria-label="bracket.step"]')?.inert,
-  ).toBe(true);
+  await vi.waitFor(() =>
+    expect(
+      screen.container.querySelector<HTMLIFrameElement>('iframe[aria-label="bracket.step"]')?.inert,
+    ).toBe(false),
+  );
+  expect(screen.container.querySelector("[data-native-runtime-slot]")).toBeNull();
 });
 
 it("keeps a read-only mesh view visible when it does not report an edit state", async () => {

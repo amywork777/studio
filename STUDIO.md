@@ -828,8 +828,9 @@ as they were.
   follow in the background. Script changes from the agent or Versions reload the native history.
   A single prewarmed runtime stays alive across tabs; returning from Overview to the same part
   preserves its camera and undo history. Switching to another part imports that part's history.
-  Hide CAD tools returns to the Text2CAD viewer. Assemblies and documents without a supported
-  single-body script keep their existing viewer.
+  Hide CAD tools keeps the part in SolidCraft without its toolbars. Design, Assemble, Drawing and
+  Render sit above the canvas; a part opens in the one its content or the agent's last work calls
+  for. A part SolidCraft can't open, and any file it can't show, uses Studio's own viewer.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its

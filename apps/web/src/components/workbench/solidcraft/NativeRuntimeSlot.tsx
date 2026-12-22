@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { PluginViewFrameProps } from "../../plugins/PluginViewFrame";
+import { useViewerEditState } from "../viewerEditState";
 import { removeNativeSlot, updateNativeSlot } from "./nativeHostStore";
 
 export function NativeRuntimeSlot({ owner, ...props }: PluginViewFrameProps & { owner: string }) {
@@ -10,6 +11,14 @@ export function NativeRuntimeSlot({ owner, ...props }: PluginViewFrameProps & { 
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases this slot registration on owner change or unmount so the old source is flushed
   useLayoutEffect(() => () => removeNativeSlot(owner), [owner]);
+  const { editStateKey } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the iframe outlives this tab, so the tab forgets what the iframe reported for it
+  useLayoutEffect(
+    () => () => {
+      if (editStateKey !== undefined) useViewerEditState.getState().remove(editStateKey);
+    },
+    [editStateKey],
+  );
   return (
     <div
       ref={element}

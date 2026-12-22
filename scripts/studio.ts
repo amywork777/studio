@@ -121,6 +121,7 @@ if (dev) {
     "studio_solidcraft_finishing.py",
     "studio_solidcraft_sketch_writeback.py",
     "studio_solidcraft_history_writeback.py",
+    "studio_solidcraft_workspace_source.py",
   ]) {
     NodeFS.copyFileSync(NodePath.join(appRoot, "scripts", name), NodePath.join(marketplace, name));
   }

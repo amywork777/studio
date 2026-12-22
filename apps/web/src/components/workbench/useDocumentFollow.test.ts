@@ -105,4 +105,10 @@ describe("one thing per run", () => {
       path: "studies/servo_bracket/result.glb",
     });
   });
+
+  it("opens the part whose SolidCraft drawing a run made over the models it only rebuilt", () => {
+    const made = ["parts/bracket.solidcraft.json", "parts/clip.step"];
+    expect(pickFollow(made, viewer, none)).toEqual({ kind: "viewer", path: "parts/bracket.step" });
+    expect(pickFollow(made, viewer, (path) => path === "parts/bracket.step")).toBeNull();
+  });
 });

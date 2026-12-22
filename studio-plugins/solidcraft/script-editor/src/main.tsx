@@ -17,6 +17,8 @@ import { NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
 import { CompactTools, panelVisibility } from "./CompactTools";
+import { WorkspaceBar } from "./WorkspaceBar";
+import { contextWorkspace, landingMove, openedBecause, type Landing } from "./landing";
 import {
   compactWorkspaceForTab,
   compactWorkspaces,
@@ -27,6 +29,7 @@ const bridge = createBridge();
 const workspace = new Workspace(bridge);
 const studio = new StudioContext(bridge);
 const root = createRoot(document.getElementById("root")!);
+const updateLabel = "Updated part ready";
 type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean; revision?: number };
 type Revision = { document_id: string; revision: number };
 let part: ScriptSnapshot | undefined;
@@ -46,7 +49,16 @@ let compactWorkspace: CompactWorkspace = "part";
 let narrowRender = false;
 let toolsHidden = false;
 let agentWorking = false;
-let checkAgentDrawing = false;
+let checkAgentWork = false;
+/** Where each document was left, by hand or by an agent, for when the person comes back to its tab. */
+const left = new Map<string, Landing>();
+let choseThisTurn = false;
+let because: string | undefined;
+/** Something the agent finished that waits for the person instead of interrupting them. */
+let offer: { label: string; workspace?: CompactWorkspace; show: () => Promise<void> } | undefined;
+/** The script changed while a command or sketch was open. */
+let updateHeld = false;
+const finishFirst = "Finish or cancel the command first";
 
 function applyToolsVisibility() {
   return app.request("engine.execute", {
@@ -80,20 +92,117 @@ async function inspectNativeTools() {
     windows?: string[];
   }>("ui.inspect");
   const editing = Boolean(tool || dialog || windows?.length || forms_prototype?.active);
-  if (presentation !== "narrow" || current !== compactWorkspace) return editing;
+  if (current !== compactWorkspace) return editing;
   const sketchRibbon = ui.tab === "SKETCH" || ui.tab === "DRAWING SKETCH";
-  if (compactAvailable && sketchRibbon !== nativeSketchRibbon) {
+  if (compactAvailable && presentation === "narrow" && sketchRibbon !== nativeSketchRibbon) {
     await app.request("ui.studioRibbon", { hidden: !sketchRibbon });
     nativeSketchRibbon = sketchRibbon;
     render();
   }
   const next = compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
   if (next !== compactWorkspace) {
+    // Picked in SolidCraft's own ribbon.
     compactWorkspace = next;
+    pickedWorkspace(next);
     await updateNarrowRender();
     render();
   }
   return editing;
+}
+
+function pickedWorkspace(next: CompactWorkspace) {
+  left.set(scope, { workspace: next });
+  choseThisTurn = true;
+  because = undefined;
+}
+
+async function openWorkspace({ workspace: next, drawing }: Landing) {
+  // SolidCraft's own three; a ribbon tab alone would leave the last sheet on screen.
+  const native = next === "drawing" ? "drawing" : next === "rendering" ? "render" : "design";
+  await app.request("ui.workspace", { workspace: native });
+  if (next === "drawing") {
+    const { views } = await app.request<{ views: { kind: string }[] }>("engine.execute", {
+      command: "tab.view.list",
+      params: {},
+    });
+    const sheet =
+      drawing ?? (views.some(({ kind }) => kind === "sheet") ? undefined : workspace.drawings()[0]);
+    if (sheet)
+      await app.request("engine.execute", { command: "drawing.open", params: { drawing: sheet } });
+  }
+  await app.request("ui.set", { tab: compactWorkspaces[next].tab });
+  compactWorkspace = next;
+  await updateNarrowRender();
+}
+
+function choose(next: CompactWorkspace) {
+  if (offer?.workspace === next) return showOffer();
+  void enqueue(async () => {
+    if (next === compactWorkspace) return;
+    try {
+      await openWorkspace({ workspace: next });
+      pickedWorkspace(next);
+    } catch (problem) {
+      notice = String(problem);
+    }
+    render();
+  });
+}
+
+const readyLabel = (landing: Landing) =>
+  landing.drawing ? "Drawing ready" : `${compactWorkspaces[landing.workspace].label} ready`;
+
+/** Shows what the agent's turn left, or offers it when the person is busy. */
+async function land(landing: Landing, editing: boolean) {
+  const move = landingMove({
+    editing,
+    chose: choseThisTurn,
+    current: compactWorkspace,
+    landing,
+  });
+  if (move === "stay") return;
+  if (move === "offer")
+    offer = {
+      label: readyLabel(landing),
+      workspace: landing.workspace,
+      show: () => showLanding(landing),
+    };
+  else await showLanding(landing);
+  render();
+}
+
+async function showLanding(landing: Landing) {
+  const { drawing } = landing;
+  if (drawing && (await unsyncedEdit()))
+    throw new Error("Undo the edit that isn’t in the script yet, then open the drawing.");
+  if (drawing && part) await load({ ...part, design: baseline.text }, true);
+  await openWorkspace(landing);
+  left.set(scope, landing);
+  because = undefined;
+}
+
+function showOffer() {
+  void enqueue(async () => {
+    const current = offer;
+    if (!current) return;
+    if ((await inspectNativeTools()) || (await editInProgress())) {
+      notice = finishFirst;
+    } else {
+      try {
+        await current.show();
+        offer = undefined;
+        notice = "";
+      } catch (problem) {
+        notice = problem instanceof Error ? problem.message : String(problem);
+      }
+    }
+    render();
+  });
+}
+
+async function unsyncedEdit() {
+  const revision = await app.request<Revision>("document.revision");
+  return revision.document_id === baseline.document_id && revision.revision !== baseline.revision;
 }
 
 async function applyPresentation() {
@@ -127,9 +236,17 @@ function enqueue(operation: () => Promise<void>) {
       if (epoch !== lease) return;
       error = String(e);
       render();
-      window.parent.postMessage({ studioNativeReady: epoch }, "*");
+      reportOpen();
     });
   return pending;
+}
+
+/** Answers the host: the part is up, or Studio's own viewer should show it. */
+function reportOpen() {
+  window.parent.postMessage(
+    part ? { studioNativeReady: lease } : { studioNativeFailed: "document", lease },
+    "*",
+  );
 }
 
 function Editor() {
@@ -139,17 +256,17 @@ function Editor() {
   const showCompact = !busy && part && narrow && !nativeSketchRibbon && !toolsHidden;
   return (
     <>
+      <WorkspaceBar
+        current={compactWorkspace}
+        because={part && !busy ? because : undefined}
+        disabled={busy || !part}
+        choose={choose}
+      />
       {showCompact && (
         <CompactTools
           app={app}
           dark={nativeTheme.base === "dark"}
           workspace={compactWorkspace}
-          switchWorkspace={async (next) => {
-            await app.request("ui.set", { tab: compactWorkspaces[next].tab });
-            compactWorkspace = next;
-            await updateNarrowRender();
-            render();
-          }}
           paletteVersion={appliedTheme}
           showPreview={() => renderPreview(true)}
           start={async (command) => {
@@ -192,6 +309,26 @@ function Editor() {
             app={app}
             owns={() => faceContext?.key === activeFaceKey}
           />
+        )}
+        {offer && !busy && (
+          <div className="ready-chip" role="status">
+            <span>{offer.label}</span>
+            <button type="button" onClick={showOffer}>
+              Show
+            </button>
+            {offer.workspace && (
+              <button
+                type="button"
+                aria-label="Dismiss"
+                onClick={() => {
+                  offer = undefined;
+                  render();
+                }}
+              >
+                <X />
+              </button>
+            )}
+          </div>
         )}
         {message && (
           <div className="notice" role={error ? "alert" : "status"}>
@@ -284,6 +421,7 @@ async function load(next: ScriptSnapshot, force = false) {
       : { fit: true };
   // A fresh sidecar CAS token is required even when the geometry source stayed unchanged.
   const design = await workspace.restore(next.design);
+  const asked = part ? undefined : workspace.asked();
   const timing = (window.__solidcraftLoad ??= {});
   timing.importStart = performance.now();
   const loaded = await sessions.load(
@@ -299,16 +437,25 @@ async function load(next: ScriptSnapshot, force = false) {
   baseline = loaded.baseline;
   parameterReconciliation = undefined;
   if (!loaded.hit) await app.request("ui.camera", camera);
-  const initialWorkspace = next.native?.workspace;
-  if (!part && !loaded.hit && initialWorkspace) {
-    await app.request("ui.set", { tab: compactWorkspaces[initialWorkspace].tab });
-    compactWorkspace = initialWorkspace;
+  const context = contextWorkspace(next.native);
+  if (!part) {
+    const back = asked ?? left.get(ownScope);
+    if (back) left.set(ownScope, back);
+    const target = back ?? { workspace: context };
+    // SolidCraft keeps the last document's ribbon, so a new one always names its own.
+    await openWorkspace(target);
+    because = back ? undefined : openedBecause(context);
+  } else if (context !== contextWorkspace(part.native) && !choseThisTurn) {
+    await openWorkspace({ workspace: context });
+    because = openedBecause(context);
   }
   await applyPresentation();
   if (toolsHidden) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
   failedNativeRevision = undefined;
+  updateHeld = false;
+  if (offer?.label === updateLabel) offer = undefined;
   timing.importEnd = performance.now();
   timing.nativeSessionHit = loaded.hit ? 1 : 0;
   timing.nativeSnapshotHits = sessions.persistentHits;
@@ -504,6 +651,10 @@ async function poll() {
     let editing = false;
     if (part && !busy) {
       editing = await inspectNativeTools();
+      if (notice === finishFirst && !editing && !(await editInProgress())) {
+        notice = "";
+        render();
+      }
       await checkNative(part);
       if (!owns()) return;
       try {
@@ -517,7 +668,24 @@ async function poll() {
       }
       if (!owns()) return;
     }
+    // An update that arrived mid-edit waits for the edit, and for the person if it has unsaved work.
+    if (updateHeld && (editing || (await unsyncedEdit()))) return;
     const next = await readPart();
+    if (!owns()) return;
+    if (part && editing && next.unchanged && next.rebuilding) return;
+    if (part && !next.unchanged && (editing || (await unsyncedEdit()))) {
+      if (!owns()) return;
+      updateHeld = true;
+      offer = {
+        label: updateLabel,
+        show: async () => {
+          const latest = await bridge.call<State>("editor_state", { force: true });
+          if (!latest.unchanged) await load(latest, true);
+        },
+      };
+      render();
+      return;
+    }
     if (!owns()) return;
     if (!next.unchanged) {
       busy = true;
@@ -528,28 +696,14 @@ async function poll() {
       error = notice = "";
       render();
       (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
-    } else if (!next.rebuilding && part && !busy && !editing && checkAgentDrawing) {
+    } else if (!next.rebuilding && part && !busy && checkAgentWork) {
+      checkAgentWork = false;
       try {
-        const drawing = await workspace.newDrawing();
+        const landing = await workspace.agentWork();
         if (!owns()) return;
-        if (drawing) {
-          const revision = await app.request<Revision>("document.revision");
-          if (
-            !owns() ||
-            revision.document_id !== baseline.document_id ||
-            revision.revision !== baseline.revision
-          )
-            return;
-          await load({ ...part, design: baseline.text }, true);
-          if (!owns()) return;
-          await app.request("ui.workspace", { workspace: "drawing" });
-          await app.request("engine.execute", { command: "drawing.open", params: { drawing } });
-          if (presentation === "narrow") await inspectNativeTools();
-        }
-        checkAgentDrawing = false;
+        if (landing) await land(landing, editing || (await unsyncedEdit()));
       } catch (e) {
-        checkAgentDrawing = false;
-        console.warn("[SolidCraft] Agent drawing refresh failed", e);
+        console.warn("[SolidCraft] Agent work could not be shown", e);
       }
     } else if (next.rebuilding) {
       busy = true;
@@ -581,7 +735,8 @@ async function boot() {
     if (app) void enqueue(applyNativeTheme);
     studio.context(next);
     const working = Boolean(next["studio/working"]);
-    if (agentWorking && !working) checkAgentDrawing = true;
+    if (agentWorking && !working) checkAgentWork = true;
+    if (!agentWorking && working) choseThisTurn = false;
     agentWorking = working;
     const hide = next["studio/editLayout"] === "ai";
     if (hide !== toolsHidden) {
@@ -604,7 +759,10 @@ async function boot() {
       parameterReconciliation = undefined;
       failedNativeRevision = undefined;
       workspace.reset();
-      checkAgentDrawing = false;
+      checkAgentWork = false;
+      choseThisTurn = false;
+      because = offer = undefined;
+      updateHeld = false;
       busy = true;
       error = notice = "";
       render();
@@ -656,7 +814,7 @@ async function boot() {
     notice = "";
     busy = false;
     render();
-    window.parent.postMessage({ studioNativeReady: lease }, "*");
+    reportOpen();
   }
   if (!initial.unchanged && context["studio/nativeLease"] === lease) {
     await enqueue(async () => {
@@ -686,5 +844,5 @@ async function boot() {
 void boot().catch((e) => {
   error = String(e);
   render();
-  window.parent.postMessage({ studioNativeReady: lease }, "*");
+  window.parent.postMessage({ studioNativeFailed: "runtime" }, "*");
 });

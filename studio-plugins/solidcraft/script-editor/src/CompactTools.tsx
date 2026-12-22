@@ -13,7 +13,7 @@ import {
   Triangle,
   type LucideIcon,
 } from "lucide-react";
-import { compactWorkspaces, type CompactWorkspace } from "./compactWorkspaces";
+import type { CompactWorkspace } from "./compactWorkspaces";
 import { compactToolbar, hasVisibleIcon } from "./compactToolSets";
 import type { SolidCraft } from "./runtime";
 
@@ -59,7 +59,6 @@ export function CompactTools({
   app,
   dark,
   workspace,
-  switchWorkspace,
   paletteVersion,
   start,
   showPreview,
@@ -69,7 +68,6 @@ export function CompactTools({
   app: SolidCraft;
   dark: boolean;
   workspace: CompactWorkspace;
-  switchWorkspace: (workspace: CompactWorkspace) => Promise<unknown>;
   paletteVersion: string;
   start: (command: string) => Promise<unknown>;
   showPreview: () => Promise<unknown>;
@@ -126,24 +124,6 @@ export function CompactTools({
           <span>More</span>
         </summary>
         <div className="compact-tool-menu">
-          <label>
-            Workspace
-            <select
-              aria-label="Workspace"
-              value={workspace}
-              onChange={(event) => {
-                const value = event.currentTarget.value as CompactWorkspace;
-                event.currentTarget.closest("details")!.open = false;
-                void switchWorkspace(value).catch(onError);
-              }}
-            >
-              {Object.entries(compactWorkspaces).map(([value, { label }]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
           {overflow.map(([label, command, artwork]) => (
             <button
               key={command}

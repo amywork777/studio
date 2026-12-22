@@ -1,8 +1,17 @@
 import type { PluginViewFrameProps, PluginViewTarget } from "../../plugins/PluginViewFrame";
 
 type Slot = { owner: string; element: HTMLElement; props: PluginViewFrameProps };
-type Snapshot = { target: PluginViewTarget | null; lease: Slot | null; epoch: number };
-let snapshot: Snapshot = { target: null, lease: null, epoch: 0 };
+type Snapshot = {
+  target: PluginViewTarget | null;
+  lease: Slot | null;
+  epoch: number;
+  /** Counts restarts of the runtime, so a retry gets a fresh iframe. */
+  attempt: number;
+};
+let snapshot: Snapshot = { target: null, lease: null, epoch: 0, attempt: 0 };
+/** What Studio's own viewer shows instead: every part once the runtime failed, or single parts. */
+let runtimeFailed = false;
+const failedOwners = new Set<string>();
 const listeners = new Set<() => void>();
 const slots = new Map<string, Slot>();
 let flush: (() => Promise<void>) | undefined;
@@ -20,7 +29,26 @@ export const subscribeNativeHost = (listener: () => void) => {
 export function prewarmNativeHost(target: PluginViewTarget) {
   if (snapshot.target?.environmentId === target.environmentId) return;
   if (snapshot.lease) return;
-  snapshot = { target, lease: null, epoch: snapshot.epoch + 1 };
+  snapshot = { ...snapshot, target, lease: null, epoch: snapshot.epoch + 1 };
+  emit();
+}
+export type NativeFailure = "runtime" | "document";
+export function nativeFailure(owner: string): NativeFailure | null {
+  return runtimeFailed ? "runtime" : failedOwners.has(owner) ? "document" : null;
+}
+/** A document failure counts only for the lease that reported it. */
+export function reportNativeFailure(kind: NativeFailure, epoch?: number) {
+  if (kind === "runtime") runtimeFailed = true;
+  else if (epoch === snapshot.epoch && snapshot.lease) failedOwners.add(snapshot.lease.owner);
+  else return;
+  emit();
+}
+export function retryNative(owner: string) {
+  failedOwners.delete(owner);
+  if (runtimeFailed) {
+    runtimeFailed = false;
+    snapshot = { ...snapshot, attempt: snapshot.attempt + 1 };
+  }
   emit();
 }
 export function setNativeHostFlush(value: (() => Promise<void>) | undefined) {
@@ -50,7 +78,7 @@ async function reconcile() {
     emit();
   }
   try {
-    if (snapshot.lease?.props.scriptPart) await flush?.();
+    if (snapshot.lease?.props.scriptPart && !runtimeFailed) await flush?.();
     const current = desired();
     if (!current && snapshot.lease) {
       // Overview and files borrow the panel, not the kernel. Keep this one document
@@ -64,6 +92,7 @@ async function reconcile() {
     }
     const target = current?.props.target;
     snapshot = {
+      ...snapshot,
       target:
         target && snapshot.target?.environmentId !== target.environmentId
           ? target

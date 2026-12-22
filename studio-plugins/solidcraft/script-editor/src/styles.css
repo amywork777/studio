@@ -50,6 +50,107 @@ input {
   display: flex;
   flex-direction: column;
 }
+.workspace-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  height: 32px;
+  padding: 0 6px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  container-type: inline-size;
+}
+.workspace-pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.workspace-pill::-webkit-details-marker {
+  display: none;
+}
+.workspace-pill svg {
+  width: 12px;
+  height: 12px;
+}
+.workspace-pill:hover {
+  background: var(--raised);
+}
+.workspace-pill[aria-pressed="true"],
+.workspace-pill[data-active] {
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.workspace-pill:disabled {
+  cursor: default;
+}
+.workspace-pill:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.workspace-menu {
+  position: absolute;
+  top: 100%;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.workspace-menu button {
+  width: 100%;
+}
+.workspace-menu button[aria-pressed="true"] {
+  background: var(--raised);
+}
+.workspace-because {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-left: auto;
+  color: var(--muted);
+}
+.workspace-because span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-because button {
+  color: var(--accent);
+  padding: 3px 6px;
+}
+@container (max-width: 640px) {
+  .workspace-because {
+    display: none;
+  }
+}
+.ready-chip {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 2px 2px 2px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ready-chip button {
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.ready-chip button:first-of-type {
+  color: var(--accent);
+}
 .compact-tools {
   position: relative;
   z-index: 2;
@@ -102,19 +203,6 @@ input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 3px 12px color-mix(in srgb, var(--text) 16%, transparent);
-}
-.compact-tool-menu label {
-  display: grid;
-  gap: 4px;
-  padding: 6px 8px;
-}
-.compact-tool-menu select {
-  min-width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 3px;
-  color: var(--text);
-  background: var(--bg);
 }
 .compact-tool-menu button {
   width: 100%;

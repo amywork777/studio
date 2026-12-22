@@ -15,6 +15,7 @@ import { pluginEnvironment } from "~/state/plugins";
 import { useEnvironmentQuery } from "~/state/query";
 import { sameFile, surfaceFile } from "../workbench/sameFile";
 import { partnerTab } from "../workbench/partTabs";
+import { openWhenFree } from "../workbench/solidcraft/readyView";
 import { agentViewSurface, pluginAppSurface } from "./pluginSurfaces";
 
 interface ThreadFollowState {
@@ -123,12 +124,8 @@ export function usePluginFollow(input: {
               shown,
               agentSurface.id,
             );
-      // The agent asked for this view, so it opens over any panel choice.
-      panels.openProactive(
-        threadRef,
-        partner ?? agentSurface,
-        panels.getUserActionRevision(threadRef),
-      );
+      // The agent asked for this view, so it opens over any panel choice, once no edit is open.
+      openWhenFree(threadRef, partner ?? agentSurface, panels.getUserActionRevision(threadRef));
       return;
     }
     if (fileFollow === null) return;
