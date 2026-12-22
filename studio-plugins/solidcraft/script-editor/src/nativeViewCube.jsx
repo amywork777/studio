@@ -3,8 +3,15 @@ import ViewPlaneControl from "../../../../text-to-cad/packages/ui/src/renderers/
 import {
   VIEW_PLANE_FACES,
   VIEW_PLANE_FACE_BY_ID,
+  createViewPlaneOrientationStore,
+  getActiveViewPlaneFaceId,
 } from "../../../../text-to-cad/packages/ui/src/renderers/kit/camera/viewportCameraKit.js";
-import { cameraOrientation, cubeAngles } from "./cubeCamera";
+import { cameraOrientation } from "./cubeCamera";
+import { mountNativeViewportCamera, viewerControlsHost } from "./nativeViewportCamera";
+
+export function setNativeViewerControls(value) {
+  viewerControlsHost.set(value);
+}
 
 // The native axes have a 116-point box. Its published Home point is 37 points
 // left and 37 up from the compass centre, which is lifted 4 points in the box.
@@ -12,34 +19,66 @@ const SIZE = 116;
 
 export function NativeViewCube({ app, scheme }) {
   const [cube, setCube] = useState(null);
-  const camera = useRef(null);
+  const [active, setActive] = useState("");
+  const [orientation] = useState(() => createViewPlaneOrientationStore());
+  const controller = useRef(null);
   useEffect(() => {
+    const canvas = document.getElementById("solidcraft_canvas");
+    if (!canvas) return;
     let stopped = false;
     let timer;
     let replacing;
-    let previous = "";
+    const input = mountNativeViewportCamera(app, canvas, (camera) => {
+      orientation.set(cameraOrientation(camera));
+      setActive(getActiveViewPlaneFaceId(input.runtime));
+    });
+    controller.current = input;
     const setCompass = (view, on) =>
       app.request("engine.execute", { command: "view.set_compass", params: { view, on } });
     async function sample() {
       try {
-        const [{ views }, status] = await Promise.all([
+        const [{ views }, status, camera] = await Promise.all([
           app.request("engine.execute", { command: "tab.view.list", params: {} }),
           app.request("ui.inspect"),
+          app.request("ui.camera"),
         ]);
         if (stopped) return;
         const view = views.find((entry) => entry.active && entry.kind === "model");
-        const signature = JSON.stringify([
-          view?.id,
-          status.viewport,
-          status.ui.layout,
-          Boolean(status.dialog),
-        ]);
+        // Drawing, flat views and native modeling gestures use their own tools.
+        const modeling =
+          view &&
+          !status.home &&
+          !status.tool &&
+          !status.dialog &&
+          !status.forms_prototype?.active &&
+          !status.render?.active &&
+          !status.file_dialog_open &&
+          !status.windows?.length &&
+          !status.ui.paletteOpen &&
+          status.ui.tab !== "SKETCH";
+        if (modeling) {
+          const [browser, nav] = await Promise.all([
+            status.ui.showBrowser ? app.request("ui.handles", { prefix: "browser:" }) : [],
+            status.ui.showNavigationBar ? app.request("ui.handles", { prefix: "nav:slot:" }) : [],
+          ]);
+          if (stopped) return;
+          input.sync(camera, status.viewport, {
+            browser: browser.find(
+              ({ name }) => name === "browser:magnifier" || name === "browser:search:clear",
+            ),
+            navigation: nav,
+            historyTop: status.ui.showTimeline && nav.length ? nav[0].y + 20 : undefined,
+          });
+        } else {
+          input.sync(null, null);
+        }
+        const signature = JSON.stringify([view?.id, status.viewport, status.ui.layout]);
         if (replacing && replacing.signature !== signature) {
           await setCompass(replacing.view, true);
           replacing = undefined;
           // Let the native compass publish the new Home anchor first.
+          if (stopped) return;
           setCube(null);
-          previous = "";
           return;
         }
         if (!view || status.ui.layout !== "compact") return;
@@ -54,28 +93,23 @@ export function NativeViewCube({ app, scheme }) {
             return;
           }
           replacing = { signature, view: view.id, x: home.x - 21, y: home.y - 17 };
-        }
-        const next = await app.request("ui.camera");
-        if (stopped) return;
-        camera.current = next;
-        const key = JSON.stringify([next.yaw, next.pitch, next.roll, next.up, next.frame]);
-        if (key !== previous) {
-          previous = key;
-          setCube({ x: replacing.x, y: replacing.y, orientation: cameraOrientation(next) });
+          setCube({ x: replacing.x, y: replacing.y });
         }
       } catch {
-        if (!stopped) setCube(null);
+        if (!stopped) input.sync(null, null);
       } finally {
-        if (!stopped) timer = window.setTimeout(sample, 240);
+        if (!stopped) timer = window.setTimeout(sample, 160);
       }
     }
     void sample();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      controller.current = null;
+      input.dispose();
       if (replacing) void setCompass(replacing.view, true).catch(() => {});
     };
-  }, [app]);
+  }, [app, orientation]);
 
   if (!cube) return null;
   return (
@@ -91,13 +125,13 @@ export function NativeViewCube({ app, scheme }) {
         viewPlaneSize={SIZE}
         scheme={scheme}
         viewPlaneFaces={VIEW_PLANE_FACES}
-        orientation={{ subscribe: () => () => {}, getSnapshot: () => cube.orientation }}
+        activeViewPlaneFace={active}
+        orientation={orientation}
         activateViewPlaneFace={(id) => {
-          const direction = VIEW_PLANE_FACE_BY_ID[id]?.direction;
-          if (direction && camera.current) {
-            void app.request("ui.camera", cubeAngles(direction, camera.current)).catch(() => {});
-          }
+          const preset = VIEW_PLANE_FACE_BY_ID[id];
+          if (preset) controller.current?.activate(preset);
         }}
+        orbitViewCube={(dx, dy, starts) => controller.current?.orbit(dx, dy, starts)}
       />
     </div>
   );

@@ -13,7 +13,7 @@ import {
 } from "../../../../apps/web/src/components/workbench/solidcraft/reconcileNative";
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
-import { NativeViewCube } from "./nativeViewCube.jsx";
+import { NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
 import { NativeFaceTools } from "./nativeFaceTools";
 import { StudioContext, type NativeFaceContext } from "./studioContext";
 import { CompactTools, panelVisibility } from "./CompactTools";
@@ -566,6 +566,7 @@ async function boot() {
   render();
   const context = await bridge.initialize();
   theme(context);
+  setNativeViewerControls(context["studio/viewerControls"]);
   toolsHidden = context["studio/editLayout"] === "ai";
   studio.context(context);
   agentWorking = Boolean(context["studio/working"]);
@@ -574,6 +575,7 @@ async function boot() {
   bridge.onContext((next) => {
     const previousFont = ribbonFont;
     theme(next);
+    setNativeViewerControls(next["studio/viewerControls"]);
     if (app && (previousFont !== ribbonFont || JSON.stringify(nativeTheme) !== appliedTheme))
       render();
     if (app) void enqueue(applyNativeTheme);

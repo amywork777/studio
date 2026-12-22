@@ -5,3 +5,5 @@ export function NativeViewCube(props: {
   app: SolidCraft;
   scheme: "light" | "dark";
 }): ReactElement | null;
+
+export function setNativeViewerControls(value: unknown): void;

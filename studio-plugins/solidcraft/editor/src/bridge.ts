@@ -17,6 +17,7 @@ export interface HostContext {
     file: string | null;
   } | null;
   readonly "studio/canAddContext"?: boolean;
+  readonly "studio/viewerControls"?: unknown;
   readonly theme?: "light" | "dark";
   readonly styles?: { readonly variables?: Readonly<Record<string, string>> };
 }
