@@ -189,7 +189,11 @@ def projection(trace, steps=None, *, bindings_only=False):
         for rel in state['relations']:
             kind, refs = rel['kind'], rel['refs']
             if kind == 'coincident':
-                constraint(kind, p=pi[refs[0]], q=pi[refs[1]])
+                point, other = refs if refs[0] in pi else reversed(refs)
+                if other in ci:
+                    constraint('point_on_curve', p=pi[point], c=ci[other])
+                else:
+                    constraint(kind, p=pi[point], q=pi[other])
             elif kind in ('horizontal', 'vertical'):
                 constraint(kind, l=ci[refs[0]])
             elif kind in ('equal', 'tangent', 'parallel', 'perpendicular', 'concentric', 'collinear'):
