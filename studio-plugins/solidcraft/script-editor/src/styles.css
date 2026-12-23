@@ -605,6 +605,52 @@ section[aria-busy="true"]::after {
 }
 
 /* The viewer's Preview: the part's name and the way out. */
+/* The viewer's play bar (`playbar/PreviewPlaybar.jsx`), over the change box. */
+.play-bar.tool-strip {
+  position: absolute;
+  bottom: calc(64px + var(--history, 0px));
+  left: 50%;
+  z-index: 2;
+  width: min(384px, calc(100% - 24px));
+  overflow: visible;
+  transform: translateX(-50%);
+}
+.preview-bar ~ .play-bar {
+  bottom: 16px;
+}
+.play-bar[data-raised] {
+  bottom: calc(92px + var(--history, 0px));
+}
+.play-bar ~ .ready-chip {
+  bottom: calc(112px + var(--history, 0px));
+}
+.play-bar[data-raised] ~ .ready-chip {
+  bottom: calc(140px + var(--history, 0px));
+}
+.play-bar .view-opener {
+  position: relative;
+}
+.play-bar .view-menu {
+  position: absolute;
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 11px);
+  left: -6px;
+}
+.play-bar .play-settings {
+  right: -6px;
+  left: auto;
+  width: 120px;
+}
+.play-menu small {
+  display: block;
+  padding: 6px 10px;
+  color: var(--quiet);
+}
+.play-bar [data-tip]:not(:disabled):is(:hover, :focus-visible)::after {
+  top: auto;
+  bottom: calc(100% + 9px);
+}
 .preview-bar {
   position: absolute;
   inset: 0 0 auto;
@@ -857,6 +903,7 @@ section[aria-busy="true"]::after {
 .view-column,
 .view-zoom,
 .tool-strips,
+.play-bar,
 .display-place {
   --held: #e4e8ee;
   --ink: #6b7482;
@@ -877,7 +924,7 @@ section[aria-busy="true"]::after {
   position: absolute;
   z-index: 2;
 }
-:root[data-theme="dark"] :is(.view-column, .view-zoom, .tool-strips, .display-place) {
+:root[data-theme="dark"] :is(.view-column, .view-zoom, .tool-strips, .play-bar, .display-place) {
   --held: color-mix(in srgb, #fafafa 16%, transparent);
   --ink: #aeb5c1;
   --strong: #fafafa;
@@ -1112,7 +1159,7 @@ section[aria-busy="true"]::after {
 .view-axes button[aria-checked="true"] {
   background: var(--row);
 }
-.view-clip input[type="range"] {
+:is(.view-clip, .play-bar) input[type="range"] {
   flex: 1;
   min-width: 0;
   height: 24px;
@@ -1121,14 +1168,14 @@ section[aria-busy="true"]::after {
   background: none;
   outline: none;
 }
-.view-clip input[type="range"]::-webkit-slider-runnable-track {
+:is(.view-clip, .play-bar) input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   background:
     linear-gradient(90deg, var(--fill) calc(6px + var(--at) * (100% - 12px)), transparent 0),
     var(--track);
   border-radius: 3px;
 }
-.view-clip input[type="range"]::-webkit-slider-thumb {
+:is(.view-clip, .play-bar) input[type="range"]::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   margin-top: -3px;
@@ -1138,7 +1185,7 @@ section[aria-busy="true"]::after {
   border-radius: 50%;
   box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
 }
-.view-clip input[type="range"]:focus-visible::-webkit-slider-thumb {
+:is(.view-clip, .play-bar) input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .view-clip label {

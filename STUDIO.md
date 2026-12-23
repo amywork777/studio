@@ -839,6 +839,8 @@ as they were.
   second copy of SolidCraft in a worker (`script-editor/src/evaluator.ts`) and takes the old one's
   place between edits. An edit made meanwhile is joined to it (`mergeNative.ts`); where the two
   changed the same thing, both are kept and the person chooses.
+  A script's motions play on the model from the viewer's play bar (`PlayBar.jsx`, `player.ts`) as
+  SolidCraft poses that never change the part.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its

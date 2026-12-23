@@ -324,15 +324,20 @@ def _dress(program, compiled, built):
     helper = local_module("studio_solidcraft_built")
     colours, joints, missing = helper.dressing(compiled, built)
     native = compiled["bindings"]
+    played, unplayed = helper.motions(built, joints)
     if joints:
         native["assembly"]["scripted"] = True
         try:
-            return _evaluate(program, commands + colours + joints, save=True)[1]
+            text = _evaluate(program, commands + colours + joints, save=True)[1]
+            native.update({"motions": played} if played else {}, **({"motionsMissing": unplayed} if unplayed else {}))
+            return text
         except ValueError as error:
             print(f"SolidCraft could not add the script's joints: {error}", file=sys.stderr)
             missing = True
     if missing:
         native["jointsMissing"] = True
+    elif unplayed:
+        native["motionsMissing"] = unplayed
     return _evaluate(program, commands + colours, save=True)[1]
 
 

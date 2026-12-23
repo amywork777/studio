@@ -28,6 +28,12 @@ export interface Requirement {
   at: { point: [number, number, number]; normal: [number, number, number] }[];
 }
 
+export interface Motion {
+  name: string;
+  steps: number;
+  duration: number;
+}
+
 export interface NativeBindings {
   workspace?: "surfacing" | "weldments" | "plastic" | "forms" | "sheetMetal";
   /** Only an assembly has it. `scripted`: the script itself places and joins the parts. */
@@ -38,6 +44,10 @@ export interface NativeBindings {
   requirements?: Requirement[];
   requirementsMissing?: boolean;
   jointsMissing?: boolean;
+  /** The script's motions. `steps` is how many steps SolidCraft's study of one has over its seconds. */
+  motions?: Motion[];
+  /** The script's motions that SolidCraft can't play, by name. */
+  motionsMissing?: string[];
   parameters: Record<
     string,
     {

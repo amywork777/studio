@@ -52,7 +52,9 @@ class Built(unittest.TestCase):
                 "pairs": [{"label": "elbow", "type": "revolute", "links": [0, 1], "units": ["deg"], "limits": [[0, 90]],
                            "frames": [[*hinge, 5, 0, 0, 1], [*hinge, -5, 0, 0, 1]]}],
                 "motions": {"open": {"duration": 2, "ease": "linear", "keys": [
-                    {"t": 0, "values": {"elbow": 0}}, {"t": 2, "values": {"elbow": 90}}]}},
+                    {"t": 0, "values": {"elbow": 0}}, {"t": 2, "values": {"elbow": 90}}]},
+                    "bounce": {"duration": 2, "ease": "bounce", "keys": [
+                        {"t": 0, "values": {"elbow": 0}}, {"t": 2, "values": {"elbow": 90}}]}},
             },
         }
         made = built.solid_projection({"params": [], "script": "hinge.py"}, shape, model, "sets its own joints")
@@ -63,6 +65,7 @@ class Built(unittest.TestCase):
         self.assertAlmostEqual(solid.bounding_box().max.X, 15, places=5)
         self.assertIn('"elbow"', json.dumps(design))
         self.assertEqual(joints[-1]["params"]["keys"][0]["points"], [[0, 0.0], [100, 90.0]])
+        self.assertEqual(built.motions(model, joints), ([{"name": "open", "steps": 100, "duration": 2}], ["bounce"]))
 
     def test_a_requirement_sits_on_its_face_where_the_assembly_put_it(self):
         shape = bd.Compound(children=[bd.Pos(30, 0, 0) * bd.Box(10, 10, 10)])

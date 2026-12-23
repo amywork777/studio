@@ -201,6 +201,14 @@ def joint_commands(built, occurrences):
     return commands
 
 
+def motions(built, commands):
+    """The script's motions as the play bar runs them, and the names of those SolidCraft has no study for."""
+    authored = (built.get('kinematics') or {}).get('motions') or {}
+    studies = {c['params']['name']: c['params']['steps'] for c in commands if c['command'] == 'motion.study'}
+    return ([{'name': name, 'steps': studies[name], 'duration': motion['duration']} for name, motion in authored.items() if name in studies],
+            [name for name in authored if name not in studies])
+
+
 def _motion_commands(kinematics, studied):
     commands = []
     configurations = kinematics.get('configurations') or {}

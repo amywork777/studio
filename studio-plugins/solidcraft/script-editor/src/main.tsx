@@ -27,6 +27,8 @@ import {
   type MarkupHandle,
 } from "./nativeViewCube.jsx";
 import { ChangeBar } from "./ChangeBar";
+import { PlayBar } from "./PlayBar.jsx";
+import { Player } from "./player";
 import type { Chip } from "./overlay";
 import { Requirements, type RequirementsHandle } from "./Requirements";
 import { StudioContext, type Picks } from "./studioContext";
@@ -67,6 +69,16 @@ let dropped = new Set<string>();
 let askedAbout: Chip[] = [];
 let tolerancesShown = true;
 const tolerances: { current: RequirementsHandle | null } = { current: null };
+/** A motion shows the part away from where it is built, so nothing placed on the part as built fits it. */
+let away = false;
+const player = new Player(
+  () => app,
+  (next) => {
+    if (next === away) return;
+    away = next;
+    render();
+  },
+);
 const markup: { current: MarkupHandle | null } = { current: null };
 const followCamera = () => {
   tolerances.current?.follow();
@@ -382,6 +394,10 @@ function dropChip(chip: Chip) {
 
 function canvasGap({ native }: ScriptSnapshot) {
   if (native?.jointsMissing) return "Some of the script’s joints aren’t shown here";
+  if (native?.motionsMissing)
+    return native.motionsMissing.length > 1
+      ? "Some of the script’s motions can’t play here"
+      : `The script’s motion ${native.motionsMissing[0]!.replaceAll("_", " ")} can’t play here`;
   if (native?.requirementsMissing) return "The script’s tolerances couldn’t be shown here";
   if (native?.solid)
     return native.assembly
@@ -532,6 +548,7 @@ function Editor() {
         )}
         {overModel &&
           !previewing &&
+          !away &&
           tolerancesShown &&
           requirements.length > 0 &&
           compactWorkspace !== "rendering" && (
@@ -548,6 +565,7 @@ function Editor() {
               }}
             />
           )}
+        {overModel && <PlayBar player={player} raised={failedNativeRevision !== undefined} />}
         {part && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
             beside={narrow && treeShown && hasTree()}
@@ -731,6 +749,7 @@ async function load(next: ScriptSnapshot, force = false) {
   await hideNativeCube(app).catch(() => {});
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
+  player.load(next.native?.motions ?? []);
   opening.reset();
   failedNativeRevision = undefined;
   timing.importEnd = performance.now();
@@ -1078,6 +1097,7 @@ async function resize(
     return false;
   }
   part = next;
+  player.load(next.native?.motions ?? []);
   if (live.revision === baseline.revision) {
     baseline = now;
     await sessions.acknowledge(next, baseline, workspace.checkpoint(), workspace.identity());
@@ -1236,6 +1256,7 @@ async function followModel() {
   const current = part;
   if (!current || busy) return;
   const editing = await inspectNativeTools();
+  if (editing) player.rest();
   if (notice === finishFirst && !editing && !(await editInProgress())) {
     notice = "";
     render();
@@ -1250,7 +1271,7 @@ async function followModel() {
   )
     release();
   try {
-    await studio.sync(app, current, editing, (next) => {
+    await studio.sync(app, current, editing || away, (next) => {
       if (JSON.stringify(next) === JSON.stringify(picks)) return;
       if (next?.key !== picks?.key) dropped = new Set();
       picks = next;
@@ -1318,6 +1339,7 @@ async function boot() {
     askedAbout = [];
     dropped = new Set();
     inked = false;
+    player.rest();
     if (previewing) showPreview(false);
     scope = next["studio/nativeScope"] ?? "";
     busy = true;
