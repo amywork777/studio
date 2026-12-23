@@ -1,6 +1,7 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
 import { nativeDelta, type NativeBindings } from "./projection";
+import { withScriptSolids } from "./solidText";
 import { sourceParameters } from "./sourceParameters";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
@@ -20,6 +21,7 @@ interface Trace {
   unchanged?: boolean;
   name: string;
   document: string;
+  script?: string;
   units: string;
   files: Record<string, string>;
   components: unknown[];
@@ -129,6 +131,8 @@ function snapshot(
     revision,
     name: trace.name,
     path: trace.document,
+    /** The script as the project names it, for a person or an agent to read. */
+    file: Object.keys(trace.files).find((file) => trace.script?.endsWith(`/${file}`)) ?? trace.name,
     sourceFiles: trace.files,
     units: trace.units,
     timeline,
@@ -159,6 +163,7 @@ export class ScriptPart {
   private exportFilesRun: { revision: number; done: boolean; error?: unknown } | null = null;
   private exportFailure: string | null = null;
   private bindings: NativeBindings = { parameters: {} };
+  private design: string | null = null;
   private constructor(
     private file: string,
     private port: PartPort,
@@ -265,13 +270,15 @@ export class ScriptPart {
       throw new Error("The part changed. Read the current script before editing.");
     if (typeof args.before !== "string" || typeof args.after !== "string")
       throw new Error("Expected native design snapshots.");
-    const delta = nativeDelta(args.before, args.after, this.bindings);
+    const before = withScriptSolids(args.before, this.design);
+    const after = withScriptSolids(args.after, this.design);
+    const delta = nativeDelta(before, after, this.bindings);
     if (delta.kind === "unchanged") return { unchanged: true };
     const transaction = await this.port.solid("part_history_begin", {
       document: this.trace.document,
       trace: this.trace,
-      before: args.before,
-      after: args.after,
+      before,
+      after,
     });
     let operation: Record<string, unknown>;
     let note: string;
@@ -303,8 +310,8 @@ export class ScriptPart {
       const translated = await this.port.solid("part_native_change", {
         document: this.trace.document,
         trace: this.trace,
-        before: args.before,
-        after: args.after,
+        before,
+        after,
         mapping: this.bindings,
       });
       if (translated.unchanged) return { unchanged: true };
@@ -316,11 +323,13 @@ export class ScriptPart {
       note =
         translated.note ?? `In SolidCraft I edited ${delta.types.join(", ")} in the part script.`;
     }
+    // SolidCraft can't replay these parts itself, so the script rebuilds them.
+    const rebuilds = Boolean(this.bindings.solid || this.bindings.assembly?.scripted);
     const reply = await edit(this.port, "change", {
       ...operation,
       file: this.file,
       files: this.trace.files,
-      rebuild: false,
+      ...(rebuilds ? {} : { rebuild: false }),
     });
     if (!reply.change) throw new Error("No script change was saved.");
     try {
@@ -334,6 +343,11 @@ export class ScriptPart {
     }
     this.trace = reply;
     this.revision++;
+    if (rebuilds) {
+      this.dirty = this.rebuilding = true;
+      this.port.note(note);
+      return { ok: true, rebuilding: true };
+    }
     this.dirty = false;
     this.rebuilding = false;
     this.nativeSynced = true;
@@ -344,7 +358,7 @@ export class ScriptPart {
     try {
       const mapped = await this.port.solid("part_bindings", {
         trace: reply,
-        nativeDocument: args.after,
+        nativeDocument: after,
         previousMapping: this.bindings,
       });
       this.bindings = mapped.native ?? { parameters: {} };
@@ -489,6 +503,7 @@ export class ScriptPart {
     }
     this.dirty = false;
     this.bindings = result.native ?? { parameters: {} };
+    this.design = result.design;
     return snapshot(
       this.trace,
       result.parameters,

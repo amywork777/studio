@@ -87,6 +87,7 @@ it("keeps drawing sheets separate from solid feature writeback", () => {
     features: [],
     next_id: 9,
     drawings: [{ id: 8, name: "Sheet 1" }],
+    render: { exposure: 1 },
   };
   const bindings = { parameters: { T: { literal: "part.py:4:2" } } };
   expect(nativeDelta(before, JSON.stringify(withDrawing), bindings)).toEqual({ kind: "unchanged" });

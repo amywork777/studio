@@ -89,6 +89,10 @@ export function createBridge() {
     addContext(content: readonly unknown[]) {
       return request("ui/update-model-context", { content });
     },
+    /** Sends a message to this thread's agent, as the person. */
+    sendMessage(text: string) {
+      return request("ui/message", { role: "user", content: [{ type: "text", text }] });
+    },
     notify(method: string, params: Record<string, unknown>) {
       post({ method, params });
     },

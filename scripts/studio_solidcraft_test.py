@@ -95,13 +95,15 @@ print("safe-path native Delete Face passed")
         added = {"name": "Review"}
         metadata = {"drawings": [original], "assembly": {"mates": []}}
         workspace = editor.local_module("studio_solidcraft_workspace")
+        drawing = editor.local_module("studio_solidcraft_drawing")
 
         def build(_program, verb, batch, in_flag, source, save_flag, output, results):
             self.assertEqual((verb, in_flag, save_flag, results), ("run", "--in", "--save", "--results"))
             design = json.loads(Path(source).read_text())
             self.assertEqual(design["drawings"], [original])
+            self.assertEqual(len(json.loads(Path(batch).read_text())), 1)
             params = json.loads(Path(batch).read_text())[0]["params"]
-            self.assertEqual(params, {"name": "Review", "standard_views": True, "reply": "short"})
+            self.assertEqual(params, {"name": "Review", "standard_views": True, "projection": "third", "units": "mm", "reply": "short"})
             Path(output).write_text(json.dumps({**design, "drawings": [original, added]}))
             return json.dumps([added])
 
@@ -110,9 +112,16 @@ print("safe-path native Delete Face passed")
               patch.object(workspace, "save") as save,
               patch.object(editor, "run", return_value={"design": '{"features":[]}'}),
               patch.object(editor, "cli"),
+              patch.object(editor, "_current_source", return_value=Path("part.py")),
+              patch.object(service, "project_root", return_value=Path(".")),
+              patch.object(drawing, "drawing_scripts", return_value=[Path("part_drawing.py")]),
+              patch.object(drawing, "stated", return_value={"projection": "third", "units": "mm"}),
+              patch.object(drawing, "dress", side_effect=lambda design, *_: (design, ["2 fits"])),
               patch.object(editor, "invoke", side_effect=build)):
             cad.return_value.state.return_value = trace
-            self.assertEqual(editor.create_drawing(document, "Review")["drawing"], added)
+            made = editor.create_drawing(document, "Review")
+            self.assertEqual(made["drawing"], added)
+            self.assertEqual((made["dimensionsFrom"], made["notCarriedOver"]), ("part_drawing.py", ["2 fits"]))
             self.assertEqual(editor._shown("sheet")["drawing"], "Review")
             save.assert_called_once_with(document, trace["files"], "old", {**metadata, "drawings": [original, added]})
             with self.assertRaisesRegex(ValueError, "already has that name"):

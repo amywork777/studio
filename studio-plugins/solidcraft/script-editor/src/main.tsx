@@ -14,8 +14,11 @@ import {
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
 import { NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
-import { NativeFaceTools } from "./nativeFaceTools";
-import { StudioContext, type NativeFaceContext } from "./studioContext";
+import { ChangeBar } from "./ChangeBar";
+import type { Chip } from "./overlay";
+import { Requirements, type RequirementsHandle } from "./Requirements";
+import { StudioContext, type Picks } from "./studioContext";
+import { geometryEdit } from "../../../../apps/web/src/components/workbench/solidcraft/solidText";
 import { CompactTools, panelVisibility } from "./CompactTools";
 import { WorkspaceBar } from "./WorkspaceBar";
 import { contextWorkspace, landingMove, openedBecause, type Landing } from "./landing";
@@ -41,9 +44,21 @@ let busy = false;
 let notice = "";
 let error = "";
 let failedNativeRevision: string | undefined;
+/** Studio asked for another part while this one had an unfinished edit. */
+let leaving = false;
 let parameterReconciliation: ParameterReconciliation | undefined;
 let lease: number | undefined;
-let faceContext: NativeFaceContext | undefined;
+let canQueue = false;
+let picks: Picks | undefined;
+/** Picks the person took off the message without unselecting them. */
+let dropped = new Set<string>();
+/** Tolerances the person picked to talk about. */
+let askedAbout: Chip[] = [];
+let tolerancesShown = true;
+const tolerances: { current: RequirementsHandle | null } = { current: null };
+const followCamera = () => tolerances.current?.follow();
+/** The feature tree beside the model, as the person last left it. */
+let treeShown = true;
 let presentation: "narrow" | "full" = "full";
 let compactWorkspace: CompactWorkspace = "part";
 let narrowRender = false;
@@ -77,8 +92,35 @@ function renderPreview(on: boolean) {
   return app.request("engine.execute", { command: "view.render_focus", params: { on } });
 }
 
+/** How the model was drawn before Render's opening picture; set while that picture is up. */
+let look: { visualStyle: number; showGrid: boolean } | undefined;
+
+/** SolidCraft's own Render view has no shadows, so Render opens on its shaded view without edges. */
+async function showLook(on: boolean) {
+  if (on === Boolean(look)) return;
+  if (on) {
+    const { ui } = await app.request<{ ui: { visualStyle: number; showGrid: boolean } }>(
+      "ui.inspect",
+    );
+    look = { visualStyle: ui.visualStyle, showGrid: ui.showGrid };
+    await app.request("ui.set", { visualStyle: 1, showGrid: false });
+  } else {
+    const before = look;
+    look = undefined;
+    await app.request("ui.set", { ...before });
+  }
+}
+
+async function openRenderTools() {
+  await showLook(false);
+  await app.request("ui.workspace", { workspace: "render" });
+  await app.request("ui.set", { tab: compactWorkspaces.rendering.tab });
+  render();
+}
+
 async function updateNarrowRender() {
-  const next = compactAvailable && presentation === "narrow" && compactWorkspace === "rendering";
+  const next =
+    compactAvailable && presentation === "narrow" && compactWorkspace === "rendering" && !look;
   if (next === narrowRender) return;
   await renderPreview(next);
   narrowRender = next;
@@ -101,11 +143,15 @@ async function inspectNativeTools() {
     nativeSketchRibbon = sketchRibbon;
     render();
   }
-  const next = compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
+  const next =
+    look && current === "rendering"
+      ? current
+      : compactWorkspaceForTab(ui.tab, current, forms_prototype?.active);
   if (next !== compactWorkspace) {
     // Picked in SolidCraft's own ribbon.
     compactWorkspace = next;
     pickedWorkspace(next);
+    if (expandedLayout) await applyPanels();
     await updateNarrowRender();
     render();
   }
@@ -120,7 +166,9 @@ function pickedWorkspace(next: CompactWorkspace) {
 
 async function openWorkspace({ workspace: next, drawing }: Landing) {
   // SolidCraft's own three; a ribbon tab alone would leave the last sheet on screen.
-  const native = next === "drawing" ? "drawing" : next === "rendering" ? "render" : "design";
+  const picture = next === "rendering" && compactAvailable && presentation === "narrow";
+  const native =
+    next === "drawing" ? "drawing" : next === "rendering" && !picture ? "render" : "design";
   await app.request("ui.workspace", { workspace: native });
   if (next === "drawing") {
     const { views } = await app.request<{ views: { kind: string }[] }>("engine.execute", {
@@ -132,9 +180,11 @@ async function openWorkspace({ workspace: next, drawing }: Landing) {
     if (sheet)
       await app.request("engine.execute", { command: "drawing.open", params: { drawing: sheet } });
   }
-  await app.request("ui.set", { tab: compactWorkspaces[next].tab });
+  await app.request("ui.set", { tab: compactWorkspaces[picture ? "part" : next].tab });
   compactWorkspace = next;
-  if (modelNeedsFit && next !== "drawing") {
+  await showLook(picture);
+  if (expandedLayout) await applyPanels();
+  if ((modelNeedsFit || picture) && next !== "drawing") {
     modelNeedsFit = false;
     await app.request("ui.camera", { fit: true });
   }
@@ -183,6 +233,8 @@ async function showLanding(landing: Landing) {
     throw new Error("Undo the edit that isn’t in the script yet, then open the drawing.");
   if (drawing && part) await load({ ...part, design: baseline.text }, true);
   await openWorkspace(landing);
+  // The new copy was placed for a view without the tree.
+  if (drawing) modelNeedsFit = true;
   left.set(scope, landing);
   because = undefined;
 }
@@ -211,6 +263,41 @@ async function unsyncedEdit() {
   return revision.document_id === baseline.document_id && revision.revision !== baseline.revision;
 }
 
+const hasTree = () => compactWorkspace !== "drawing" && compactWorkspace !== "rendering";
+
+async function applyPanels() {
+  if (!compactAvailable || presentation !== "narrow") return;
+  await app.request("ui.set", { showBrowser: treeShown && hasTree(), showTimeline: false });
+}
+
+const chips = (): Chip[] => [
+  ...(picks?.references.filter(({ reference }) => !dropped.has(reference)) ?? []),
+  ...askedAbout,
+];
+
+async function clearChips() {
+  askedAbout = [];
+  dropped = new Set();
+  picks = undefined;
+  render();
+  await app.request("engine.execute", { command: "select.set", params: { items: [] } });
+}
+
+function dropChip(chip: Chip) {
+  if (askedAbout.includes(chip)) askedAbout = askedAbout.filter((each) => each !== chip);
+  else dropped.add(chip.reference);
+  render();
+}
+
+function canvasGap({ native }: ScriptSnapshot) {
+  if (native?.jointsMissing) return "Some of the script’s joints aren’t shown here";
+  if (native?.requirementsMissing) return "The script’s tolerances couldn’t be shown here";
+  if (native?.solid)
+    return native.assembly
+      ? "Shown as finished parts. Their steps are in the script"
+      : "Shown as a finished solid. Its steps are in the script";
+}
+
 async function applyPresentation() {
   const narrow = presentation === "narrow";
   if (narrow && compactAvailable && !expandedLayout) {
@@ -220,12 +307,14 @@ async function applyPresentation() {
     await app.request("ui.studioRibbon", { hidden: narrow });
     nativeSketchRibbon = false;
     if (expandedLayout) {
-      await app.request(
-        "ui.set",
-        narrow ? { showBrowser: false, showTimeline: false } : expandedLayout,
-      );
-      if (!narrow) expandedLayout = undefined;
+      if (narrow) await applyPanels();
+      else {
+        await app.request("ui.set", expandedLayout);
+        expandedLayout = undefined;
+      }
     }
+    if (compactWorkspace === "rendering" && Boolean(look) !== narrow)
+      await openWorkspace({ workspace: "rendering" });
     if (narrow) await inspectNativeTools();
   }
   await updateNarrowRender();
@@ -257,7 +346,9 @@ function reportOpen() {
 
 function Editor() {
   const message = error || notice;
-  const activeFaceKey = faceContext?.key;
+  const owner = lease;
+  const requirements = part?.native?.requirements ?? [];
+  const overModel = !busy && part && compactWorkspace !== "drawing";
   const narrow = compactAvailable && presentation === "narrow";
   const showCompact = !busy && part && narrow && !nativeSketchRibbon && !toolsHidden;
   return (
@@ -265,6 +356,18 @@ function Editor() {
       <WorkspaceBar
         current={compactWorkspace}
         because={part && !busy ? because : undefined}
+        aside={part && !busy ? canvasGap(part) : undefined}
+        tolerances={
+          overModel && compactWorkspace !== "rendering" && requirements.length
+            ? {
+                shown: tolerancesShown,
+                toggle: () => {
+                  tolerancesShown = !tolerancesShown;
+                  render();
+                },
+              }
+            : undefined
+        }
         disabled={busy || !part}
         choose={choose}
       />
@@ -274,10 +377,11 @@ function Editor() {
           dark={nativeTheme.base === "dark"}
           workspace={compactWorkspace}
           paletteVersion={appliedTheme}
-          showPreview={() => renderPreview(true)}
+          showPreview={() => openWorkspace({ workspace: "rendering" }).then(render)}
           start={async (command) => {
             document.getElementById("solidcraft_canvas")?.focus({ preventScroll: true });
-            if (narrowRender && command !== "render.start") await renderPreview(false);
+            if (look && command !== "ui.palette") await openRenderTools();
+            else if (narrowRender && command !== "render.start") await renderPreview(false);
             return command === "ui.palette"
               ? app.request("ui.palette")
               : app.request("ui.start", { command });
@@ -285,6 +389,7 @@ function Editor() {
           showPanel={async (panel) => {
             const visibility = await panelVisibility(app);
             await app.request("ui.set", { [panel]: !visibility[panel] });
+            if (panel === "showBrowser") treeShown = !visibility.showBrowser;
           }}
           onError={(problem) => {
             notice = String(problem);
@@ -307,15 +412,49 @@ function Editor() {
             <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
           )}
         {!busy && part && (
-          <NativeViewCube key={lease} app={app} scheme={nativeTheme.base} drop={narrow ? 32 : 0} />
-        )}
-        {!busy && faceContext && (
-          <NativeFaceTools
-            key={faceContext.key}
-            face={faceContext}
-            bridge={bridge}
+          <NativeViewCube
+            key={lease}
             app={app}
-            owns={() => faceContext?.key === activeFaceKey}
+            scheme={nativeTheme.base}
+            drop={narrow ? 32 : 0}
+            onCamera={followCamera}
+          />
+        )}
+        {overModel &&
+          tolerancesShown &&
+          requirements.length > 0 &&
+          compactWorkspace !== "rendering" && (
+            <Requirements
+              key={`${lease}:${part!.revision}`}
+              ref={tolerances}
+              app={app}
+              path={part!.file}
+              requirements={requirements}
+              pick={(chip) => {
+                if (!askedAbout.some(({ reference }) => reference === chip.reference))
+                  askedAbout = [...askedAbout, chip];
+                render();
+              }}
+            />
+          )}
+        {part && (compactWorkspace !== "rendering" || look) && (
+          <ChangeBar
+            beside={narrow && treeShown && hasTree()}
+            key={`change:${lease}`}
+            path={part.file}
+            chips={chips()}
+            bridge={bridge}
+            canQueue={canQueue}
+            unsaved={failedNativeRevision !== undefined}
+            held={leaving ? part.name.replaceAll("_", " ") : undefined}
+            owns={() => lease === owner}
+            drop={dropChip}
+            clear={() => void clearChips()}
+            undo={() =>
+              void enqueue(async () => {
+                await app.request("engine.execute", { command: "edit.undo", params: {} });
+              })
+            }
           />
         )}
         {offer && !busy && (
@@ -459,6 +598,9 @@ async function load(next: ScriptSnapshot, force = false) {
     because = openedBecause(context);
   }
   await applyPresentation();
+  // The tree and ribbon have just taken their room, so the first fit was for another view.
+  if (!loaded.hit && camera.fit && compactWorkspace !== "drawing")
+    await app.request("ui.camera", { fit: true });
   if (toolsHidden) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
@@ -498,6 +640,20 @@ async function editInProgress() {
   if (ui.windows.includes("parameters.change")) return "Close the SolidCraft Parameters dialog.";
 }
 
+function setUnsaved(revision: string | undefined) {
+  if (failedNativeRevision === revision) return;
+  failedNativeRevision = revision;
+  render();
+}
+
+/** Lets Studio open the part it was asked for once nothing here is left unfinished. */
+function release() {
+  if (!leaving) return;
+  leaving = false;
+  render();
+  window.parent.postMessage({ studioNativeReleased: true }, "*");
+}
+
 async function checkNative(current: ScriptSnapshot) {
   const epoch = lease;
   const ownScope = scope;
@@ -527,7 +683,7 @@ async function checkNative(current: ScriptSnapshot) {
     return;
   }
   if (revision.revision === baseline.revision && revision.document_id === baseline.document_id) {
-    failedNativeRevision = undefined;
+    setUnsaved(undefined);
     return;
   }
   const key = `${revision.document_id}:${revision.revision}`;
@@ -546,17 +702,25 @@ async function checkNative(current: ScriptSnapshot) {
     if (!owns()) return;
     const result = await bridge.call<{
       unchanged?: boolean;
+      /** The script is rebuilding the part; the next poll loads it. */
+      rebuilding?: boolean;
       revision?: number;
       sourceFiles?: Record<string, string>;
       nativeReconcile?: ParameterReconciliation;
     }>("editor_native_change", {
       revision: current.revision,
-      before: baseline.text,
-      after: exported.text,
+      before: geometryEdit(baseline.text, current.design),
+      after: geometryEdit(exported.text, current.design),
     });
     if (!owns()) return;
     // Acknowledge exactly the export sent, even if the user has edited again meanwhile.
     baseline = exported;
+    if (result.rebuilding) {
+      // The script has this edit, so the rebuilt part may take this copy's place.
+      await app.request("document.saved", { revision: exported.revision });
+      setUnsaved(undefined);
+      return;
+    }
     parameterReconciliation = result.nativeReconcile;
     if (result.revision !== undefined)
       part = {
@@ -576,7 +740,7 @@ async function checkNative(current: ScriptSnapshot) {
         parameterReconciliation = undefined;
       }
     }
-    failedNativeRevision = undefined;
+    setUnsaved(undefined);
     if (!result.unchanged) {
       try {
         await workspace.save(baseline.text, true);
@@ -586,8 +750,8 @@ async function checkNative(current: ScriptSnapshot) {
     }
   } catch (e) {
     if (!owns()) return;
-    // Keep SolidCraft's native result and undo history. Unsupported drift is diagnostic only.
-    failedNativeRevision = key;
+    // Keep SolidCraft's native result and undo history, and say the script doesn't have it.
+    setUnsaved(key);
     console.warn("[SolidCraft] Background script sync failed; native preview retained", e);
   }
 }
@@ -621,6 +785,7 @@ window.addEventListener("message", (event: MessageEvent) => {
   void enqueue(async () => {
     try {
       requireOwnership();
+      leaving = false;
       if (part && busy) throw new Error("Wait for the script update to finish before sending.");
       if (part) {
         const editing = await editInProgress();
@@ -629,7 +794,8 @@ window.addEventListener("message", (event: MessageEvent) => {
         for (let attempt = 0; attempt < 8; attempt++) {
           await checkNative(part);
           requireOwnership();
-          if (failedNativeRevision) throw new Error("Native edits could not sync to the script.");
+          if (failedNativeRevision)
+            throw new Error("Your last edit isn’t in the script yet. Undo it, then send.");
           const current = await app.request<Revision>("document.revision");
           requireOwnership();
           if (
@@ -647,6 +813,10 @@ window.addEventListener("message", (event: MessageEvent) => {
       requireOwnership();
       window.parent.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
     } catch (e) {
+      if (event.data?.params?.leaving === true && epoch === lease) {
+        leaving = true;
+        render();
+      }
       window.parent.postMessage({ jsonrpc: "2.0", id, error: { message: String(e) } }, "*");
     }
   });
@@ -666,10 +836,12 @@ async function poll() {
       }
       await checkNative(part);
       if (!owns()) return;
+      if (leaving && !failedNativeRevision && !(await editInProgress())) release();
       try {
-        await studio.sync(app, part, busy || editing, (faces) => {
-          if (JSON.stringify(faces) === JSON.stringify(faceContext)) return;
-          faceContext = faces;
+        await studio.sync(app, part, busy || editing, (next) => {
+          if (JSON.stringify(next) === JSON.stringify(picks)) return;
+          if (next?.key !== picks?.key) dropped = new Set();
+          picks = next;
           render();
         });
       } catch (e) {
@@ -729,6 +901,7 @@ async function boot() {
   render();
   const context = await bridge.initialize();
   theme(context);
+  canQueue = context["studio/canAddContext"] === true;
   setNativeViewerControls(context["studio/viewerControls"]);
   toolsHidden = context["studio/editLayout"] === "ai";
   studio.context(context);
@@ -738,6 +911,11 @@ async function boot() {
   bridge.onContext((next) => {
     const previousFont = ribbonFont;
     theme(next);
+    const queueing = next["studio/canAddContext"] === true;
+    if (queueing !== canQueue) {
+      canQueue = queueing;
+      render();
+    }
     setNativeViewerControls(next["studio/viewerControls"]);
     if (app && (previousFont !== ribbonFont || JSON.stringify(nativeTheme) !== appliedTheme))
       render();
@@ -759,7 +937,10 @@ async function boot() {
 
     if (next["studio/nativeLease"] === lease) return;
     lease = next["studio/nativeLease"];
-    faceContext = undefined;
+    leaving = false;
+    picks = undefined;
+    askedAbout = [];
+    dropped = new Set();
     scope = next["studio/nativeScope"] ?? "";
     busy = true;
     render();

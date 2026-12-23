@@ -70,8 +70,9 @@ it("does not redirect unsaved native changes when a flush fails", async () => {
     ...props(),
     scriptPart: {} as PluginViewFrameProps["scriptPart"],
   });
+  let unsaved = true;
   host.setNativeHostFlush(async () => {
-    throw new Error("save unavailable");
+    if (unsaved) throw new Error("save unavailable");
   });
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
   host.removeNativeSlot("a");
@@ -79,6 +80,10 @@ it("does not redirect unsaved native changes when a flush fails", async () => {
   await Promise.resolve();
   expect(host.nativeHostSnapshot().lease?.owner).toBe("a");
   expect(host.nativeHostSnapshot().target?.environmentId).toBe("local");
+  unsaved = false;
+  host.retryNativeSwitch();
+  await Promise.resolve();
+  expect(host.nativeHostSnapshot().lease?.owner).toBe("b");
   warning.mockRestore();
 });
 

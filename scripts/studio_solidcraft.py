@@ -56,7 +56,7 @@ def cli():
 
 
 _HELPERS = ("studio_solidcraft_assembly_faces", "studio_solidcraft_assembly", "studio_solidcraft_workspace", "studio_solidcraft_finishing", "studio_solidcraft_sketch_writeback",
-            "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes", "studio_solidcraft_workspace_source")
+            "studio_solidcraft_history_writeback", "studio_solidcraft_history_undo", "studio_solidcraft_native", "studio_solidcraft_changes", "studio_solidcraft_workspace_source", "studio_solidcraft_built", "studio_solidcraft_drawing")
 _HELPER_IDENTITY = None
 _HELPER_MODULES = {}
 
@@ -224,91 +224,127 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
             raise ValueError("Unknown dimension.")
         commands.append({"command": "parameters.change", "params": {
             "name": f"size_{index}", "expression": change["expression"]}})
-    native = None
-    if document is not None:
-        if not isinstance(trace, dict):
-            raise ValueError("Native history needs the current script trace.")
-        if not isinstance(document, str) or not ids.is_id(document):
-            raise ValueError("Expected a built document.")
-        authored = workspace_source(document, trace)
-        if authored:
-            script, source, (workspace, design, _) = authored
-            return {"parameters": [], "source": {"name": script.name, "text": source},
-                    "native": {"parameters": {}, "workspace": workspace}, "design": json.dumps(design)}
+    if document is None:
+        commands.append({"command": "parameters.list", "params": {}})
+        rows = _evaluate(program or cli(), commands)[0][-1]["parameters"]
+        by_name = {p["name"]: p for p in rows}
+        params = [by_name[f"size_{i}"] for i in range(len(values))]
+        if any(p.get("error") or not math.isfinite(p["value"]) for p in params):
+            raise ValueError("SolidCraft could not resolve the dimension.")
+        return {"parameters": params, "source": None, "native": None, "design": None}
+
+    if not isinstance(trace, dict):
+        raise ValueError("Native history needs the current script trace.")
+    if not isinstance(document, str) or not ids.is_id(document):
+        raise ValueError("Expected a built document.")
+    authored = workspace_source(document, trace)
+    if authored:
+        script, source, (workspace, design, _) = authored
+        return {"parameters": [], "source": {"name": script.name, "text": source},
+                "native": {"parameters": {}, "workspace": workspace}, "design": json.dumps(design)}
+    stage = time.perf_counter()
+    program = cli()
+    _timing("occt_route", stage)
+    if change is None:
         stage = time.perf_counter()
-        program = cli()
-        _timing("occt_route", stage)
-        if change is None:
-            stage = time.perf_counter()
-            cache_key = _design_key(document, trace, values, labels, program)
-            _timing("cache_identity", stage)
-            cached = _cached_design(cache_key)
-            if cached is not None:
-                _current_source(document, trace)
-                _timing("cache_hit_total", started)
-                return cached
-        stage = time.perf_counter()
+        cache_key = _design_key(document, trace, values, labels, program)
+        _timing("cache_identity", stage)
+        cached = _cached_design(cache_key)
+        if cached is not None:
+            _current_source(document, trace)
+            _timing("cache_hit_total", started)
+            return cached
+    part = _current_source(document, trace)
+    source = {"name": part.name, "text": part.read_text(encoding="utf-8")}
+    stage = time.perf_counter()
+    native, text = _open_part(program, part, document, trace)
+    _timing("open_part", stage)
+    if native.get("assembly"):
+        text = local_module("studio_solidcraft_assembly").own_edge_names(text)
+    params = [{"name": f"size_{i}", "expression": str(value), "value": value, "unit": ""}
+              for i, value in enumerate(values)]
+    result = {"parameters": params, "source": source, "native": native, "design": text}
+    if cache_key is not None:
+        _current_source(document, trace)
+        _remember_design(cache_key, result)
+    _timing("total", started)
+    return result
+
+
+def _evaluate(program, commands, save=False):
+    with tempfile.TemporaryDirectory(prefix="studio-part-") as folder:
+        script = Path(folder) / "sizes.json"
+        script.write_text(json.dumps(commands), encoding="utf-8")
+        design = script.with_name("Part.json")
+        replies = json.loads(invoke(program, "run", str(script), "--results", *(["--save", str(design)] if save else [])))
+        return replies, design.read_text(encoding="utf-8") if save else None
+
+
+def _open_part(program, part, document, trace):
+    """The part's feature history, or its exact solid where SolidCraft cannot repeat a step of the script."""
+    try:
+        built = local_module("studio_solidcraft_built").structure(document)
+    except Exception as error:  # Colours and joints are extra; the part opens without them.
+        print(f"SolidCraft could not read the built part: {error}", file=sys.stderr)
+        built = None
+    try:
         steps = None
         if any(feature.get("kind") in ("Hole", "Fillet") for feature in trace.get("features", [])):
-            from cad.edit import tracer, service
-            part = service.script_for(document)
-            if part is None:
-                raise ValueError("The part has no source script.")
-            root = service.project_root(part)
-            if any(service._hash_inside(root, path) != digest for path, digest in trace["files"].items()):
-                raise ValueError("The script changed. Reload before editing.")
-            evaluated = tracer.trace({"script": str(part), "root": str(root), "mesh": False})
+            from cad.edit import service, tracer
+            evaluated = tracer.trace({"script": str(part), "root": str(service.project_root(part)), "mesh": False})
             if not evaluated.get("ok"):
                 raise ValueError(evaluated.get("error", "The script could not be evaluated."))
             steps = tracer.STEPS
         compiled = local_module("studio_solidcraft_native").projection(trace, steps=steps)
-        commands = []
-        commands.extend(compiled["commands"])
-        native = compiled["bindings"]
-        _timing("native_projection", stage)
-    commands.append({"command": "parameters.list", "params": {}})
-    with tempfile.TemporaryDirectory(prefix="studio-part-") as folder:
-        script = Path(folder) / "sizes.json"
-        script.write_text(json.dumps(commands), encoding="utf-8")
-        program = program or cli()
-        args = ["run", str(script), "--results"]
-        design = source = None
-        if document is not None:
-            if not isinstance(document, str) or not ids.is_id(document):
-                raise ValueError("Expected a built document.")
-            from cad.edit.service import script_for
+        text = _dress(program, compiled, built)
+    except Exception as error:
+        _current_source(document, trace)
+        if built is None:
+            raise
+        print(f"SolidCraft opened the exact solid: {error}", file=sys.stderr)
+        shape = local_module("studio_solidcraft_changes").source_shape(trace, document)
+        compiled = local_module("studio_solidcraft_built").solid_projection(trace, shape, built, str(error))
+        text = _dress(program, compiled, built)
+    native = compiled["bindings"]
+    if built and built.get("pmi"):
+        try:
+            shape = local_module("studio_solidcraft_changes").source_shape(trace, document)
+            native["requirements"] = local_module("studio_solidcraft_built").requirements(built, shape)
+        except Exception as error:
+            print(f"SolidCraft could not place the requirements: {error}", file=sys.stderr)
+            native["requirementsMissing"] = True
+    return native, text
 
-            # Resolve only the built document. The view never supplies a path to read.
-            part = script_for(document)
-            if part is not None:
-                source = {"name": part.name, "text": part.read_text(encoding="utf-8")}
-            step = script.with_name("Part.step")
-            design = script.with_name("Part.json")
-            args.extend(["--save", str(design)])
-        stage = time.perf_counter()
-        rows = json.loads(invoke(program, *args))[-1]["parameters"]
-        _timing("occt_evaluation", stage)
-        by_name = {p["name"]: p for p in rows}
-        params = ([{"name": f"size_{i}", "expression": str(value), "value": value, "unit": ""}
-                   for i, value in enumerate(values)] if document is not None
-                  else [by_name[f"size_{i}"] for i in range(len(values))])
-        if any(p.get("error") or not math.isfinite(p["value"]) for p in params):
-            raise ValueError("SolidCraft could not resolve the dimension.")
-        text = design.read_text(encoding="utf-8") if design else None
-        if text and native and native.get("assembly"):
-            text = local_module("studio_solidcraft_assembly").own_edge_names(text)
-        result = {"parameters": params, "source": source, "native": native, "design": text}
-        if cache_key is not None:
-            _current_source(document, trace)
-            _remember_design(cache_key, result)
-        _timing("total", started)
-        return result
+
+def _dress(program, compiled, built):
+    """The evaluated design with the script's colours, joints and motion on it."""
+    commands = compiled["commands"]
+    if built is None:
+        return _evaluate(program, commands, save=True)[1]
+    helper = local_module("studio_solidcraft_built")
+    colours, joints, missing = helper.dressing(compiled, built)
+    native = compiled["bindings"]
+    if joints:
+        native["assembly"]["scripted"] = True
+        try:
+            return _evaluate(program, commands + colours + joints, save=True)[1]
+        except ValueError as error:
+            print(f"SolidCraft could not add the script's joints: {error}", file=sys.stderr)
+            missing = True
+    if missing:
+        native["jointsMissing"] = True
+    return _evaluate(program, commands + colours, save=True)[1]
 
 
 def native_bindings_for(trace):
     authored = workspace_source(trace.get("document"), trace)
     if authored:
         return {"parameters": {}, "workspace": authored[2][0]}
+    return projected_bindings(trace)
+
+
+def projected_bindings(trace):
+    """The bindings of a script read as features, also one that is proposed and not on disk yet."""
     return local_module("studio_solidcraft_native").projection(trace, bindings_only=True)["bindings"]
 
 
@@ -327,8 +363,18 @@ def replay_parameter(design, name, expression=None):
         return json.loads(result.read_text(encoding="utf-8"))
 
 
+def _run_on(design, commands):
+    with tempfile.TemporaryDirectory(prefix="studio-drawing-") as folder:
+        source = Path(folder) / "part.json"
+        output, batch = source.with_name("after.json"), source.with_name("commands.json")
+        source.write_text(json.dumps(design), encoding="utf-8")
+        batch.write_text(json.dumps(commands), encoding="utf-8")
+        replies = json.loads(invoke(cli(), "run", str(batch), "--in", str(source), "--save", str(output), "--results"))
+        return replies, json.loads(output.read_text(encoding="utf-8"))
+
+
 def create_drawing(document, name):
-    """Add a nominal drawing to the current source-backed SolidCraft design."""
+    """Add a dimensioned drawing to the current source-backed SolidCraft design."""
     from cad.edit import service
     from cad.engine import ids
 
@@ -349,20 +395,29 @@ def create_drawing(document, name):
         raise ValueError("A native drawing already has that name. Open it to edit it.")
     design = json.loads(run([], document=document, labels=[], trace=trace)["design"])
     design["drawings"] = drawings
-    with tempfile.TemporaryDirectory(prefix="studio-drawing-") as folder:
-        source = Path(folder) / "part.json"
-        output = source.with_name("with-drawing.json")
-        source.write_text(json.dumps(design), encoding="utf-8")
-        commands = source.with_name("commands.json")
-        commands.write_text(json.dumps([{"command": "drawing.create", "params": {
-            "name": name, "standard_views": True, "reply": "short",
-        }}]), encoding="utf-8")
-        result = json.loads(invoke(cli(), "run", str(commands), "--in", str(source),
-                                   "--save", str(output), "--results"))[0]
-        native_drawings = json.loads(output.read_text(encoding="utf-8"))["drawings"]
+    helper = local_module("studio_solidcraft_drawing")
+    script = _current_source(document, trace)
+    stated, origin = None, None
+    for candidate in helper.drawing_scripts(script, service.project_root(script).resolve()):
+        try:
+            stated, origin = helper.stated(candidate), candidate.name
+            break
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            print(f"SolidCraft could not read {candidate.name}: {error}", file=sys.stderr)
+    if stated is None:
+        shape = local_module("studio_solidcraft_changes").source_shape(trace, document)
+        helper = local_module("studio_solidcraft_drawing")
+        stated = helper.nominal(shape, script.stem.replace("_", " ").capitalize())
+    result, design = _run_on(design, [{"command": "drawing.create", "params": {
+        "name": name, "standard_views": True, "projection": stated["projection"], "units": stated["units"], "reply": "short",
+    }}])
+    bodies = [] if design.get("occurrences") else [b for f in design["features"] for b in f.get("body_names", [])]
+    design, left = helper.dress(design, name, stated, lambda commands, value: _run_on(value, commands), bodies)
+    native_drawings = design["drawings"]
     workspace.save(document, files, state["revision"], {**metadata, "drawings": native_drawings})
     _show(state["path"], "drawing", drawing=name)
-    return {"drawing": result, "openIn": "SolidCraft Drawing workspace on the source part"}
+    return {"drawing": result[0], "dimensionsFrom": origin or "the part's overall sizes and holes",
+            **({"notCarriedOver": left} if left else {}), "openIn": "SolidCraft Drawing workspace on the source part"}
 
 
 # The agent and the view beside its chat share this process, so an ask needs no file.
@@ -412,8 +467,10 @@ SHOW_TOOL = {
 
 DRAWING_TOOL = {
     "name": "create_native_drawing",
-    "description": ("Create an editable nominal four-view drawing in SolidCraft for a built Studio part. "
-                    "Use alongside the engineering-drawing skill's PDF when editable views are wanted. "
+    "description": ("Create an editable four-view drawing in SolidCraft for a built Studio part. It takes the "
+                    "dimensions, tolerances and notes of the part's PDF drawing script when the project has one, "
+                    "so write that with the engineering-drawing skill first; otherwise it states the overall "
+                    "sizes and the holes. notCarriedOver in the reply names what the sheet still lacks. "
                     "Requires a Python-backed part with supported SolidCraft history."),
     "inputSchema": {"type": "object", "properties": {
         "document": {"type": "string", "description": "Built document ID printed by the part script"},
@@ -425,10 +482,10 @@ DRAWING_TOOL = {
 WORKSPACE_TOOL = {
     "name": "create_workspace_part",
     "description": ("Create a new Python-backed Studio part with editable native SolidCraft history. "
-                    "Use a Studio Surfacing, Weldments, Plastic, or Forms skill for supported commands."),
+                    "Use a Studio Surfacing, Weldments, Plastic, Forms, or Sheet Metal Part skill for supported commands."),
     "inputSchema": {"type": "object", "properties": {
         "path": {"type": "string", "description": "Absolute path to a new .py file under the Studio project"},
-        "workspace": {"type": "string", "enum": ["surfacing", "weldments", "plastic", "forms"]},
+        "workspace": {"type": "string", "enum": ["surfacing", "weldments", "plastic", "forms", "sheetMetal"]},
         "commands": {"type": "array", "items": {"type": "object"}},
     }, "required": ["path", "workspace", "commands"]},
 }
@@ -500,7 +557,7 @@ def answer(method, params):
                 return {"content": [], "structuredContent": data}
             data = local_module("studio_solidcraft_changes").classify(
                 args["trace"], args["before"], args["after"],
-                mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document, native_bindings=native_bindings_for)
+                mapping=args["mapping"], document=args["document"], replay=replay_parameter, native_export=export_native_document, native_bindings=projected_bindings)
         elif name in ("part_native_selection", "part_source_selection"):
             data = local_module("studio_solidcraft_finishing").map_selection(
                 args["document"], args["trace"], picks=args.get("picks") if name == "part_native_selection" else None,
@@ -510,11 +567,17 @@ def answer(method, params):
         elif name == "part_history_commit":
             data = local_module("studio_solidcraft_history_undo").commit(args["token"], args["document"], args["trace"])
         elif name == "part_bindings":
-            bindings = native_bindings_for(args["trace"])
-            if args.get("nativeDocument") and not bindings.get("workspace"):
-                mapper = "studio_solidcraft_assembly" if bindings.get("assembly") else "studio_solidcraft_history_writeback"
-                bindings = local_module(mapper).remap_bindings(
-                    args["trace"], bindings, args["nativeDocument"], args.get("previousMapping"))
+            previous = args.get("previousMapping") or {}
+            if previous.get("solid"):
+                bindings = previous
+            else:
+                bindings = native_bindings_for(args["trace"])
+                if args.get("nativeDocument") and not bindings.get("workspace"):
+                    mapper = "studio_solidcraft_assembly" if bindings.get("assembly") else "studio_solidcraft_history_writeback"
+                    bindings = local_module(mapper).remap_bindings(
+                        args["trace"], bindings, args["nativeDocument"], args.get("previousMapping"))
+                if (previous.get("assembly") or {}).get("scripted"):
+                    bindings["assembly"]["scripted"] = True
             data = {"native": bindings}
         elif name == "part_export_targets":
             data = local_module("studio_solidcraft_workspace").export_targets(args["document"], args["files"])

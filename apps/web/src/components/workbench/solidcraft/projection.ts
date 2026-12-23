@@ -22,10 +22,22 @@ export function changedSize(before: string, after: string) {
   return change;
 }
 
+export interface Requirement {
+  id: string;
+  part?: number;
+  at: { point: [number, number, number]; normal: [number, number, number] }[];
+}
+
 export interface NativeBindings {
-  workspace?: "surfacing" | "weldments" | "plastic" | "forms";
-  /** Only an assembly has it. */
-  assembly?: object;
+  workspace?: "surfacing" | "weldments" | "plastic" | "forms" | "sheetMetal";
+  /** Only an assembly has it. `scripted`: the script itself places and joins the parts. */
+  assembly?: { scripted?: boolean };
+  /** The part is one exact solid, because SolidCraft can't repeat a step of its script. */
+  solid?: { reason: string };
+  /** The script's tolerances, datums and notes, each with where it stands on the model. */
+  requirements?: Requirement[];
+  requirementsMissing?: boolean;
+  jointsMissing?: boolean;
   parameters: Record<
     string,
     {
@@ -70,9 +82,10 @@ function semantic(value: unknown): unknown {
 export function nativeDelta(before: string, after: string, bindings: NativeBindings): NativeDelta {
   const original = JSON.parse(before);
   const current = JSON.parse(after);
-  // Drawing sheets are native workspace state, not build123d solid features.
+  // Drawing sheets and render setups are native workspace state, not build123d solid features.
   for (const document of [original, current]) {
     delete document.drawings;
+    delete document.render;
     delete document.next_id;
     delete document.next_component_color_index;
   }

@@ -4,7 +4,7 @@ import { contextWorkspace, landingMove, openedBecause } from "./landing";
 it("opens each document in the workspace it is for", () => {
   expect(contextWorkspace(undefined)).toBe("part");
   expect(contextWorkspace({ parameters: {} })).toBe("part");
-  expect(contextWorkspace({ parameters: {}, assembly: { instances: {} } })).toBe("assembly");
+  expect(contextWorkspace({ parameters: {}, assembly: { scripted: false } })).toBe("assembly");
   expect(contextWorkspace({ parameters: {}, workspace: "weldments" })).toBe("weldments");
   expect(openedBecause("part")).toBeUndefined();
   expect(openedBecause("assembly")).toBe("Opened in Assemble because this is an assembly");

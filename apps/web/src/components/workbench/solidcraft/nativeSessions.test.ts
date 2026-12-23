@@ -39,7 +39,7 @@ class Kernel {
       doc().saved = doc().revision;
     } else if (method === "document.close") {
       expect(params.document_id).toBe(this.active);
-      if (doc().saved !== doc().revision) throw new Error("dirty document");
+      if (doc().saved !== doc().revision && !params.discard) throw new Error("dirty document");
       this.docs.delete(this.active);
       this.active = String(params.then_activate ?? this.docs.keys().next().value ?? "blank");
     } else throw new Error(method);
@@ -78,6 +78,16 @@ it("invalidates background edits even when a replacement ScriptPart reuses revis
   expect(next.hit).toBe(false);
   expect(kernel.docs.size).toBe(1);
   expect(kernel.imports).toBe(2);
+});
+it("replaces an edit the script never got only when the person reloads", async () => {
+  const { kernel, cache } = setup();
+  await cache.load("thread", source("a"), workspace, "w", () => true);
+  kernel.docs.get(kernel.active)!.revision++;
+  await expect(
+    cache.load("thread", source("a", "agent-edit"), workspace, "w", () => true),
+  ).rejects.toThrow("dirty");
+  await cache.load("thread", source("a", "agent-edit"), workspace, "w", () => true, true);
+  expect(kernel.docs.size).toBe(1);
 });
 it("does not reuse sessions across scope or changed workspace CAS token", async () => {
   const { kernel, cache } = setup();

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
-WORKSPACES = ("surfacing", "weldments", "plastic", "forms")
+WORKSPACES = ("surfacing", "weldments", "plastic", "forms", "sheetMetal")
 DOCUMENT = re.compile(r"(?ms)^SOLIDCRAFT_HISTORY = r'''\n(.*?)\n'''$")
 SHARED_COMMANDS = {
     "parameters.add", "sketch.create", "sketch.finish", "sketch.line",
@@ -18,6 +18,8 @@ SPECIALTY_COMMANDS = {
     "weldments": {"frame.member", "frame.trim", "frame.end_cap", "frame.gusset", "frame.plate", "weld.create"},
     "plastic": {"plastic.boss", "plastic.snap_fit", "plastic.lip", "plastic.rest", "plastic.manage_rules", "plastic.assign_rule", "solid.rib", "solid.draft"},
     "forms": {"form.prototype.create", "form.prototype.set_vertices", "form.prototype.commit"},
+    "sheetMetal": {"sheet.manage_rules", "sheet.flange", "sheet.path_flange", "sheet.tab", "sheet.corner_join", "sheet.hem",
+                   "sheet.fold", "sheet.jog", "sheet.unfold", "sheet.refold", "sheet.bead", "sheet.perforate", "sheet.hardware"},
 }
 
 SOURCE = """# Studio SolidCraft workspace source. Keep the feature history in this script.

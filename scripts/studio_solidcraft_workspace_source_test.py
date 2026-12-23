@@ -17,8 +17,8 @@ class WorkspaceSource(unittest.TestCase):
             root = Path(folder)
             for workspace in source.WORKSPACES:
                 with self.subTest(workspace=workspace):
-                    path = root / f"{workspace}_sample.py"
-                    batch = json.loads((skills / workspace / "example.json").read_text())
+                    path = root / f"{workspace.lower()}_sample.py"
+                    batch = json.loads((skills / {"sheetMetal": "sheet-metal-part"}.get(workspace, workspace) / "example.json").read_text())
                     source.create(str(path), workspace, batch, editor.cli, editor.invoke)
                     original = path.read_text()
                     _, design, _ = source.read_source(original)

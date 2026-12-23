@@ -117,6 +117,10 @@ async function reconcile() {
     switching = false;
   }
 }
+/** The part that was held open for an unsaved edit can be left now. */
+export function retryNativeSwitch() {
+  void reconcile();
+}
 export function updateNativeSlot(owner: string, element: HTMLElement, props: PluginViewFrameProps) {
   slots.set(owner, { owner, element, props });
   void reconcile();

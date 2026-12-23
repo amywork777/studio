@@ -171,6 +171,37 @@ describe("SolidCraft script projection", () => {
 describe("native feature write-back", () => {
   const design = (value: string) =>
     JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+  it("rebuilds a part shown as a finished solid from its script after an edit", async () => {
+    const f = fixture();
+    const convert = f.port.solid;
+    const step = "ISO-10303-21;";
+    const solid = (value: string, body: string) =>
+      JSON.stringify({
+        params: [{ name: "LENGTH", expr: value }],
+        features: [{ id: 1, type: "import", step: body }],
+      });
+    const native = {
+      parameters: { LENGTH: { literal: "plate.py:4:9" } },
+      solid: { reason: "it bends" },
+    };
+    f.port.solid = async (tool, args) =>
+      tool === "part_design"
+        ? { ...(await convert(tool, args)), design: solid("80", step), native }
+        : convert(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    const marked = "studio:script-solid";
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: solid("80", marked),
+        after: solid("96", marked),
+      }),
+    ).toEqual({ ok: true, rebuilding: true });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, literal: "plate.py:4:9", text: "96" },
+    ]);
+  });
   it("writes a native mapped dimension with original hashes and preserves a hand-edit note", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;

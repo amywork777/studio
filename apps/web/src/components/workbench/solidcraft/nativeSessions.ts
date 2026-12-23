@@ -54,11 +54,12 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       params: { document_id: id },
     });
   }
-  private async close(id: string, returnTo?: string) {
+  private async close(id: string, returnTo?: string, discard = false) {
     await this.activate(id);
     await this.port.request("document.close", {
       document_id: id,
       ...(returnTo ? { then_activate: returnTo } : {}),
+      ...(discard ? { discard } : {}),
     });
   }
   private persist(entry: Entry<S, W>, current: () => boolean) {
@@ -199,7 +200,8 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       assertCurrent();
       const entry = { scope, snapshot, baseline, workspace, workspaceKey };
       if (cached) {
-        await this.close(cached.baseline.document_id, baseline.document_id);
+        // Asked for by the person, who gives up an edit the script never got.
+        await this.close(cached.baseline.document_id, baseline.document_id, force);
         this.entries.delete(key);
       }
       assertCurrent();

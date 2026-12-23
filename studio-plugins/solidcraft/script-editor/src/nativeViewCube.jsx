@@ -17,7 +17,7 @@ export function setNativeViewerControls(value) {
 // left and 37 up from the compass centre, which is lifted 4 points in the box.
 const SIZE = 116;
 
-export function NativeViewCube({ app, scheme, drop }) {
+export function NativeViewCube({ app, scheme, drop, onCamera }) {
   const [cube, setCube] = useState(null);
   const [active, setActive] = useState("");
   const [orientation] = useState(() => createViewPlaneOrientationStore());
@@ -31,6 +31,7 @@ export function NativeViewCube({ app, scheme, drop }) {
     const input = mountNativeViewportCamera(app, canvas, (camera) => {
       orientation.set(cameraOrientation(camera));
       setActive(getActiveViewPlaneFaceId(input.runtime));
+      onCamera?.();
     });
     controller.current = input;
     const setCompass = (view, on) =>
@@ -109,7 +110,7 @@ export function NativeViewCube({ app, scheme, drop }) {
       input.dispose();
       if (replacing) void setCompass(replacing.view, true).catch(() => {});
     };
-  }, [app, orientation]);
+  }, [app, orientation, onCamera]);
 
   if (!cube) return null;
   return (

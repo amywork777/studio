@@ -9,6 +9,7 @@ import { Button } from "../../ui/button";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
 import { ReadyViewChip } from "./ReadyViewChip";
 import {
+  retryNativeSwitch,
   nativeHostSnapshot,
   reportNativeFailure,
   reportNativeReady,
@@ -37,6 +38,7 @@ export function NativeRuntimeHost() {
       if (!native || event.source !== native) return;
       if (typeof event.data?.studioNativeReady === "number")
         reportNativeReady(event.data.studioNativeReady);
+      if (event.data?.studioNativeReleased === true) retryNativeSwitch();
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")
         reportNativeFailure(failed, event.data.lease);
@@ -89,7 +91,7 @@ export function NativeRuntimeHost() {
           }, 90000);
           window.addEventListener("message", receive);
           destination.postMessage(
-            { jsonrpc: "2.0", id, method: "studio/flush-native", params: {} },
+            { jsonrpc: "2.0", id, method: "studio/flush-native", params: { leaving: true } },
             "*",
           );
         }),

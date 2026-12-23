@@ -46,7 +46,7 @@ class HistoryTransactions(unittest.TestCase):
         lines[line-1]=lines[line-1].rstrip('\n')+'  # agent: break sharp edge\n'
         script.write_text(''.join(lines));trace=tracer.trace(req)
         before=json.loads(saved.read_text())
-        mapping=runtime.native_bindings_for(trace)
+        mapping=runtime.projected_bindings(trace)
         from studio_solidcraft_history_writeback import remap_bindings
         mapping=remap_bindings(trace,mapping,before)
         return script,req,trace,before,mapping
@@ -56,7 +56,7 @@ class HistoryTransactions(unittest.TestCase):
         from studio_solidcraft_changes import classify
         from cad.edit import service
         with patch.object(service,'script_for',return_value=script),patch.object(service,'project_root',return_value=script.parent):
-            return classify(trace,before,after,mapping,document='fixture',native_export=export or runtime.export_native_document,native_bindings=runtime.native_bindings_for)
+            return classify(trace,before,after,mapping,document='fixture',native_export=export or runtime.export_native_document,native_bindings=runtime.projected_bindings)
 
     def test_delete_chamfer_dependent_hole_and_reorder_preserve_native_geometry_and_ids(self):
         import build123d as bd
@@ -77,7 +77,7 @@ class HistoryTransactions(unittest.TestCase):
                 shape=tracer.STATE[str(script)]['shape']
                 runtime.export_native_document(after_path,native_step);native=bd.import_step(native_step)
                 self.assertLess((shape-native).volume+(native-shape).volume,1e-6)
-                remapped=remap_bindings(changed,runtime.native_bindings_for(changed),after,mapping)
+                remapped=remap_bindings(changed,runtime.projected_bindings(changed),after,mapping)
                 self.assertEqual(set(remapped['features']),{str(f['id']) for f in after['features']})
                 for f in after['features']:
                     if f['type']=='fillet': self.assertEqual(remapped['features'][str(f['id'])]['kind'],'Fillet')
@@ -117,7 +117,7 @@ class HistoryTransactions(unittest.TestCase):
                     source=source.replace('    body = bd.fillet(', '    rounded = bd.fillet(').replace('    body = bd.chamfer(body.edges()', '    rounded = bd.chamfer(rounded.edges()').replace('    return body','    return rounded')
                 script.write_text(source);trace=tracer.trace(req)
                 self.assertTrue(trace['ok'],trace.get('error'))
-                mapping=remap_bindings(trace,runtime.native_bindings_for(trace),before,mapping)
+                mapping=remap_bindings(trace,runtime.projected_bindings(trace),before,mapping)
                 afterpath=root/'after.json'
                 if variant=='selector-reorder':
                     runtime.invoke(runtime.cli(),'exec','--in',str(root/'before.json'),'--save',str(afterpath),'timeline.reorder','{"feature":"Round","position":2}')
@@ -184,7 +184,7 @@ before=json.loads(beforepath.read_text())
 r['invoke'](r['cli'](),'exec','--in',str(beforepath),'--save',str(afterpath),'timeline.delete',json.dumps({'feature':before['features'][-1]['name']}))
 after=json.loads(afterpath.read_text())
 original=script.read_bytes()
-result=r['local_module']('studio_solidcraft_changes').classify(trace,before,after,compiled['bindings'],document=str(script),native_export=r['export_native_document'],native_bindings=r['native_bindings_for'])
+result=r['local_module']('studio_solidcraft_changes').classify(trace,before,after,compiled['bindings'],document=str(script),native_export=r['export_native_document'],native_bindings=r['projected_bindings'])
 assert 'native_splice' in result['change'],result
 assert script.read_bytes()==original
 assert 'studio_solidcraft' not in sys.modules

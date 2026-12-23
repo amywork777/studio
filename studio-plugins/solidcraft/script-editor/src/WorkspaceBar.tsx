@@ -8,11 +8,17 @@ const more = (Object.keys(compactWorkspaces) as CompactWorkspace[]).filter(
 export function WorkspaceBar({
   current,
   because,
+  aside,
+  tolerances,
   disabled,
   choose,
 }: {
   current: CompactWorkspace;
   because: string | undefined;
+  /** What this canvas can't show of the script. */
+  aside: string | undefined;
+  /** Whether the script's tolerances are over the model; absent when it has none. */
+  tolerances: { shown: boolean; toggle: () => void } | undefined;
   disabled: boolean;
   choose: (workspace: CompactWorkspace) => void;
 }) {
@@ -60,14 +66,31 @@ export function WorkspaceBar({
           ))}
         </div>
       </details>
-      {because && (
-        <span className="workspace-because">
-          <span>{because}</span>
-          <button type="button" disabled={disabled} onClick={() => choose("part")}>
-            Back to {compactWorkspaces.part.label}
+      <span className="workspace-end">
+        {tolerances && (
+          <button
+            type="button"
+            className="workspace-pill"
+            aria-pressed={tolerances.shown}
+            onClick={tolerances.toggle}
+          >
+            Tolerances
           </button>
-        </span>
-      )}
+        )}
+        {aside && (
+          <span className="workspace-because">
+            <span>{aside}</span>
+          </span>
+        )}
+        {!aside && because && (
+          <span className="workspace-because">
+            <span>{because}</span>
+            <button type="button" disabled={disabled} onClick={() => choose("part")}>
+              Back to {compactWorkspaces.part.label}
+            </button>
+          </span>
+        )}
+      </span>
     </nav>
   );
 }

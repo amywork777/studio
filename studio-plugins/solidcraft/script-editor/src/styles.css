@@ -115,8 +115,14 @@ input {
   display: flex;
   align-items: center;
   min-width: 0;
-  margin-left: auto;
   color: var(--muted);
+}
+.workspace-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
 }
 .workspace-because span {
   overflow: hidden;
@@ -133,7 +139,7 @@ input {
 }
 .ready-chip {
   position: absolute;
-  bottom: 84px;
+  bottom: 100px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -248,7 +254,7 @@ canvas {
 }
 .notice {
   position: absolute;
-  bottom: 38px;
+  bottom: 100px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
@@ -293,16 +299,155 @@ section[aria-busy="true"]::after {
   cursor: crosshair;
 }
 
-.face-tools {
+.change-bar {
   position: absolute;
+  bottom: 52px;
+  left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  align-items: center;
+  width: min(460px, calc(100% - 24px));
+  padding: 4px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--text) 10%, transparent);
+}
+.change-bar[data-beside] {
+  left: calc(50% + 125px);
+  width: min(460px, calc(100% - 274px));
+}
+.change-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 2px 8px;
+  color: var(--muted);
+}
+.change-line button {
+  color: var(--accent);
+  padding: 3px 8px;
+}
+.change-line[role="alert"] {
+  color: var(--danger);
+  padding: 4px 8px;
+}
+.change-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 58px;
+  overflow: auto;
+  padding: 4px;
+}
+.change-chip {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  border-radius: 6px;
+  background: var(--raised);
+}
+.change-chip button {
+  padding: 4px;
+}
+.change-chip svg {
+  width: 11px;
+  height: 11px;
+}
+.change-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.change-row textarea {
+  field-sizing: content;
+  max-height: 100px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: none;
+  resize: none;
+}
+.change-row textarea::placeholder {
+  color: var(--faint);
+}
+.change-row button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--raised);
+}
+.change-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.change-row .change-send {
+  color: var(--panel);
+  background: var(--accent);
+}
+
+[data-tip]:not(:disabled):is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  font-size: 11px;
   white-space: nowrap;
-  padding: 2px;
+  color: var(--panel);
+  background: var(--text);
+  border-radius: 5px;
+  pointer-events: none;
+}
+.change-row button {
+  position: relative;
+}
+
+.requirements {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.requirements > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke: var(--accent);
+  fill: var(--accent);
+}
+.requirement {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  gap: 0;
+  padding: 0;
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--text) 55%, transparent);
+  border-radius: 2px;
+  pointer-events: auto;
+}
+.requirement > span {
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+}
+.requirement > span + span {
+  border-left: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+}
+.requirement > span[data-basic] {
+  outline: 1px solid currentColor;
+  outline-offset: -3px;
+}
+.requirement svg {
+  width: 12px;
+  height: 12px;
 }
 
 .ribbon-typeface {

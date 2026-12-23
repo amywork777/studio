@@ -168,22 +168,58 @@ def face_pick(face):
     raise ValueError('No reliable interior source face point is available.')
 
 
+def edge_selection(shape, picks):
+    """Resolve points on edges to current source edges; a point at a corner names no single edge."""
+    import build123d as bd
+    from cad.edit.commands import Topology
+    topology = Topology(shape, 'edge')
+    selected, edges = [], []
+    for pick in picks:
+        point = pick.get('point')
+        if not isinstance(point, list) or len(point) != 3 or not all(math.isfinite(float(v)) for v in point):
+            raise ValueError('Edge selection requires a finite exact point.')
+        at = bd.Vector(*map(float, point))
+        near = [(topology.item(i).distance_to(at), i) for i in range(1, len(topology)+1)]
+        hits = [i for distance, i in near if distance <= 1e-5]
+        if len(hits) > 1 and pick.get('length') is not None:
+            hits = [i for i in hits if abs(topology.item(i).length-float(pick['length'])) <= 1e-4]
+        if len(hits) != 1:
+            raise ValueError('Edge pick does not identify one unambiguous source edge.')
+        descriptor = {'selector': f'e{hits[0]}', **topology.describe(hits[0])}
+        if descriptor not in selected:
+            selected.append(descriptor)
+            edges.append(topology.item(hits[0]))
+    return selected, edges
+
+
+def edge_pick(edge):
+    return {'type': 'edge', 'point': list(edge.position_at(0.5))}
+
+
 def map_selection(document, trace, picks=None, selectors=None):
     from studio_solidcraft_changes import source_shape
     from cad.edit.commands import Topology
     shape = source_shape(trace, document)
+    selection, mapped = [], []
     if picks is not None:
-        selection, faces = face_selection(shape, picks) if picks else ([], [])
+        for pick in picks:
+            edge = isinstance(pick, dict) and pick.get('type') == 'edge'
+            found, items = (edge_selection if edge else face_selection)(shape, [pick])
+            for descriptor, item in zip(found, items):
+                if descriptor not in selection:
+                    selection.append(descriptor)
+                    mapped.append(edge_pick(item) if edge else {'type': 'face', **face_pick(item)})
     else:
-        topology = Topology(shape, 'face')
-        faces, selection = [], []
+        topologies = {}
         for selector in selectors or []:
-            if not isinstance(selector, str) or not selector.startswith('f') or not selector[1:].isdigit():
-                raise ValueError('Expected current source face selectors.')
+            kind = {'f': 'face', 'e': 'edge'}.get(selector[:1]) if isinstance(selector, str) else None
+            if kind is None or not selector[1:].isdigit():
+                raise ValueError('Expected current source face or edge selectors.')
+            topology = topologies.setdefault(kind, Topology(shape, kind))
             index = int(selector[1:])
             if not 1 <= index <= len(topology):
-                raise ValueError('Source face selector is no longer present.')
-            faces.append(topology.item(index))
+                raise ValueError(f'Source {kind} selector is no longer present.')
+            item = topology.item(index)
             selection.append({'selector': selector, **topology.describe(index)})
-    return {'document': document, 'files': trace['files'], 'selection': selection,
-            'picks': [face_pick(face) for face in faces]}
+            mapped.append(edge_pick(item) if kind == 'edge' else {'type': 'face', **face_pick(item)})
+    return {'document': document, 'files': trace['files'], 'selection': selection, 'picks': mapped}

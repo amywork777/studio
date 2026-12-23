@@ -6,6 +6,8 @@ export function NativeViewCube(props: {
   scheme: "light" | "dark";
   /** Pixels below SolidCraft's own corner, clear of its floating command search. */
   drop: number;
+  /** The view moved. */
+  onCamera?: () => void;
 }): ReactElement | null;
 
 export function setNativeViewerControls(value: unknown): void;

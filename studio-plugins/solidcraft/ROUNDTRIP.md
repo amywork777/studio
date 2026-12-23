@@ -27,7 +27,7 @@ The installed CLI projection/export route is explicitly OCCT and verified at sta
 
 ## Studio workspace skills
 
-The Surfacing, Weldments, Plastic, and Forms skills use `create_workspace_part` to create a Python model with an embedded native feature document. The Python model projects the history to STEP using the installed OCCT CLI whenever Studio builds it. Reopening the part imports the editable history from the script. Native edits use the normal hash-checked source splice and build validation. A Forms cage becomes source history after Finish Form.
+The Surfacing, Weldments, Plastic, Forms, and Sheet Metal Part skills use `create_workspace_part` to create a Python model with an embedded native feature document. The Python model projects the history to STEP using the installed OCCT CLI whenever Studio builds it. Reopening the part imports the editable history from the script. Native edits use the normal hash-checked source splice and build validation. A Forms cage becomes source history after Finish Form.
 
 This path applies to parts created by these skills with the native-history source format. Translating arbitrary Python surface, frame, plastic, or subdivision code into editable native features remains a separate task.
 
