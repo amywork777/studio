@@ -35,6 +35,8 @@ function ToolIcon({
   name: string;
   fallback: LucideIcon;
   app: SolidCraft;
+  /** The part is being rebuilt: the tools keep their place and wait. */
+  held: boolean;
   dark: boolean;
 }) {
   const size = Math.min(96, Math.max(24, Math.round(24 * window.devicePixelRatio)));
@@ -57,6 +59,7 @@ function ToolIcon({
 
 export function CompactTools({
   app,
+  held,
   dark,
   workspace,
   paletteVersion,
@@ -82,6 +85,7 @@ export function CompactTools({
   return (
     <div
       className="compact-tools"
+      inert={held}
       data-workspace={workspace}
       role="group"
       aria-label="Common SolidCraft tools"

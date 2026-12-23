@@ -148,11 +148,13 @@ async function modelBounds(app) {
 }
 
 /** The part's clip as SolidCraft's section, one request at a time and always the latest. */
-function useClip(app, path) {
+function useClip(app, path, held) {
   const [clip, setClip] = useState(() => clips.get(path) ?? normalizeStepClipSettings());
   const [bounds, setBounds] = useState(null);
   const work = useRef({ next: null, running: false, document: undefined });
   useEffect(() => {
+    // A rebuilt part comes back without its section, so it is sent again once the part is up.
+    if (held) return;
     let stopped = false;
     let timer;
     let misses = 0;
@@ -184,7 +186,7 @@ function useClip(app, path) {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [app, path]);
+  }, [app, path, held]);
 
   function keep(next) {
     clips.set(path, next);
@@ -226,8 +228,8 @@ function useClip(app, path) {
   };
 }
 
-function Clip({ app, path }) {
-  const { clip, bounds, measure, set } = useClip(app, path);
+function Clip({ app, path, held }) {
+  const { clip, bounds, measure, set } = useClip(app, path, held);
   const amount = bounds ? clipAmount(clip, bounds) * 100 : 0;
   const [draft, setDraft] = useState();
   const cut = (value) =>
@@ -388,7 +390,7 @@ function SheetZoom({ app, view }) {
     </button>
   );
   return (
-    <div className="view-zoom" style={{ top: view.below ? 32 : 14, right: 8 + view.right }}>
+    <div className="view-zoom" style={{ top: view.below ? 32 : 14, right: 14 + view.right }}>
       <Opener
         role="menu"
         className="view-menu"
@@ -415,7 +417,7 @@ function SheetZoom({ app, view }) {
  * How the picture is drawn, at the middle of the view's right edge: Style, Projection and Clip. A
  * drawing has its zoom in the corner instead.
  */
-export function ViewColumn({ app, path, view, toggleProjection }) {
+export function ViewColumn({ app, path, held, view, toggleProjection }) {
   if (view.kind === "sheet") return <SheetZoom app={app} view={view} />;
   const Projection = view.perspective ? PerspectiveProjectionIcon : OrthographicProjectionIcon;
   const projection = view.perspective ? "Perspective" : "Orthographic";
@@ -442,7 +444,7 @@ export function ViewColumn({ app, path, view, toggleProjection }) {
       >
         <Projection aria-hidden="true" />
       </button>
-      <Clip app={app} path={path} />
+      <Clip app={app} path={path} held={held} />
     </div>
   );
 }

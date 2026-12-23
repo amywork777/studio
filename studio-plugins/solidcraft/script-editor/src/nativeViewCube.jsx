@@ -17,6 +17,8 @@ export function setNativeViewerControls(value) {
 // The native axes have a 116-point box. Its published Home point is 37 points
 // left and 37 up from the compass centre, which is lifted 4 points in the box.
 const NATIVE_SIZE = 116;
+/** That box's corner beside the chat, from the canvas's top right: no toolbar moves it there. */
+const NARROW = { right: 120, top: 4 };
 // The size Studio's other views draw it, in the same corner.
 const SIZE = 82;
 const RIGHT = 2;
@@ -27,26 +29,37 @@ const HISTORY = 41;
 /** Half of the floating command search. */
 const SEARCH = 82;
 
-export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
+const compass = (app, view, on) =>
+  app.request("engine.execute", { command: "view.set_compass", params: { view, on } });
+
+export async function hideNativeCube(app) {
+  const { views } = await app.request("engine.execute", { command: "tab.view.list", params: {} });
+  const view = views.find((entry) => entry.active && entry.kind === "model");
+  if (view) await compass(app, view.id, false);
+}
+
+export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
   const [shown, setShown] = useState(null);
   const [cube, setCube] = useState(null);
   const [active, setActive] = useState("");
   const [orientation] = useState(() => createViewPlaneOrientationStore());
   const controller = useRef(null);
+  const narrow = drop > 0;
   useEffect(() => {
+    if (held) return;
     const canvas = document.getElementById("solidcraft_canvas");
     if (!canvas) return;
     let stopped = false;
     let timer;
     let replacing;
+    let hidden;
     const input = mountNativeViewportCamera(app, canvas, (camera) => {
       orientation.set(cameraOrientation(camera));
       setActive(getActiveViewPlaneFaceId(input.runtime));
       onCamera?.();
     });
     controller.current = input;
-    const setCompass = (view, on) =>
-      app.request("engine.execute", { command: "view.set_compass", params: { view, on } });
+    const setCompass = (view, on) => compass(app, view, on);
     async function sample() {
       try {
         const [{ views }, status, camera] = await Promise.all([
@@ -103,7 +116,7 @@ export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
                 zoom: status.sheet_page?.zoom,
                 viewport: status.viewport,
                 // SolidCraft's floating search reaches the corner in some layouts.
-                below: search?.x + SEARCH > canvas.clientWidth - 56,
+                below: search?.x + SEARCH > canvas.clientWidth - 62,
                 right: browser?.x > canvas.clientWidth / 2 ? BROWSER : 0,
               };
         const drawn = JSON.stringify(next);
@@ -115,6 +128,14 @@ export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
           });
         } else {
           input.sync(null, null);
+        }
+        if (narrow) {
+          if (!view || status.ui.layout !== "compact") return;
+          if (hidden !== view.id) await setCompass(view.id, false);
+          hidden = view.id;
+          const at = { x: canvas.clientWidth - NARROW.right, y: NARROW.top };
+          if (!stopped) setCube((now) => (now?.x === at.x && now.y === at.y ? now : at));
+          return;
         }
         const signature = JSON.stringify([view?.id, status.viewport, status.ui.layout]);
         if (replacing && replacing.signature !== signature) {
@@ -130,7 +151,11 @@ export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
           const handles = await app.request("ui.handles", { prefix: "axis_view:home" });
           if (stopped) return;
           const home = handles.find((handle) => handle.name === "axis_view:home");
-          if (!home) return;
+          if (!home) {
+            // Its place under the full ribbon is only told while it shows.
+            await setCompass(view.id, true);
+            return;
+          }
           await setCompass(view.id, false);
           if (stopped) {
             void setCompass(view.id, true).catch(() => {});
@@ -151,9 +176,8 @@ export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
       window.clearTimeout(timer);
       controller.current = null;
       input.dispose();
-      if (replacing) void setCompass(replacing.view, true).catch(() => {});
     };
-  }, [app, orientation, onCamera]);
+  }, [app, orientation, onCamera, held, narrow]);
 
   return (
     <>
@@ -161,6 +185,7 @@ export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
         <ViewColumn
           app={app}
           path={path}
+          held={held}
           view={shown}
           toggleProjection={() => controller.current?.toggleProjection()}
         />
@@ -168,6 +193,7 @@ export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
       {cube && (
         <div
           className="native-view-cube"
+          inert={held}
           style={{
             left: cube.x + NATIVE_SIZE - SIZE + RIGHT,
             top: cube.y + drop - UP,

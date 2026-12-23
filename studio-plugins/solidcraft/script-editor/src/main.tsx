@@ -14,7 +14,7 @@ import {
 import { openingWatch, Unopenable } from "./opening";
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
-import { NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
+import { hideNativeCube, NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
 import { ChangeBar } from "./ChangeBar";
 import type { Chip } from "./overlay";
 import { Requirements, type RequirementsHandle } from "./Requirements";
@@ -377,12 +377,12 @@ function Editor() {
   const requirements = part?.native?.requirements ?? [];
   const overModel = !busy && part && compactWorkspace !== "drawing";
   const narrow = compactAvailable && presentation === "narrow";
-  const showCompact = !busy && part && narrow && !nativeSketchRibbon && !toolsHidden;
+  const showCompact = part && narrow && !nativeSketchRibbon && !toolsHidden;
   return (
     <>
       <WorkspaceBar
         current={compactWorkspace}
-        because={part && !busy ? because : undefined}
+        because={part ? because : undefined}
         aside={part && !busy ? canvasGap(part) : undefined}
         tolerances={
           overModel && compactWorkspace !== "rendering" && requirements.length
@@ -401,6 +401,7 @@ function Editor() {
       {showCompact && (
         <CompactTools
           app={app}
+          held={busy}
           dark={nativeTheme.base === "dark"}
           workspace={compactWorkspace}
           paletteVersion={appliedTheme}
@@ -438,11 +439,12 @@ function Editor() {
           !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
             <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
           )}
-        {!busy && part && (
+        {part && (
           <NativeViewCube
             key={lease}
             app={app}
             path={part.path}
+            held={busy}
             scheme={nativeTheme.base}
             drop={narrow ? 32 : 0}
             onCamera={followCamera}
@@ -636,6 +638,8 @@ async function load(next: ScriptSnapshot, force = false) {
     await app.request("ui.camera", { fit: true });
   if (toolsHidden) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;
+  await hideNativeCube(app).catch(() => {});
+  if (epoch !== lease || ownScope !== scope) return;
   part = next;
   opening.reset();
   failedNativeRevision = undefined;
@@ -810,6 +814,7 @@ window.addEventListener("message", (event: MessageEvent) => {
         render();
       });
     }
+    void uncover();
     const wanted: unknown = event.data.studioNativeWorkspace;
     if (typeof wanted === "string" && Object.hasOwn(compactWorkspaces, wanted))
       choose(wanted as CompactWorkspace);
@@ -862,6 +867,19 @@ window.addEventListener("message", (event: MessageEvent) => {
     }
   });
 });
+
+const frame = () => new Promise(requestAnimationFrame);
+/** The first part is laid out for its place on screen behind a cover, not in front of the person. */
+async function uncover() {
+  if (!("covered" in document.documentElement.dataset)) return;
+  await Promise.race([
+    enqueue(async () => {}).then(() => app.request("ui.inspect")),
+    new Promise((resolve) => setTimeout(resolve, 1000)),
+  ]).catch(() => {});
+  await frame();
+  await frame();
+  delete document.documentElement.dataset.covered;
+}
 
 async function poll() {
   await enqueue(async () => {
@@ -938,6 +956,7 @@ async function poll() {
 }
 
 async function boot() {
+  document.documentElement.dataset.covered = "";
   notice = "Opening SolidCraft…";
   busy = true;
   render();
@@ -1037,7 +1056,15 @@ async function boot() {
   }
   await applyNativeTheme();
   sessions = new NativeSessions(
-    app,
+    {
+      async request<T>(method: string, params?: Record<string, unknown>) {
+        const answer = await app.request<T>(method, params);
+        // Each new document starts with SolidCraft's own cube over Studio's.
+        if (params?.command === "file.new" || method.endsWith(".import"))
+          await hideNativeCube(app).catch(() => {});
+        return answer;
+      },
+    },
     3,
     persistentSnapshots(() => lease),
   );

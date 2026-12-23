@@ -835,3 +835,11 @@ section[aria-busy="true"]::after {
   border: 0;
   outline: none;
 }
+
+:root[data-covered] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--bg);
+}
