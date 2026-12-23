@@ -56,7 +56,7 @@ vi.mock("../../plugins/pluginViewHost", async (importOriginal) => ({
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { setSimpleView } from "../simpleView";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
-import { reportNativeFailure } from "../solidcraft/nativeHostStore";
+import { nativeHostSnapshot, reportNativeFailure } from "../solidcraft/nativeHostStore";
 import { useViewerFocusStore, viewerFocusOf } from "./viewerFocus";
 
 const thread = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread-1"));
@@ -171,25 +171,46 @@ it("opens the part's script at the cited line when the view finds no feature the
   ]);
 });
 
-it("makes SolidCraft the only viewer of a part it opens, and Studio's viewer the way back when it cannot", async () => {
-  setup();
-  setSimpleView(false);
-  const direct = { ...target, tool: "cad_open", arguments: { source: "part" } };
-  await using screen = await render(
-    <PluginViewFrame target={direct} editStateKey="early-part" onAddContext={() => {}} />,
-  );
-  const editor = () => screen.container.querySelector("[data-native-runtime-slot]");
-  const viewer = () => screen.container.querySelector('iframe[aria-label="bracket.step"]');
-  await vi.waitFor(() => expect(editor()).not.toBeNull());
-  await settle();
-  expect(viewer()).toBeNull();
-  await act(async () => reportNativeFailure("runtime"));
-  await vi.waitFor(() => expect(viewer()).not.toBeNull());
-  expect(editor()).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await vi.waitFor(() => expect(editor()).not.toBeNull());
-  expect(viewer()).toBeNull();
-});
+it.for([
+  ["the agent", { ...target, tool: "cad_open", arguments: { source: "part" } }],
+  ["its file, written in the project's folder", target],
+])(
+  "makes SolidCraft the only viewer of a part opened by %s, and Studio's viewer the way back, with the reason, when it cannot",
+  async ([, direct]) => {
+    setup();
+    setSimpleView(false);
+    let shownViewer = false;
+    await using screen = await render(
+      <PluginViewFrame
+        target={direct as typeof target}
+        editStateKey="early-part"
+        projectFolder="/demo"
+        onAddContext={() => {}}
+      />,
+    );
+    const editor = () => screen.container.querySelector("[data-native-runtime-slot]");
+    const viewer = () => screen.container.querySelector('iframe[aria-label="bracket.step"]');
+    using watch = new DisposableStack();
+    const observer = new MutationObserver(() => {
+      shownViewer ||= viewer() !== null;
+    });
+    observer.observe(screen.container, { childList: true, subtree: true });
+    watch.defer(() => observer.disconnect());
+    expect(viewer()).toBeNull();
+    await vi.waitFor(() => expect(editor()).not.toBeNull());
+    await settle();
+    expect(shownViewer).toBe(false);
+    await act(async () =>
+      reportNativeFailure("document", "The body is open.", nativeHostSnapshot().epoch),
+    );
+    await vi.waitFor(() => expect(viewer()).not.toBeNull());
+    expect(editor()).toBeNull();
+    expect(screen.container.textContent).toContain("The body is open.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(editor()).not.toBeNull());
+    expect(viewer()).toBeNull();
+  },
+);
 
 it("leaves a part SolidCraft has no script for in Studio's viewer", async () => {
   setup();

@@ -64,6 +64,10 @@ describe("one thing per run", () => {
       kind: "viewer",
       path: "parts/arm.step",
     });
+    // Only the copy was written again: the part it copies stays in front.
+    const open = (path: string) => path === "parts/arm.step";
+    expect(pickFollow(["parts/arm.stl"], cad, none, open)).toBeNull();
+    expect(pickFollow(["parts/arm.py", "parts/arm.3mf"], cad, none)).toBeNull();
     expect(pickFollow(["parts/arm.stl"], cad, none)).toEqual({
       kind: "viewer",
       path: "parts/arm.stl",

@@ -21,7 +21,7 @@ import { pluginEnvironment } from "~/state/plugins";
 import { useEnvironmentQuery } from "~/state/query";
 import type { TurnDiffSummary } from "~/types";
 import { pluginAppSurface } from "../plugins/pluginSurfaces";
-import { openPartTab } from "./partTabs";
+import { openPartTab, printedPart } from "./partTabs";
 import { openWhenFree } from "./solidcraft/readyView";
 import { shownView } from "./shownModels";
 import { useEngineeringSurfaces } from "./studioInterface";
@@ -48,9 +48,6 @@ const RESULT =
 
 /** Where SolidCraft keeps a part's drawings, beside its script: made or changed, its part opens. */
 const DRAWINGS = /\.solidcraft\.json$/i;
-
-/** A copy of a part for printing: never opens over the part it was made from. */
-const PRINT_COPY = /\.(?:stl|3mf)$/i;
 
 /** Whether a path can be the agent's work: not an instruction file, a tool folder (`.claude/`) or an environment. */
 function isWork(path: string): boolean {
@@ -107,13 +104,20 @@ export function pickFollow(
   paths: ReadonlyArray<string>,
   claimed: (path: string) => boolean,
   shown: (path: string) => boolean,
+  /** Whether a part has a tab already: a new copy of it for printing is no reason to leave it. */
+  open: (path: string) => boolean = () => false,
 ): FollowPick | null {
   let best: { readonly pick: FollowPick; readonly rank: number } | null = null;
   // What the run changed that is on screen already: nothing ranked no higher opens over it.
   let shownRank = 0;
   for (const changed of paths) {
     if (!isWork(changed)) continue;
-    if (PRINT_COPY.test(changed) && paths.includes(changed.replace(PRINT_COPY, ".step"))) continue;
+    const printed = printedPart(changed);
+    if (
+      printed !== null &&
+      (paths.includes(printed) || paths.includes(printed.replace(/step$/, "py")) || open(printed))
+    )
+      continue;
     const drawings = DRAWINGS.test(changed);
     const path = drawings ? changed.replace(DRAWINGS, ".step") : changed;
     let pick: FollowPick | null = null;
@@ -255,6 +259,12 @@ export function useDocumentFollow(input: {
           [...run.written, ...checkpoint.files.map((file) => file.path)],
           (path) => claimedByViewer(plugins, path),
           (path) => viewing !== null && (viewing === path || viewing.endsWith(`/${path}`)),
+          (path) =>
+            openPartTab(
+              selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef)
+                .surfaces,
+              path,
+            ) !== null,
         ),
       );
     }

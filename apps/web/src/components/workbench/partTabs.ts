@@ -129,6 +129,13 @@ export function openPartTab(
   return null;
 }
 
+/** A copy of a part for printing: never opens over the part it was made from. */
+const PRINT_COPY = /\.(?:stl|3mf)$/i;
+
+/** The STEP a print copy's part writes beside it, or null for any other file. */
+export const printedPart = (path: string) =>
+  PRINT_COPY.test(path) ? path.replace(PRINT_COPY, ".step") : null;
+
 /** As `openPartTab`, but only a tab showing the part under its other name (not the same file). */
 export function partnerTab(
   surfaces: ReadonlyArray<RightPanelSurface>,

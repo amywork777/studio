@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vite-plus/test";
-import { ScriptPart, type PartPort } from "./scriptPart";
+import { ScriptPart, ScriptProblem, type PartPort } from "./scriptPart";
 
 function fixture() {
   const writes: Record<string, unknown>[] = [];
@@ -97,6 +97,16 @@ function fixture() {
 }
 
 describe("SolidCraft script projection", () => {
+  it("tells a file with no script from a script that did not read and a service that did not answer", async () => {
+    const answer = (reply: unknown) =>
+      ScriptPart.open("/demo/plate.step", { ...fixture().port, post: async () => reply });
+    await expect(answer({ ok: false, reason: "no-script", error: "None" })).resolves.toBeNull();
+    await expect(answer({ ok: false, error: "line 4: invalid syntax" })).rejects.toThrow(
+      new ScriptProblem("line 4: invalid syntax"),
+    );
+    await expect(answer(null)).rejects.not.toBeInstanceOf(ScriptProblem);
+  });
+
   it("only acknowledges a cached revision when its source dependency hashes still match", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;

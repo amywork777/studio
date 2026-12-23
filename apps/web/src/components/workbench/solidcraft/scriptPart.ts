@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off globalTimers:off globalDate:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
+// @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
 import { nativeDelta, type NativeBindings } from "./projection";
 import { withScriptSolids } from "./solidText";
@@ -18,6 +18,8 @@ interface Size {
 interface Trace {
   ok: boolean;
   error?: string;
+  /** Why it was not read, where the service names it: "no-script" for a file with no part script. */
+  reason?: string;
   unchanged?: boolean;
   name: string;
   document: string;
@@ -73,6 +75,9 @@ export interface PartPort {
   exports?: (document: string, files: Record<string, string>) => Promise<void>;
   sync?: (payload: Record<string, unknown>, capture?: boolean) => Promise<unknown>;
 }
+
+/** The edit service answered, and the part's script is what stands in the way: asking again won't help. */
+export class ScriptProblem extends Error {}
 
 const route = "/api/v1/local/edit/";
 async function edit(port: PartPort, action: string, body: Record<string, unknown>) {
@@ -182,7 +187,10 @@ export class ScriptPart {
   }
 
   static async open(file: string, port: PartPort) {
-    const trace = await edit(port, "state", { file });
+    const trace = (await port.post(`${route}state`, { file })) as Trace | null;
+    if (trace === null) throw new Error("The CAD service did not answer.");
+    if (!trace.ok && trace.reason === "no-script") return null;
+    if (!trace.ok) throw new ScriptProblem(trace.error || "The part’s script could not be read.");
     if (!trace.document || !trace.files) return null;
     return new ScriptPart(file, port, trace);
   }

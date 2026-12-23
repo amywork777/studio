@@ -1,7 +1,7 @@
 import { snapshotCache } from "../workbench/solidcraft/nativeSnapshotCache";
 import { NativeRuntimeSlot } from "../workbench/solidcraft/NativeRuntimeSlot";
 import { registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
-import { initialScriptSource } from "../workbench/solidcraft/editorTarget";
+import { failureReason } from "../workbench/solidcraft/failureReason";
 import {
   nativeFailure,
   retryNative,
@@ -147,7 +147,7 @@ export interface PluginViewFrameProps {
   readonly nativeEditor?: boolean;
   readonly nativeLease?: number;
   /** The native editor itself did not open. */
-  readonly onUnavailable?: () => void;
+  readonly onUnavailable?: (reason: string) => void;
   readonly contextTarget?: PluginViewTarget | undefined;
   /** Sends text to the thread as the user, after the user approves it. */
   readonly onSendMessage?: ((text: string) => Promise<void>) | undefined;
@@ -214,7 +214,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     });
   }, []);
 
-  const unavailable = useStableCallback(() => props.onUnavailable?.());
+  const unavailable = useStableCallback((reason: string) => props.onUnavailable?.(reason));
   const argumentsKey = JSON.stringify(target.arguments);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment's server to run the view's tool once it is reached, again on a new target or Try again, dropping a superseded answer
   useEffect(() => {
@@ -239,8 +239,9 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       if (result._tag === "Success") {
         setLoaded({ _tag: "ready", document: result.value });
       } else if (!isAtomCommandInterrupted(result)) {
-        setLoaded({ _tag: "error", message: refusal(result).message });
-        unavailable();
+        const { message } = refusal(result);
+        setLoaded({ _tag: "error", message });
+        unavailable(message);
       }
     });
     return () => {
@@ -276,11 +277,14 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   const {
     part: opened,
     pending,
+    problem,
+    scripted,
+    retry: retryPart,
     owner: nativeOwner,
     setModel,
   } = useScriptPart(
     target,
-    props.editStateKey,
+    props.projectFolder,
     !props.nativeEditor && !props.scriptPart,
     add ? note : undefined,
     reached,
@@ -289,16 +293,16 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     props.front,
   );
   // SolidCraft is the only canvas of a part it can open. Studio's viewer stands in when it cannot.
-  const failure = useSyncExternalStore(subscribeNativeHost, () => nativeFailure(nativeOwner));
+  const hostFailure = useSyncExternalStore(subscribeNativeHost, () => nativeFailure(nativeOwner));
+  const failure = problem !== null ? (`document:${problem}` as const) : hostFailure;
   const part = failure === null ? opened : null;
   const nativePending = failure === null && pending;
   const nativeCovered = part !== null || nativePending;
-  const nativeOnly = nativeCovered && initialScriptSource(target) !== null;
 
   // The document becomes a frame: staged on desktop, inline elsewhere.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stages the document with the desktop bridge and releases the staged URL when the document changes or the frame unmounts
   useEffect(() => {
-    if (document_ === null || nativeOnly) {
+    if (document_ === null || nativeCovered) {
       // oxlint-disable-next-line react/set-state-in-effect -- A part SolidCraft shows gives up its staged viewer.
       setFrame(null);
       return;
@@ -330,7 +334,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       cancelled = true;
       if (staged !== null) void bridge.release(staged);
     };
-  }, [document_, nativeOnly, target.file]);
+  }, [document_, nativeCovered, target.file]);
 
   const simple = useSimpleView();
   // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
@@ -762,18 +766,25 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       data-workspace-focus-default=""
       className="relative flex min-h-0 flex-1 flex-col outline-none"
     >
-      {failure !== null && opened !== null && !closed ? (
+      {failure !== null && scripted && !closed ? (
         <div
           role="status"
           className="flex items-center justify-between gap-2 border-b px-3 py-1 text-muted-foreground text-xs"
         >
-          <span>
-            {failure === "runtime"
+          <span className="line-clamp-3 min-w-0 break-words">
+            {failure.startsWith("runtime:")
               ? "SolidCraft couldn’t start"
               : "SolidCraft couldn’t open this part"}
-            , so it is shown in Studio’s viewer.
+            , so it is shown in Studio’s viewer. {failureReason(failure)}
           </span>
-          <Button size="xs" variant="ghost-muted" onClick={() => retryNative(nativeOwner)}>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => {
+              retryNative(nativeOwner);
+              if (problem !== null) retryPart();
+            }}
+          >
             Try again
           </Button>
         </div>
@@ -795,12 +806,13 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         ) : (
           <Notice text={loaded.message} action={reload} actionLabel="Try again" />
         )
-      ) : frame === null ? (
+      ) : frame === null || nativeCovered ? (
         <div className="flex flex-1 items-center justify-center">
           <Spinner />
         </div>
       ) : (
-        <>
+        // The controls over the view stay clear of the notice above it.
+        <div className="relative flex min-h-0 flex-1 flex-col">
           {"srcdoc" in frame && !props.scriptPart && !props.nativeEditor ? (
             // Outside the desktop app a view has no origin of its own, so views that start
             // workers from blob: URLs (the CAD viewer does) fail to load their content.
@@ -812,7 +824,6 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             // The desktop locks a view's frame to its original staging origin.
             // A newly staged document needs its own browsing context.
             key={"src" in frame ? frame.src : "inline"}
-            inert={nativeCovered}
             ref={frameRef}
             aria-label={target.title}
             className="block min-h-0 w-full flex-1 border-0"
@@ -820,7 +831,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             sandbox={"src" in frame ? PLUGIN_VIEW_STAGED_SANDBOX : PLUGIN_VIEW_SRCDOC_SANDBOX}
             {...("src" in frame ? { src: frame.src } : { srcDoc: frame.srcdoc })}
           />
-          {!props.nativeEditor && !nativeCovered && (
+          {!props.nativeEditor && (
             <ViewerFrameControls
               key={`controls:${"src" in frame ? frame.src : "inline"}`}
               box={boxRef}
@@ -832,7 +843,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
               folder={props.projectFolder}
             />
           )}
-        </>
+        </div>
       )}
       {!closed && (part || nativePending) && !props.nativeEditor ? (
         <div className="absolute inset-0 z-10 flex flex-col bg-background">

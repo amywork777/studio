@@ -37,7 +37,7 @@ export function NativeRuntimeHost() {
       if (event.data?.studioNativeReleased === true) retryNativeSwitch();
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")
-        reportNativeFailure(failed, event.data.lease);
+        reportNativeFailure(failed, String(event.data.reason ?? ""), event.data.lease);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
@@ -237,7 +237,7 @@ export function NativeRuntimeHost() {
         nativeLease={state.epoch}
         contextTarget={source}
         front={shown}
-        onUnavailable={() => reportNativeFailure("runtime")}
+        onUnavailable={(reason) => reportNativeFailure("runtime", reason)}
       />
     </div>,
     document.body,

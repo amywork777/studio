@@ -11,6 +11,7 @@ import {
   reconcileNative,
   type ParameterReconciliation,
 } from "../../../../apps/web/src/components/workbench/solidcraft/reconcileNative";
+import { openingWatch, Unopenable } from "./opening";
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
 import { NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
@@ -357,20 +358,18 @@ function enqueue(operation: () => Promise<void>) {
     .then(() => (epoch === lease ? operation() : undefined))
     .catch((e) => {
       if (epoch !== lease) return;
-      error = String(e);
+      if (part) {
+        error = String(e);
+        window.parent.postMessage({ studioNativeReady: lease }, "*");
+      } else if (opening.failed(e, Date.now())) {
+        error = String(e);
+        window.parent.postMessage({ studioNativeFailed: "document", reason: error, lease }, "*");
+      } else console.warn("[SolidCraft] The part is not open yet", e);
       render();
-      reportOpen();
     });
   return pending;
 }
-
-/** Answers the host: the part is up, or Studio's own viewer should show it. */
-function reportOpen() {
-  window.parent.postMessage(
-    part ? { studioNativeReady: lease } : { studioNativeFailed: "document", lease },
-    "*",
-  );
-}
+const opening = openingWatch();
 
 function Editor() {
   const message = error || notice;
@@ -601,14 +600,18 @@ async function load(next: ScriptSnapshot, force = false) {
   const asked = part ? undefined : workspace.asked();
   const timing = (window.__solidcraftLoad ??= {});
   timing.importStart = performance.now();
-  const loaded = await sessions.load(
-    ownScope,
-    { ...next, design },
-    workspace.checkpoint(),
-    workspace.identity(),
-    () => epoch === lease && ownScope === scope,
-    force,
-  );
+  const loaded = await sessions
+    .load(
+      ownScope,
+      { ...next, design },
+      workspace.checkpoint(),
+      workspace.identity(),
+      () => epoch === lease && ownScope === scope,
+      force,
+    )
+    .catch((e) => {
+      throw new Unopenable(e instanceof Error ? e.message : String(e));
+    });
   if (epoch !== lease || ownScope !== scope) return;
   workspace.resume(loaded.workspace);
   baseline = loaded.baseline;
@@ -634,6 +637,7 @@ async function load(next: ScriptSnapshot, force = false) {
   if (toolsHidden) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;
   part = next;
+  opening.reset();
   failedNativeRevision = undefined;
   updateHeld = false;
   if (offer?.label === updateLabel) offer = undefined;
@@ -929,7 +933,8 @@ async function poll() {
       render();
     }
   });
-  setTimeout(poll, 650);
+  // A part that would not open is asked again, so one the agent then fixes comes up by itself.
+  setTimeout(poll, part || !error ? 650 : 5000);
 }
 
 async function boot() {
@@ -983,6 +988,7 @@ async function boot() {
     render();
     void enqueue(async () => {
       part = undefined;
+      opening.reset();
       parameterReconciliation = undefined;
       failedNativeRevision = undefined;
       workspace.reset();
@@ -1005,7 +1011,6 @@ async function boot() {
   });
   const timing = (window.__solidcraftLoad ??= {});
   timing.prepareStart = performance.now();
-  let preparationError: unknown;
   const [runtime, initial] = await Promise.all([
     start(bridge),
     bridge
@@ -1013,7 +1018,7 @@ async function boot() {
       .catch((e) => {
         if (context["studio/nativeLease"] !== lease)
           return { unchanged: true as const, rebuilding: true };
-        preparationError = e;
+        console.warn("[SolidCraft] The part is not open yet", e);
         return { unchanged: true as const };
       })
       .then((state) => {
@@ -1036,13 +1041,6 @@ async function boot() {
     3,
     persistentSnapshots(() => lease),
   );
-  if (preparationError !== undefined && context["studio/nativeLease"] === lease) {
-    error = String(preparationError);
-    notice = "";
-    busy = false;
-    render();
-    reportOpen();
-  }
   if (!initial.unchanged && context["studio/nativeLease"] === lease) {
     await enqueue(async () => {
       await load(initial);
@@ -1072,5 +1070,5 @@ async function boot() {
 void boot().catch((e) => {
   error = String(e);
   render();
-  window.parent.postMessage({ studioNativeFailed: "runtime" }, "*");
+  window.parent.postMessage({ studioNativeFailed: "runtime", reason: error }, "*");
 });
