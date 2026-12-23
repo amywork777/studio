@@ -43,6 +43,26 @@ const coarsePointer = () => matchMedia("(pointer: coarse)").matches;
 const position = (event) => [event.clientX, event.clientY];
 const passed = new WeakSet();
 
+/** The person's hand on the page. */
+export const hand = { pressed: false };
+let mounted;
+// Listened for before SolidCraft starts and notes every press for itself: it would take one that
+// turns the view for a press held still, and open Select Other.
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
+  window.addEventListener(
+    type,
+    (event) => {
+      hand.pressed = event.buttons > 0;
+      mounted?.[type](event);
+    },
+    { capture: true, passive: false },
+  );
+// Another view that opens in the middle of a drag takes the release with it, and parks this one.
+for (const type of ["blur", "resize"])
+  window.addEventListener(type, () => {
+    hand.pressed = false;
+  });
+
 /** A press or wheel made over the view that is the view's, handed on by what covers it. */
 export function passToView(event) {
   passed.add(event);
@@ -278,13 +298,6 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
       Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 3
     )
       return;
-    if (!gesture.moved && start.pointerType === "mouse") {
-      // SolidCraft notes the press before this can take it, and would open Select Other on a turn.
-      const { pointerType, buttons } = event;
-      canvas.dispatchEvent(
-        new PointerEvent("pointercancel", { bubbles: true, pointerId: -1, pointerType, buttons }),
-      );
-    }
     gesture.moved = true;
     controls._onPointerMove(event);
   }
@@ -306,6 +319,7 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
           pointerType: "mouse",
           pointerId: source.pointerId,
           button: source.button,
+          buttons: type === "pointerdown" ? source.buttons : 0,
           shiftKey: source.shiftKey,
           metaKey: source.metaKey,
           ctrlKey: source.ctrlKey,
@@ -460,10 +474,13 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
       passive: false,
       signal: events.signal,
     });
-  listen("pointerdown", press);
-  listen("pointermove", move);
-  listen("pointerup", onRelease);
-  listen("pointercancel", onCancel);
+  const pointer = {
+    pointerdown: press,
+    pointermove: move,
+    pointerup: onRelease,
+    pointercancel: onCancel,
+  };
+  mounted = pointer;
   listen("blur", blur);
   listen("wheel", wheel);
   const handleTouch = (event) => {
@@ -520,6 +537,7 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
     },
     dispose() {
       events.abort();
+      if (mounted === pointer) mounted = undefined;
       cancelAnimationFrame(cameraFrame);
       dirty = false;
       rect = undefined;

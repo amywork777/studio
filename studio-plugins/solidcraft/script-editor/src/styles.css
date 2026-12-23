@@ -817,6 +817,10 @@ section[aria-busy="true"]::after {
   overflow: hidden;
   pointer-events: none;
 }
+/* SolidCraft's 250px tree is over the model, and so over a size's lines. */
+.quick-edit[data-beside] > svg {
+  clip-path: inset(0 0 0 250px);
+}
 .quick-edit > svg {
   position: absolute;
   width: 100%;

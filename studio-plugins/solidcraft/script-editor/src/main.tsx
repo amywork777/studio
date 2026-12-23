@@ -26,6 +26,7 @@ import {
   setNativeViewerControls,
   type MarkupHandle,
 } from "./nativeViewCube.jsx";
+import { hand } from "./nativeViewportCamera.js";
 import { ChangeBar } from "./ChangeBar";
 import { PlayBar } from "./PlayBar.jsx";
 import { Player } from "./player";
@@ -125,7 +126,6 @@ let waiting = false;
 /** What was last found not to fit together: the rebuilt part and the person's own edit. */
 let blocked: { part: ScriptSnapshot; edit: string } | undefined;
 let reading: Promise<unknown> = Promise.resolve();
-let pressed = false;
 /** The canvas changed size while a sheet covered the model, so the model is framed for the old one. */
 let modelNeedsFit = false;
 const finishFirst = "Finish or cancel the command first";
@@ -194,11 +194,6 @@ for (const type of ["pointerup", "keyup"])
       }, 60),
     true,
   );
-
-for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
-  window.addEventListener(type, (event) => (pressed = (event as PointerEvent).buttons > 0), true);
-// Another view that opens in the middle of a drag takes the release with it, and parks this one.
-for (const type of ["blur", "resize"]) window.addEventListener(type, () => (pressed = false));
 
 async function inspectNativeTools() {
   const current = compactWorkspace;
@@ -483,6 +478,7 @@ function Editor() {
   const requirements = part?.native?.requirements ?? [];
   const overModel = !busy && part && compactWorkspace !== "drawing";
   const narrow = compactAvailable && presentation === "narrow";
+  const covered = panelOpen || menuOpen || previewing;
   const showCompact = part && narrow && !nativeSketchRibbon && !toolsHidden && !previewing;
   return (
     <>
@@ -592,20 +588,21 @@ function Editor() {
               }}
             />
           )}
-        {overModel && !previewing && !away && compactWorkspace !== "rendering" && (
+        {overModel && !covered && !away && compactWorkspace !== "rendering" && (
           <QuickEdit
             key={`sizes:${lease}`}
             ref={sizes}
             app={app}
             native={part!.native}
             change={changeSize}
+            beside={treeShown && hasTree()}
           />
         )}
         {overModel && <PlayBar player={player} raised={failedNativeRevision !== undefined} />}
         {part && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
             beside={narrow && treeShown && hasTree()}
-            covered={panelOpen || menuOpen || previewing}
+            covered={covered}
             key={`change:${lease}`}
             path={part.file}
             chips={chips()}
@@ -1058,7 +1055,7 @@ let pictured = "";
 let viewed = "";
 /** Keeps a picture of the view once it is still, for Studio to show the next time this part opens. */
 async function keepPicture() {
-  if (pressed || behind || away || previewing || look || document.hidden) return;
+  if (hand.pressed || behind || away || previewing || look || document.hidden) return;
   const [camera, { revision }] = await Promise.all([
     app.request("ui.camera"),
     app.request<Revision>("document.revision"),
@@ -1202,7 +1199,7 @@ async function takeUpdate() {
     waiting = editing;
     render();
   }
-  if (editing || pressed) return;
+  if (editing || hand.pressed) return;
   const live = await app.request<Revision>("document.revision");
   if (live.document_id !== baseline.document_id) return;
   const edit = `${live.document_id}:${live.revision}`;
@@ -1374,7 +1371,8 @@ async function poll() {
     if (part && !busy) await followScript();
   } else await enqueue(openPart);
   // A part that would not open is asked again, so one the agent then fixes comes up by itself.
-  setTimeout(poll, part || !error ? 650 : 5000);
+  const dragging = incoming && hand.pressed;
+  setTimeout(poll, dragging ? 100 : part || !error ? 650 : 5000);
 }
 
 async function boot() {

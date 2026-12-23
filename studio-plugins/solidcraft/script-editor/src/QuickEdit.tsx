@@ -25,6 +25,8 @@ interface Shown {
   readonly key: string;
   readonly sizes: readonly Size[];
 }
+/** How far SolidCraft's Browser reaches over the model. */
+const TREE = 250;
 const nothing: Shown = { key: "", sizes: [] };
 
 /** The sizes of what is picked, on the model. Click one and type to change it, as in SolidWorks. */
@@ -32,11 +34,14 @@ export function QuickEdit({
   app,
   native,
   change,
+  beside,
   ref,
 }: {
   app: SolidCraft;
   native: ScriptSnapshot["native"];
   change: (param: string, value: string) => Promise<void>;
+  /** The Browser covers the left of the model. */
+  beside: boolean;
   ref: Ref<QuickEditHandle>;
 }) {
   const [shown, setShown] = useState(nothing);
@@ -142,7 +147,7 @@ export function QuickEdit({
     const anchor = screen[next++];
     const lines = size.lines.map(() => [screen[next++], screen[next++]] as const);
     if (!anchor) return [];
-    const at: Point = [anchor[0], anchor[1]];
+    const at: Point = [beside ? Math.max(anchor[0], TREE + 26) : anchor[0], anchor[1]];
     while (labels.some(([x, y]) => Math.abs(x - at[0]) < 48 && Math.abs(y - at[1]) < 24))
       at[1] += 26;
     labels.push(at);
@@ -150,7 +155,7 @@ export function QuickEdit({
   });
   if (!placed.length) return null;
   return (
-    <div className="quick-edit" role="group" aria-label="Sizes">
+    <div className="quick-edit" role="group" aria-label="Sizes" data-beside={beside || undefined}>
       <svg aria-hidden="true">
         {placed.map(({ size, lines }) => (
           <path
