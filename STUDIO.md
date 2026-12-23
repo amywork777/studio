@@ -835,6 +835,10 @@ as they were.
   are on the viewer's own strip at the top centre of the view, in SolidCraft too, where Draw is the
   viewer's drawing tools (`script-editor/src/ToolStrip.jsx`, `Markup.jsx`). The row above the view
   holds only the tools of that kind of file, and Search commands at its right end.
+  The canvas stays in use while the script rebuilds the part. The new design is worked out in a
+  second copy of SolidCraft in a worker (`script-editor/src/evaluator.ts`) and takes the old one's
+  place between edits. An edit made meanwhile is joined to it (`mergeNative.ts`); where the two
+  changed the same thing, both are kept and the person chooses.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its

@@ -2,8 +2,11 @@
 import { raceStartupFrames } from "../../../../apps/web/src/components/workbench/solidcraft/startupFrames";
 import { editorLaunchUrl } from "../../../../apps/web/src/components/workbench/solidcraft/runtimeLaunch";
 import type { Bridge } from "../../editor/src/bridge";
+import { evaluator } from "./evaluator";
 
 export interface SolidCraft {
+  /** Works a design out away from the page's thread. Older installed runtimes have no such call. */
+  evaluate?: ReturnType<typeof evaluator>;
   toolbarIcon?(name: string, dark: boolean, size: number): Uint8Array;
   finishStartupFrames?(): void;
   beginNativeLoad?(): void;
@@ -96,8 +99,9 @@ export async function start(bridge: Bridge): Promise<SolidCraft> {
   timing.glueReady = performance.now();
   const url = URL.createObjectURL(glue);
   let toolbarIcon: SolidCraft["toolbarIcon"];
+  let evaluate: SolidCraft["evaluate"];
   try {
-    const { default: init, studio_toolbar_icon } = await import(url);
+    const { default: init, studio_toolbar_icon, studio_evaluate } = await import(url);
     toolbarIcon = studio_toolbar_icon;
     timing.wasmInitStart = performance.now();
     const response = installed
@@ -113,6 +117,7 @@ export async function start(bridge: Bridge): Promise<SolidCraft> {
     // Module instances cannot be stored in IndexedDB or sent across this sandbox.
     const compiled = await WebAssembly.compileStreaming(response);
     timing.wasmCompileEnd = performance.now();
+    if (studio_evaluate) evaluate = evaluator(await glue.text(), compiled);
     stopFrameRace = raceStartupFrames(window);
     try {
       await init({ module_or_path: compiled });
@@ -143,6 +148,7 @@ export async function start(bridge: Bridge): Promise<SolidCraft> {
   const native = window.solidcraft;
   return {
     ...(toolbarIcon ? { toolbarIcon } : {}),
+    ...(evaluate ? { evaluate } : {}),
     beginNativeLoad() {
       stopFrameRace = raceStartupFrames(window);
     },

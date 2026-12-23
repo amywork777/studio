@@ -26,6 +26,8 @@ interface Entry<S, W> {
   baseline: NativeBaseline;
   workspace: W;
   workspaceKey: string;
+  /** Opened from its evaluated copy, so that copy is already kept. */
+  kept?: boolean;
 }
 export function sameSourceFiles(left: Record<string, string>, right: Record<string, string>) {
   const keys = Object.keys(left);
@@ -36,12 +38,31 @@ export function sameSourceFiles(left: Record<string, string>, right: Record<stri
 export class NativeSessions<S extends NativeSessionSnapshot, W> {
   private entries = new Map<string, Entry<S, W>>();
   private active: string | undefined;
+  private prepared: { key: string; snapshot: EvaluatedSnapshot } | undefined;
   persistentHits = 0;
   constructor(
     private port: NativeSessionPort,
     private limit = 3,
     private persistent?: PersistentSnapshots,
+    /** Works a design out without holding the window up. */
+    private evaluate?: (design: {
+      source_key: string;
+      text: string;
+      name: string;
+    }) => Promise<EvaluatedSnapshot>,
   ) {}
+  /** Works a part out ahead of `load`, while the one on screen stays in use. */
+  async prepare(scope: string, snapshot: S, workspaceKey: string) {
+    if (!this.evaluate || !snapshot.design) return;
+    const key = await this.persistent?.key(scope, snapshot, workspaceKey);
+    if (!key || this.prepared?.key === key) return;
+    const kept = await this.persistent?.get(key).catch(() => null);
+    const made =
+      kept ??
+      (await this.evaluate({ source_key: key, text: snapshot.design, name: snapshot.name }));
+    this.prepared = { key, snapshot: made };
+    if (!kept) void this.persistent?.put(key, made).catch(() => {});
+  }
   private key(scope: string, snapshot: S) {
     return JSON.stringify([scope, snapshot.path]);
   }
@@ -83,7 +104,7 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
   /** Called after the viewport camera and visible-ready handshake finish. */
   flushSnapshot(current: () => boolean) {
     const entry = this.active ? this.entries.get(this.active) : undefined;
-    if (entry)
+    if (entry && !entry.kept)
       this.persist(entry, () => current() && this.entries.get(this.active ?? "") === entry);
   }
   /** Called only after the source/workspace write barrier acknowledges this exact native revision. */
@@ -96,11 +117,20 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       baseline,
       workspace,
       workspaceKey,
+      kept: false,
     });
     this.persist(
       entry,
       () => this.entries.get(this.active ?? "") === entry && entry.baseline === baseline,
     );
+  }
+  /** The script holds the open model at this revision and has moved past it. */
+  async supersede(baseline: NativeBaseline) {
+    const entry = this.active ? this.entries.get(this.active) : undefined;
+    if (!entry || entry.baseline.document_id !== baseline.document_id) return;
+    await this.port.request("document.saved", { revision: baseline.revision });
+    // Edits made since it was opened are in it, so it no longer stands for the files it came from.
+    Object.assign(entry, { snapshot: { ...entry.snapshot, sourceFiles: {} }, baseline });
   }
   async load(
     scope: string,
@@ -162,12 +192,17 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       }
       assertCurrent();
       let imported: { errors: number } | undefined;
-      const persistentKey = !force
-        ? await this.persistent?.key(scope, snapshot, workspaceKey).catch(() => null)
-        : null;
+      let kept = false;
+      const persistentKey =
+        !force || this.prepared
+          ? await this.persistent?.key(scope, snapshot, workspaceKey).catch(() => null)
+          : null;
       assertCurrent();
       if (persistentKey) {
-        const saved = await this.persistent?.get(persistentKey).catch(() => null);
+        const prepared = this.prepared?.key === persistentKey ? this.prepared.snapshot : undefined;
+        this.prepared = undefined;
+        const saved =
+          prepared ?? (force ? null : await this.persistent?.get(persistentKey).catch(() => null));
         assertCurrent();
         if (saved) {
           try {
@@ -180,7 +215,10 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
             opened = (await this.port.request<{ document_id: string }>("document.revision"))
               .document_id;
             if (imported.errors) imported = undefined;
-            else this.persistentHits++;
+            else {
+              kept = true;
+              if (!prepared) this.persistentHits++;
+            }
           } catch {
             imported = undefined;
             /* Incompatible or damaged geometry always falls back to the authoritative design. */
@@ -198,7 +236,7 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       const baseline = await this.port.request<NativeBaseline>("document.export");
       await this.port.request("document.saved", { revision: baseline.revision });
       assertCurrent();
-      const entry = { scope, snapshot, baseline, workspace, workspaceKey };
+      const entry = { scope, snapshot, baseline, workspace, workspaceKey, kept };
       if (cached) {
         // Asked for by the person, who gives up an edit the script never got.
         await this.close(cached.baseline.document_id, baseline.document_id, force);

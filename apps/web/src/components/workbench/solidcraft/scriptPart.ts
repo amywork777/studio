@@ -46,6 +46,7 @@ interface Trace {
     rows: string[];
     sketch?: { label: string; plane: string } | null;
   }[];
+  partBuilding?: boolean;
   building?: { scripts: string[]; done: number; error: string | null; documents: string[] };
   change?: { name: string; from: string; to: string; file: string; line: number };
 }
@@ -155,8 +156,12 @@ export type ScriptSnapshot = ReturnType<typeof snapshot>;
 // A frame owns one projection. Only Text2CAD ever writes the project, using the hashes read with the value.
 export class ScriptPart {
   private trace: Trace;
+  /** The reading of the script that the model on screen was made from. */
+  private shown: Trace;
   private revision = 1;
   private loading = false;
+  /** The script did not read the last time it was asked for. */
+  private unread = false;
   private rebuilding = false;
   private dirty = true;
   private nativeSynced = false;
@@ -174,7 +179,7 @@ export class ScriptPart {
     private port: PartPort,
     trace: Trace,
   ) {
-    this.trace = trace;
+    this.trace = this.shown = trace;
   }
 
   get document() {
@@ -196,20 +201,20 @@ export class ScriptPart {
   }
 
   async call(name: string, args: Record<string, unknown>) {
+    // The model on screen stays in use while the script is read, so these never wait for it.
+    if (name === "editor_sync" || name === "editor_capture_reply")
+      return (await this.port.sync?.(args, name === "editor_capture_reply")) ?? {};
+    if (name === "editor_selection" || name === "editor_source_selection")
+      return await this.port.solid(
+        name === "editor_selection" ? "part_native_selection" : "part_source_selection",
+        { ...args, document: this.shown.document, trace: this.shown },
+      );
     if (this.loading) {
       if (name === "editor_state") return { unchanged: true, rebuilding: this.rebuilding };
       throw new Error("The part is updating. Try again.");
     }
     this.loading = true;
     try {
-      if (name === "editor_sync" || name === "editor_capture_reply")
-        return (await this.port.sync?.(args, name === "editor_capture_reply")) ?? {};
-      if (name === "editor_selection" || name === "editor_source_selection") {
-        return await this.port.solid(
-          name === "editor_selection" ? "part_native_selection" : "part_source_selection",
-          { ...args, document: this.trace.document, trace: this.trace },
-        );
-      }
       if (name === "editor_workspace_state" || name === "editor_workspace_save") {
         return await this.port.solid(
           name === "editor_workspace_state" ? "part_workspace_state" : "part_workspace_save",
@@ -354,7 +359,7 @@ export class ScriptPart {
     } catch (error) {
       console.warn("Native undo transaction unavailable", error);
     }
-    this.trace = reply;
+    this.trace = this.shown = reply;
     this.revision++;
     if (rebuilds) {
       this.dirty = this.rebuilding = true;
@@ -443,6 +448,13 @@ export class ScriptPart {
     }
   }
 
+  /** Whether this part is still building. The parts that use it build after it, and nobody waits for them. */
+  private async pending(build: Trace["building"]) {
+    if (!build || build.done >= build.scripts.length) return false;
+    if (!build.documents.includes(this.trace.document)) return false;
+    return (await edit(this.port, "state", { file: this.file, probe: true })).partBuilding === true;
+  }
+
   private async refresh(args: Record<string, unknown>) {
     const { file, port } = this;
     if (
@@ -450,7 +462,10 @@ export class ScriptPart {
       !sameSourceFiles(args.sourceFiles as Record<string, string>, this.trace.files)
     )
       args = { ...args, revision: undefined };
-    const read = await edit(port, "state", { file, files: this.trace.files });
+    const read = await edit(port, "state", { file, files: this.trace.files }).catch((error) => {
+      this.unread = true;
+      throw error;
+    });
     if (read.unchanged) {
       try {
         await this.updateExports(read);
@@ -465,10 +480,14 @@ export class ScriptPart {
       }
     }
     let build = read.building;
+    // A build that ran while the script did not read says nothing about the one that does.
+    if (this.unread && this.rebuilding && read.unchanged)
+      build = (await edit(port, "change", { file, build: true })).building;
+    this.unread = false;
     if (!read.unchanged) {
-      if (!build?.documents.includes(read.document) || build.done >= build.scripts.length) {
+      // A build already running for an earlier change read an earlier script.
+      if (this.rebuilding || !(await this.pending(build)))
         build = (await edit(port, "change", { file, build: true })).building;
-      }
       this.nativeSynced = false;
       this.exportWanted = this.exportStarted = this.exportCompleted = this.exportFilesCompleted = 0;
       // Keep an older asynchronous writer as a barrier. Its hash check may reject
@@ -478,16 +497,13 @@ export class ScriptPart {
       this.dirty = true;
       this.rebuilding = true;
     }
-    if (
-      !this.nativeSynced &&
-      build?.documents.includes(this.trace.document) &&
-      build.done < build.scripts.length
-    ) {
-      this.rebuilding = true;
-      this.dirty = true;
+    if (this.rebuilding || !this.nativeSynced) {
+      if (await this.pending(build)) {
+        this.rebuilding = this.dirty = true;
+        return { unchanged: true, rebuilding: true };
+      }
     }
     if (this.rebuilding) {
-      if (build && build.done < build.scripts.length) return { unchanged: true, rebuilding: true };
       if (build?.error) throw new Error(build.error);
       this.rebuilding = false;
       // Agent edits and version restores already rebuilt the source document. Reuse
@@ -515,6 +531,7 @@ export class ScriptPart {
       return { unchanged: true, rebuilding: true };
     }
     this.dirty = false;
+    this.shown = this.trace;
     this.bindings = result.native ?? { parameters: {} };
     this.design = result.design;
     return snapshot(

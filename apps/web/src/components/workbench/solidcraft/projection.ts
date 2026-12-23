@@ -64,7 +64,7 @@ export type NativeDelta =
   | { kind: "structural"; types: string[] };
 
 // Ignore rendering and solver caches, but never ignore a feature's editable definition.
-function semantic(value: unknown): unknown {
+export function semantic(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(semantic);
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(

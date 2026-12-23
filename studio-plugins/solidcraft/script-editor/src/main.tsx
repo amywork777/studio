@@ -11,7 +11,13 @@ import {
   reconcileNative,
   type ParameterReconciliation,
 } from "../../../../apps/web/src/components/workbench/solidcraft/reconcileNative";
-import { openingWatch, Unopenable } from "./opening";
+import {
+  mergeNative,
+  type NativeMerge,
+  sameModel,
+  scriptBaseline,
+} from "../../../../apps/web/src/components/workbench/solidcraft/mergeNative";
+import { openingWatch, Unopenable, whyNotBuilt } from "./opening";
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
 import {
@@ -38,7 +44,6 @@ const bridge = createBridge();
 const workspace = new Workspace(bridge);
 const studio = new StudioContext(bridge);
 const root = createRoot(document.getElementById("root")!);
-const updateLabel = "Updated part ready";
 type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean; revision?: number };
 type Revision = { document_id: string; revision: number };
 let part: ScriptSnapshot | undefined;
@@ -94,8 +99,16 @@ let choseThisTurn = false;
 let because: string | undefined;
 /** Something the agent finished that waits for the person instead of interrupting them. */
 let offer: { label: string; workspace?: CompactWorkspace; show: () => Promise<void> } | undefined;
-/** The script changed while a command or sketch was open. */
-let updateHeld = false;
+/** The model on screen is older than the script, which is still building or did not build. */
+let behind = false;
+/** The rebuilt part, until it takes the place of the one on screen. */
+let incoming: ScriptSnapshot | undefined;
+/** The rebuilt part waits for the person to finish what they are doing. */
+let waiting = false;
+/** What was last found not to fit together: the rebuilt part and the person's own edit. */
+let blocked: { part: ScriptSnapshot; edit: string } | undefined;
+let reading: Promise<unknown> = Promise.resolve();
+let pressed = false;
 /** The canvas changed size while a sheet covered the model, so the model is framed for the old one. */
 let modelNeedsFit = false;
 const finishFirst = "Finish or cancel the command first";
@@ -163,6 +176,9 @@ for (const type of ["pointerup", "keyup"])
       }, 60),
     true,
   );
+
+for (const type of ["pointerdown", "pointerup", "pointercancel"])
+  window.addEventListener(type, (event) => (pressed = (event as PointerEvent).buttons > 0), true);
 
 async function inspectNativeTools() {
   const current = compactWorkspace;
@@ -556,8 +572,17 @@ function Editor() {
             }
           />
         )}
+        {behind && !busy && !error && !offer && (
+          <div className="ready-chip updating" role="status">
+            {waiting ? "Updated part ready. Finish this edit to see it" : "Updating"}
+          </div>
+        )}
         {offer && !busy && (
-          <div className="ready-chip" role="status">
+          <div
+            className="ready-chip"
+            data-raised={failedNativeRevision !== undefined || undefined}
+            role="status"
+          >
             <span>{offer.label}</span>
             <button type="button" onClick={showOffer}>
               Show
@@ -583,13 +608,10 @@ function Editor() {
               <button
                 onClick={() =>
                   void enqueue(async () => {
-                    busy = true;
-                    render();
+                    await reading.catch(() => {});
                     const next = await bridge.call<State>("editor_state", { force: true });
-                    if (!next.unchanged) await load(next, true);
-                    busy = false;
-                    error = notice = "";
-                    render();
+                    if (!next.unchanged) await replace(next, true);
+                    settle();
                   })
                 }
               >
@@ -711,8 +733,6 @@ async function load(next: ScriptSnapshot, force = false) {
   part = next;
   opening.reset();
   failedNativeRevision = undefined;
-  updateHeld = false;
-  if (offer?.label === updateLabel) offer = undefined;
   timing.importEnd = performance.now();
   timing.nativeSessionHit = loaded.hit ? 1 : 0;
   timing.nativeSnapshotHits = sessions.persistentHits;
@@ -793,7 +813,8 @@ async function checkNative(current: ScriptSnapshot) {
     return;
   }
   const key = `${revision.document_id}:${revision.revision}`;
-  if (key === failedNativeRevision) return;
+  // Until the script's own change is on screen, the person's waits to be joined with it.
+  if (behind || key === failedNativeRevision) return;
   const editing = await editInProgress();
   if (!owns()) return;
   if (editing) return;
@@ -900,8 +921,14 @@ window.addEventListener("message", (event: MessageEvent) => {
     try {
       requireOwnership();
       leaving = false;
+      await reading.catch(() => {});
+      requireOwnership();
       if (part && busy) throw new Error("Wait for the script update to finish before sending.");
-      if (part) {
+      if (part && behind) {
+        if (await unsyncedEdit())
+          throw new Error("Your last edit joins the script when this update finishes. Then send.");
+        requireOwnership();
+      } else if (part) {
         const editing = await editInProgress();
         requireOwnership();
         if (editing) throw new Error(editing);
@@ -949,76 +976,296 @@ async function uncover() {
   delete document.documentElement.dataset.covered;
 }
 
-async function poll() {
-  await enqueue(async () => {
-    const epoch = lease;
-    const ownScope = scope;
-    const owns = () => epoch === lease && ownScope === scope;
-    let editing = false;
-    if (part && !busy) {
-      editing = await inspectNativeTools();
-      if (notice === finishFirst && !editing && !(await editInProgress())) {
-        notice = "";
-        render();
-      }
-      await checkNative(part);
-      if (!owns()) return;
-      if (leaving && !failedNativeRevision && !(await editInProgress())) release();
-      try {
-        await studio.sync(app, part, busy || editing, (next) => {
-          if (JSON.stringify(next) === JSON.stringify(picks)) return;
-          if (next?.key !== picks?.key) dropped = new Set();
-          picks = next;
-          render();
-        });
-      } catch (e) {
-        console.warn("[SolidCraft] Studio context sync failed", e);
-      }
-      if (!owns()) return;
+/** Only in an animation frame: the canvas keeps nothing between frames. */
+function copyCanvas() {
+  const canvas = document.getElementById("solidcraft_canvas") as HTMLCanvasElement;
+  const picture = document.createElement("canvas");
+  picture.width = canvas.width;
+  picture.height = canvas.height;
+  picture.getContext("2d")!.drawImage(canvas, 0, 0);
+  return picture;
+}
+
+const still = () =>
+  new Promise<HTMLCanvasElement>((resolve) =>
+    requestAnimationFrame(() => {
+      const picture = copyCanvas();
+      picture.className = "still";
+      document.getElementById("solidcraft_canvas")!.after(picture);
+      resolve(picture);
+    }),
+  );
+
+/** Puts a rebuilt part where the last one was: same view, same sheet, same picks, and no blank frame. */
+async function replace(next: ScriptSnapshot, force: boolean) {
+  const picture = await still();
+  try {
+    const { items } = await app.request<{ items: { type?: string; point?: number[] }[] }>(
+      "engine.execute",
+      { command: "selection.get", params: { detail: true } },
+    );
+    await load(next, force);
+    if (items.length && items.every(({ point }) => point))
+      await app
+        .request("engine.execute", { command: "select.set", params: { items } })
+        .catch(() => {});
+    await app.request("document.revision");
+    await frame();
+    await frame();
+  } finally {
+    picture.remove();
+  }
+}
+
+function settle() {
+  behind = waiting = false;
+  if (blocked) offer = undefined;
+  incoming = blocked = undefined;
+  error = notice = "";
+  setUnsaved(undefined);
+  render();
+}
+
+/** Whether showing this design makes SolidCraft work the model out again. */
+function changesModel(design: string) {
+  const merge = mergeNative(baseline.text, baseline.text, design);
+  return merge.kind !== "sizes" || (Boolean(app.evaluate) && merge.sizes.parameters.length > 0);
+}
+
+/** The rebuilt part and the person's edit don't fit together, so the person chooses. */
+function holdUpdate(next: ScriptSnapshot, edit: string) {
+  blocked = { part: next, edit };
+  setUnsaved(edit);
+  offer = {
+    label: "Updated part ready",
+    show: async () => {
+      await replace(next, true);
+      settle();
+    },
+  };
+  render();
+}
+
+/** Turns the model on screen into the script's by its sizes, which keeps the view, the picks and undo. */
+async function resize(
+  next: ScriptSnapshot,
+  live: Revision,
+  merge: Extract<NativeMerge, { kind: "sizes" }>,
+  mine: string,
+) {
+  const before = workspace.checkpoint();
+  await workspace.restore(next.design!);
+  // A sheet the agent changed is not in the model on screen.
+  if (workspace.checkpoint().saved !== before.saved) return false;
+  const { parameters } = merge.sizes;
+  let now = { ...live, text: mine };
+  if (parameters.length) {
+    const applied = await app
+      .request<{ applied: boolean } & typeof baseline>("document.parameters.reconcile", {
+        ...live,
+        parameters,
+      })
+      .catch(() => undefined);
+    if (!applied?.applied) return false;
+    now = { document_id: live.document_id, revision: applied.revision, text: applied.text };
+  }
+  if (!sameModel(now.text, next.design!, merge.touched)) {
+    if (parameters.length) {
+      await app.request("engine.execute", { command: "edit.undo", params: {} });
+      const undone = await app.request<Revision>("document.revision");
+      if (live.revision === baseline.revision) baseline = { ...baseline, ...undone };
     }
-    // An update that arrived mid-edit waits for the edit, and for the person if it has unsaved work.
-    if (updateHeld && (editing || (await unsyncedEdit()))) return;
-    const next = await readPart();
-    if (!owns()) return;
-    if (part && editing && next.unchanged && next.rebuilding) return;
-    if (part && !next.unchanged && (editing || (await unsyncedEdit()))) {
-      if (!owns()) return;
-      updateHeld = true;
-      offer = {
-        label: updateLabel,
-        show: async () => {
-          const latest = await bridge.call<State>("editor_state", { force: true });
-          if (!latest.unchanged) await load(latest, true);
-        },
-      };
-      render();
+    return false;
+  }
+  part = next;
+  if (live.revision === baseline.revision) {
+    baseline = now;
+    await sessions.acknowledge(next, baseline, workspace.checkpoint(), workspace.identity());
+  } else
+    baseline = { ...baseline, revision: -1, text: scriptBaseline(baseline.text, next.design!) };
+  return true;
+}
+
+/** The script changed again after this update was read, so a newer one is on its way. */
+const movedOn = (problem: unknown) => String(problem).includes("The source changed before");
+
+/** Brings the rebuilt part to the screen between the person's edits, and theirs into it. */
+async function takeUpdate() {
+  const next = incoming;
+  if (!next?.design || !part) return;
+  const busyHand = pressed || (await inspectNativeTools()) || Boolean(await editInProgress());
+  if (busyHand !== waiting) {
+    waiting = busyHand;
+    render();
+  }
+  if (busyHand) return;
+  const live = await app.request<Revision>("document.revision");
+  if (live.document_id !== baseline.document_id) return;
+  const edit = `${live.document_id}:${live.revision}`;
+  if (blocked?.part === next && blocked.edit === edit) return;
+  const edited = live.revision !== baseline.revision;
+  const mine = edited
+    ? (await app.request<typeof baseline>("document.export")).text
+    : baseline.text;
+  // Without an edit of the person's to keep, the copy worked out in the worker is quicker to show.
+  const inPlace = edited || !changesModel(next.design);
+  const merge = mergeNative(baseline.text, mine, next.design, inPlace);
+  if (merge.kind === "conflict") return holdUpdate(next, edit);
+  try {
+    if (merge.kind !== "sizes" || !(await resize(next, live, merge, mine))) {
+      const fitted =
+        merge.kind === "sizes" ? mergeNative(baseline.text, mine, next.design, false) : merge;
+      if (fitted.kind === "conflict") return holdUpdate(next, edit);
+      if (!edited) await sessions.supersede(baseline);
+      await replace(next, edited);
+      const sizes = fitted.kind === "model" ? fitted.sizes.parameters : [];
+      if (sizes.length)
+        await app.request("document.parameters.reconcile", {
+          document_id: baseline.document_id,
+          revision: baseline.revision,
+          parameters: sizes,
+        });
+    }
+  } catch (problem) {
+    if (movedOn(problem)) {
+      incoming = undefined;
       return;
     }
+    blocked = { part: next, edit };
+    throw problem;
+  }
+  settle();
+  await checkNative(part);
+}
+
+/** Reads the script beside the model on screen, which stays in use throughout. */
+async function followScript() {
+  const epoch = lease;
+  const ownScope = scope;
+  const owns = () => epoch === lease && ownScope === scope;
+  const current = incoming ?? part!;
+  let next: State;
+  try {
+    const answer = bridge.call<State>("editor_state", {
+      revision: current.revision,
+      sourceFiles: current.sourceFiles,
+    });
+    reading = answer;
+    next = await answer;
+  } catch (problem) {
     if (!owns()) return;
-    if (!next.unchanged) {
-      busy = true;
-      render();
-      await load(next);
-      if (!owns()) return;
-      busy = false;
-      error = notice = "";
-      render();
-      (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
-    } else if (!next.rebuilding && part && !busy && checkAgentWork) {
-      checkAgentWork = false;
+    behind = true;
+    error = `The script didn’t build, so this is the last model that did. ${whyNotBuilt(problem)}`;
+    render();
+    return;
+  }
+  if (!owns()) return;
+  if (next.unchanged && next.rebuilding) {
+    if (behind && !error && !incoming) return;
+    behind = true;
+    incoming = undefined;
+    waiting = false;
+    error = "";
+    render();
+    return;
+  }
+  if (!next.unchanged) {
+    behind = true;
+    error = "";
+    render();
+    if (next.design && changesModel(next.design)) {
       try {
-        const landing = await workspace.agentWork();
+        const before = workspace.checkpoint();
+        const design = await workspace.restore(next.design);
+        const identity = workspace.identity();
+        workspace.resume(before);
         if (!owns()) return;
-        if (landing) await land(landing, editing || (await unsyncedEdit()));
+        await sessions.prepare(ownScope, { ...next, design }, identity);
       } catch (e) {
-        console.warn("[SolidCraft] Agent work could not be shown", e);
+        if (movedOn(e)) return;
+        console.warn("[SolidCraft] The update is worked out on the page instead", e);
       }
-    } else if (next.rebuilding) {
-      busy = true;
-      notice = "Rebuilding from script…";
-      render();
+      if (!owns()) return;
+    }
+    incoming = next;
+  }
+  if (incoming) {
+    await enqueue(takeUpdate);
+    return;
+  }
+  if (behind) settle();
+  if (!checkAgentWork) return;
+  await enqueue(async () => {
+    checkAgentWork = false;
+    try {
+      const editing = await inspectNativeTools();
+      const landing = await workspace.agentWork();
+      if (!owns()) return;
+      if (landing) await land(landing, editing || (await unsyncedEdit()));
+    } catch (e) {
+      console.warn("[SolidCraft] Agent work could not be shown", e);
     }
   });
+}
+
+async function openPart() {
+  const epoch = lease;
+  const ownScope = scope;
+  const next = await readPart();
+  if (epoch !== lease || ownScope !== scope) return;
+  if (!next.unchanged) {
+    busy = true;
+    render();
+    await load(next);
+    if (epoch !== lease || ownScope !== scope) return;
+    busy = false;
+    error = notice = "";
+    render();
+    (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
+  } else if (next.rebuilding) {
+    busy = true;
+    notice = "Rebuilding from script…";
+    render();
+  }
+}
+
+async function followModel() {
+  const epoch = lease;
+  const ownScope = scope;
+  const owns = () => epoch === lease && ownScope === scope;
+  const current = part;
+  if (!current || busy) return;
+  const editing = await inspectNativeTools();
+  if (notice === finishFirst && !editing && !(await editInProgress())) {
+    notice = "";
+    render();
+  }
+  await checkNative(current);
+  if (!owns()) return;
+  if (
+    leaving &&
+    !failedNativeRevision &&
+    !(await editInProgress()) &&
+    !(behind && (await unsyncedEdit()))
+  )
+    release();
+  try {
+    await studio.sync(app, current, editing, (next) => {
+      if (JSON.stringify(next) === JSON.stringify(picks)) return;
+      if (next?.key !== picks?.key) dropped = new Set();
+      picks = next;
+      render();
+    });
+  } catch (e) {
+    console.warn("[SolidCraft] Studio context sync failed", e);
+  }
+}
+
+async function poll() {
+  if (part && !busy) {
+    await enqueue(followModel);
+    if (part && !busy) await followScript();
+  } else await enqueue(openPart);
   // A part that would not open is asked again, so one the agent then fixes comes up by itself.
   setTimeout(poll, part || !error ? 650 : 5000);
 }
@@ -1083,8 +1330,8 @@ async function boot() {
       workspace.reset();
       checkAgentWork = false;
       choseThisTurn = false;
-      because = offer = undefined;
-      updateHeld = false;
+      because = offer = incoming = blocked = undefined;
+      behind = waiting = false;
       busy = true;
       error = notice = "";
       render();
@@ -1137,6 +1384,7 @@ async function boot() {
     },
     3,
     persistentSnapshots(() => lease),
+    app.evaluate,
   );
   if (!initial.unchanged && context["studio/nativeLease"] === lease) {
     await enqueue(async () => {

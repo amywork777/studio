@@ -23,3 +23,12 @@ export function openingWatch() {
     },
   };
 }
+
+/** Why a script did not build, without the CAD service's own trail to it. */
+export function whyNotBuilt(problem: unknown) {
+  const lines = (problem instanceof Error ? problem.message : String(problem)).trim().split("\n");
+  const reason = lines.at(-1)!.trim();
+  const line = lines.findLast((each) => /^\s*File ".+", line \d+/.test(each));
+  const at = line && /File ".*?([^/\\"]+)", line (\d+)/.exec(line);
+  return at ? `${at[1]}, line ${at[2]}: ${reason}` : reason;
+}

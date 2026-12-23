@@ -8,6 +8,7 @@ function fixture() {
   let building = false;
   let buildError: string | null = null;
   let buildDocument = "plate";
+  let othersOnly = false;
   const state = () => ({
     ok: true,
     document: "plate",
@@ -29,6 +30,7 @@ function fixture() {
   const port: PartPort = {
     async post(url, body) {
       const source = state();
+      if (body.probe) return { ok: true, partBuilding: building && !othersOnly };
       if (url.endsWith("/state"))
         return JSON.stringify(body.files) === JSON.stringify(source.files)
           ? { ok: true, unchanged: true, building: source.building }
@@ -93,6 +95,10 @@ function fixture() {
     done: () => {
       building = false;
     },
+    /** This part is built; the assemblies that use it are still building. */
+    ownDone: () => {
+      othersOnly = true;
+    },
   };
 }
 
@@ -136,6 +142,71 @@ describe("SolidCraft script projection", () => {
       revision: 2,
       design: "design-96",
       parameters: [{ label: "LENGTH", value: 96 }],
+    });
+  });
+  it("shows a rebuilt part before the assemblies that use it are built", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    expect(await part.call("editor_state", { revision: 1 })).toMatchObject({ rebuilding: true });
+    f.ownDone();
+    expect(await part.call("editor_state", { revision: 1 })).toMatchObject({
+      revision: 2,
+      design: "design-102",
+    });
+    expect(await part.call("editor_state", { revision: 2 })).toEqual({ unchanged: true });
+  });
+  it("builds again when the script changes during a build of it", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await part.call("editor_state", { revision: 1 });
+    f.external(104);
+    await part.call("editor_state", { revision: 1 });
+    expect(f.writes).toEqual(Array.from({ length: 2 }, () => ({ file: "plate", build: true })));
+  });
+  it("builds again once a script that stopped reading is put back", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await part.call("editor_state", { revision: 1 });
+    const post = f.port.post;
+    f.port.post = async () => ({ ok: false, error: "line 4: invalid syntax" });
+    await expect(part.call("editor_state", { revision: 1 })).rejects.toThrow("invalid syntax");
+    f.port.post = post;
+    f.failed();
+    expect(await part.call("editor_state", { revision: 1 })).toMatchObject({ rebuilding: true });
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-102" });
+  });
+  it("answers what is picked on the model on screen while the script is read", async () => {
+    const f = fixture();
+    const asked: Record<string, unknown>[] = [];
+    const solid = f.port.solid;
+    let read = () => {};
+    f.port.solid = async (tool, args) => {
+      if (tool === "part_native_selection") {
+        asked.push(args);
+        return { parameters: [], design: null };
+      }
+      if (args.trace && f.writes.length) await new Promise<void>((resolve) => (read = resolve));
+      return solid(tool, args);
+    };
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await part.call("editor_state", { revision: 1 });
+    f.done();
+    const reading = part.call("editor_state", { revision: 1 });
+    await vi.waitFor(() => expect(part.call("editor_state", {})).resolves.toBeDefined());
+    await part.call("editor_selection", { picks: [] });
+    expect(asked[0]).toMatchObject({ trace: { files: { "plate.py": "80" } } });
+    await vi.waitFor(() => {
+      read();
+      return expect(reading).resolves.toMatchObject({ design: "design-102" });
     });
   });
   it("rejects stale values and reloads a script edit without attributing it to the human", async () => {

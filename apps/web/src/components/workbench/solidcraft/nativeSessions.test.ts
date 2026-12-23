@@ -89,6 +89,15 @@ it("replaces an edit the script never got only when the person reloads", async (
   await cache.load("thread", source("a", "agent-edit"), workspace, "w", () => true, true);
   expect(kernel.docs.size).toBe(1);
 });
+it("lets a model go once the script has its edits, and never shows it for the files it came from", async () => {
+  const { kernel, cache } = setup();
+  const first = await cache.load("thread", source("a"), workspace, "w", () => true);
+  const revision = ++kernel.docs.get(kernel.active)!.revision;
+  await cache.supersede({ ...first.baseline, revision });
+  const next = await cache.load("thread", source("a"), workspace, "w", () => true);
+  expect(next.hit).toBe(false);
+  expect(kernel.docs.size).toBe(1);
+});
 it("does not reuse sessions across scope or changed workspace CAS token", async () => {
   const { kernel, cache } = setup();
   await cache.load("env-a", source("a"), workspace, "one", () => true);
