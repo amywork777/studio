@@ -18,9 +18,12 @@ export function ChangeBar({
   drop,
   clear,
   undo,
+  covered,
 }: {
   /** The feature tree takes the left of the view. */
   beside: boolean;
+  /** A SolidCraft panel needs this space; the note stays typed for when it closes. */
+  covered: boolean;
   path: string;
   chips: readonly Chip[];
   bridge: Bridge;
@@ -92,6 +95,7 @@ export function ChangeBar({
         <canvas
           ref={ink}
           className="face-ink"
+          hidden={covered}
           aria-label="Draw on the model"
           width={viewport?.clientWidth ?? window.innerWidth}
           height={viewport?.clientHeight ?? window.innerHeight}
@@ -119,6 +123,7 @@ export function ChangeBar({
       )}
       <div
         className="change-bar"
+        hidden={covered}
         data-beside={beside || undefined}
         role="group"
         aria-label="Describe a change"

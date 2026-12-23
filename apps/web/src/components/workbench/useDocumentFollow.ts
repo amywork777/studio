@@ -49,6 +49,9 @@ const RESULT =
 /** Where SolidCraft keeps a part's drawings, beside its script: made or changed, its part opens. */
 const DRAWINGS = /\.solidcraft\.json$/i;
 
+/** A copy of a part for printing: never opens over the part it was made from. */
+const PRINT_COPY = /\.(?:stl|3mf)$/i;
+
 /** Whether a path can be the agent's work: not an instruction file, a tool folder (`.claude/`) or an environment. */
 function isWork(path: string): boolean {
   return (
@@ -110,6 +113,7 @@ export function pickFollow(
   let shownRank = 0;
   for (const changed of paths) {
     if (!isWork(changed)) continue;
+    if (PRINT_COPY.test(changed) && paths.includes(changed.replace(PRINT_COPY, ".step"))) continue;
     const drawings = DRAWINGS.test(changed);
     const path = drawings ? changed.replace(DRAWINGS, ".step") : changed;
     let pick: FollowPick | null = null;

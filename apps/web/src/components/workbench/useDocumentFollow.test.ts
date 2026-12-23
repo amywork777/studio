@@ -58,6 +58,18 @@ describe("one thing per run", () => {
   const viewer = (path: string) => /\.(?:step|glb|kicad_pcb|dxf)$/i.test(path);
   const none = () => false;
 
+  it("shows the part, not the print copy rebuilt beside it", () => {
+    const cad = (path: string) => /\.(?:step|stl|3mf)$/i.test(path);
+    expect(pickFollow(["parts/arm.step", "parts/arm.stl", "parts/arm.3mf"], cad, none)).toEqual({
+      kind: "viewer",
+      path: "parts/arm.step",
+    });
+    expect(pickFollow(["parts/arm.stl"], cad, none)).toEqual({
+      kind: "viewer",
+      path: "parts/arm.stl",
+    });
+  });
+
   it("opens a report over a result, a result over a model, a model over a table", () => {
     const made = [
       "parts/bracket.step",

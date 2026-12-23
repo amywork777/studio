@@ -63,6 +63,8 @@ let presentation: "narrow" | "full" = "full";
 let compactWorkspace: CompactWorkspace = "part";
 let narrowRender = false;
 let toolsHidden = false;
+/** One of SolidCraft's own panels is open where the change box sits. */
+let panelOpen = false;
 let agentWorking = false;
 let checkAgentWork = false;
 /** Where each document was left, by hand or by an agent, for when the person comes back to its tab. */
@@ -136,6 +138,11 @@ async function inspectNativeTools() {
     windows?: string[];
   }>("ui.inspect");
   const editing = Boolean(tool || dialog || windows?.length || forms_prototype?.active);
+  const covered = Boolean(dialog || windows?.length);
+  if (covered !== panelOpen) {
+    panelOpen = covered;
+    render();
+  }
   if (current !== compactWorkspace) return editing;
   const sketchRibbon = ui.tab === "SKETCH" || ui.tab === "DRAWING SKETCH";
   if (compactAvailable && presentation === "narrow" && sketchRibbon !== nativeSketchRibbon) {
@@ -440,6 +447,7 @@ function Editor() {
         {part && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
             beside={narrow && treeShown && hasTree()}
+            covered={panelOpen}
             key={`change:${lease}`}
             path={part.file}
             chips={chips()}
