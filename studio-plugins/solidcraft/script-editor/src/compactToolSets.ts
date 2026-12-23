@@ -12,8 +12,6 @@ export const compactToolSets: Record<CompactWorkspace, readonly CompactTool[]> =
     ["Fillet", "solid.fillet", "fillet"],
     ["Chamfer", "solid.chamfer", "chamfer"],
     ["Pattern", "solid.pattern.rectangular", "pattern_rect"],
-    ["Measure", "inspect.measure", "measure"],
-    ["Section View", "inspect.section", "section"],
     ["Delete Face", "face.delete", "delete_face"],
   ],
   assembly: [

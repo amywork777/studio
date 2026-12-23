@@ -41,6 +41,13 @@ const PAN_SPEED = 1.35;
 const ORTHOGRAPHIC_SCALE = 0.4;
 const coarsePointer = () => matchMedia("(pointer: coarse)").matches;
 const position = (event) => [event.clientX, event.clientY];
+const passed = new WeakSet();
+
+/** A press or wheel made over the view that is the view's, handed on by what covers it. */
+export function passToView(event) {
+  passed.add(event);
+  document.getElementById("solidcraft_canvas")?.dispatchEvent(event);
+}
 
 export { viewerControlsHost };
 
@@ -94,7 +101,13 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
     requestFrame: schedule,
   };
 
-  function sync(camera, bounds, overlays) {
+  /** Takes the view as SolidCraft has it, and its input unless one of its own commands is using it. */
+  function sync(camera, bounds, overlays, inUse = false) {
+    take(camera, bounds, overlays);
+    if (inUse) rect = undefined;
+  }
+
+  function take(camera, bounds, overlays) {
     chrome = overlays;
     if (!bounds || !camera) {
       rect = undefined;
@@ -216,7 +229,7 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
   function press(event) {
     if (
       nativeBusy ||
-      !event.isTrusted ||
+      !(event.isTrusted || passed.has(event)) ||
       event.button > 2 ||
       !canUse(event) ||
       event.pointerType === "pen"

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import {
   clipAmount,
@@ -21,6 +21,7 @@ import {
   pressZoomKey,
   zoomShortcuts,
 } from "../../../../text-to-cad/packages/ui/src/renderers/kit/tools/toolShortcuts.js";
+import { focusModel, Opener } from "./Opener.jsx";
 
 // The Studio viewer's own view controls (`renderers/kit/shell/DisplayColumn.jsx` and
 // `ZoomControl.jsx`), working SolidCraft. That page's styles are Tailwind's, so the look is in
@@ -36,75 +37,6 @@ const STYLES = [
 const PLANES = { x: "YZ", y: "XZ", z: "XY" };
 /** Each part's clip, kept while it is rebuilt or another part is in front. */
 const clips = new Map();
-
-const focusModel = () =>
-  document.getElementById("solidcraft_canvas")?.focus({ preventScroll: true });
-
-/** A button (`trigger`, its props) and what it opens, which goes when the focus or Escape leaves it. */
-function Opener({ trigger, children, className, role, label }) {
-  const [open, setOpen] = useState(false);
-  const wrapper = useRef(null);
-  const panel = useRef(null);
-  const id = useId();
-  useEffect(() => {
-    if (open) panel.current?.focus({ preventScroll: true });
-  }, [open]);
-  const close = () => {
-    setOpen(false);
-    wrapper.current?.querySelector("button")?.focus({ preventScroll: true });
-  };
-  return (
-    <div
-      ref={wrapper}
-      className="view-opener"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (!open || event.defaultPrevented) return;
-        const rows = [...panel.current.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
-        const at = rows.indexOf(document.activeElement);
-        if (event.key === "Escape") close();
-        else if (role === "menu" && event.key === "ArrowDown") rows[(at + 1) % rows.length].focus();
-        else if (role === "menu" && event.key === "ArrowUp") rows.at(at <= 0 ? -1 : at - 1).focus();
-        else return;
-        event.preventDefault();
-      }}
-    >
-      <button
-        type="button"
-        {...trigger}
-        aria-expanded={open}
-        aria-haspopup={role}
-        aria-controls={open ? id : undefined}
-        onClick={() => {
-          trigger.onClick?.();
-          setOpen(!open);
-        }}
-      />
-      {open && (
-        <div
-          ref={panel}
-          id={id}
-          className={className}
-          role={role}
-          aria-label={label}
-          tabIndex={-1}
-          onClick={(event) => {
-            if (role !== "menu" || !event.target.closest('[role^="menuitem"]')) return;
-            if (event.target.closest("[data-stays]")) return;
-            setOpen(false);
-            // A press goes back to the model, so its keys work at once.
-            if (event.detail) focusModel();
-            else close();
-          }}
-        >
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function StyleMenu({ app, style }) {
   const chosen = STYLES.find(({ id }) => id === style) ?? STYLES[0];
@@ -390,7 +322,7 @@ function SheetZoom({ app, view }) {
     </button>
   );
   return (
-    <div className="view-zoom" style={{ top: view.below ? 32 : 14, right: 14 + view.right }}>
+    <div className="view-zoom" style={{ top: 14 + view.top, right: 14 + view.right }}>
       <Opener
         role="menu"
         className="view-menu"

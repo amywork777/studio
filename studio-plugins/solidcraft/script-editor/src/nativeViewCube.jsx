@@ -7,6 +7,7 @@ import {
   getActiveViewPlaneFaceId,
 } from "../../../../text-to-cad/packages/ui/src/renderers/kit/camera/viewportCameraKit.js";
 import { cameraOrientation } from "./cubeCamera";
+import { MEASURE, ToolStrip } from "./ToolStrip.jsx";
 import { ViewColumn } from "./ViewColumn.jsx";
 import { mountNativeViewportCamera, viewerControlsHost } from "./nativeViewportCamera";
 
@@ -26,8 +27,8 @@ const UP = 6;
 /** The Browser's width, and History's height along the bottom. */
 const BROWSER = 250;
 const HISTORY = 41;
-/** Half of the floating command search. */
-const SEARCH = 82;
+/** The full ribbon, which lies over the top of the view SolidCraft reports. */
+const RIBBON = 117;
 
 const compass = (app, view, on) =>
   app.request("engine.execute", { command: "view.set_compass", params: { view, on } });
@@ -38,8 +39,23 @@ export async function hideNativeCube(app) {
   if (view) await compass(app, view.id, false);
 }
 
-export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
+export function NativeViewCube({
+  app,
+  path,
+  held,
+  scheme,
+  drop,
+  ribbon,
+  onCamera,
+  markup,
+  onInked,
+  panel,
+  preview,
+  previewing,
+}) {
   const [shown, setShown] = useState(null);
+  const [tools, setTools] = useState(null);
+  const lens = useRef(null);
   const [cube, setCube] = useState(null);
   const [active, setActive] = useState("");
   const [orientation] = useState(() => createViewPlaneOrientationStore());
@@ -53,9 +69,17 @@ export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
     let timer;
     let replacing;
     let hidden;
+    let viewport;
     const input = mountNativeViewportCamera(app, canvas, (camera) => {
       orientation.set(cameraOrientation(camera));
       setActive(getActiveViewPlaneFaceId(input.runtime));
+      if (viewport)
+        lens.current = {
+          on: "model",
+          rect: viewport,
+          camera: input.runtime.camera,
+          target: input.runtime.controls.target,
+        };
       onCamera?.();
     });
     controller.current = input;
@@ -103,9 +127,46 @@ export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
           status.render?.active ||
           status.file_dialog_open ||
           status.windows?.length;
-        const sheet = front?.kind === "sheet" && status.sheet_page?.zoom > 0;
-        const [search] = sheet ? await app.request("ui.handles", { prefix: "palette:search" }) : [];
-        if (stopped) return;
+        const page = status.sheet_page;
+        const sheet = front?.kind === "sheet" && page?.zoom > 0;
+        const right = browser?.x > canvas.clientWidth / 2 ? BROWSER : 0;
+        viewport = status.viewport;
+        const top = Math.max(viewport?.[1] ?? 0, ribbon ? RIBBON : 0);
+        if (sheet) {
+          lens.current = {
+            on: page.sheet,
+            rect: viewport,
+            corner: [page.visible_mm[0], page.visible_mm[3]],
+            scale: page.points_per_mm,
+          };
+          onCamera?.();
+        }
+        const strip =
+          status.home ||
+          status.file_dialog_open ||
+          status.windows?.length ||
+          status.ui.paletteOpen ||
+          !(view || sheet)
+            ? null
+            : {
+                kind: front.kind,
+                top,
+                left: status.ui.showBrowser && !right ? BROWSER : 0,
+                right,
+                rendering: Boolean(status.render?.active),
+                command:
+                  status.dialog?.title === "MEASURE"
+                    ? MEASURE
+                    : status.dialog?.title || status.tool,
+                browser: status.ui.showBrowser,
+                pickMode: status.ui.pickMode,
+                pickOff: status.ui.pickOff,
+                showGrid: status.ui.showGrid,
+                showOrigin: status.ui.showOrigin,
+                showSketches: status.ui.showSketches,
+              };
+        const same = (now, next) => (JSON.stringify(now) === JSON.stringify(next) ? now : next);
+        setTools((now) => same(now, strip));
         const next =
           covered || !(view || sheet)
             ? null
@@ -115,20 +176,22 @@ export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
                 perspective: camera?.fov > 0,
                 zoom: status.sheet_page?.zoom,
                 viewport: status.viewport,
-                // SolidCraft's floating search reaches the corner in some layouts.
-                below: search?.x + SEARCH > canvas.clientWidth - 62,
-                right: browser?.x > canvas.clientWidth / 2 ? BROWSER : 0,
+                top,
+                right,
               };
-        const drawn = JSON.stringify(next);
-        setShown((now) => (JSON.stringify(now) === drawn ? now : next));
-        if (modeling) {
-          input.sync(camera, status.viewport, {
-            browser,
-            historyTop: status.ui.showTimeline ? canvas.clientHeight - HISTORY : undefined,
-          });
-        } else {
-          input.sync(null, null);
-        }
+        setShown((now) => same(now, next));
+        // Under one of SolidCraft's commands the drag is its own, and the ink still follows the view.
+        if (view)
+          input.sync(
+            camera,
+            viewport,
+            {
+              browser,
+              historyTop: status.ui.showTimeline ? canvas.clientHeight - HISTORY : undefined,
+            },
+            !modeling,
+          );
+        else input.sync(null, null);
         if (narrow) {
           if (!view || status.ui.layout !== "compact") return;
           if (hidden !== view.id) await setCompass(view.id, false);
@@ -177,11 +240,23 @@ export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
       controller.current = null;
       input.dispose();
     };
-  }, [app, orientation, onCamera, held, narrow]);
+  }, [app, orientation, onCamera, held, narrow, ribbon]);
 
   return (
     <>
-      {shown && (
+      <ToolStrip
+        ref={markup}
+        app={app}
+        view={tools}
+        held={held}
+        scheme={scheme}
+        lens={lens}
+        onInked={onInked}
+        panel={panel}
+        preview={preview}
+        previewing={previewing}
+      />
+      {shown && !previewing && (
         <ViewColumn
           app={app}
           path={path}
@@ -190,7 +265,7 @@ export function NativeViewCube({ app, path, held, scheme, drop, onCamera }) {
           toggleProjection={() => controller.current?.toggleProjection()}
         />
       )}
-      {cube && (
+      {cube && !previewing && (
         <div
           className="native-view-cube"
           inert={held}

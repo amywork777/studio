@@ -30,6 +30,10 @@ export async function buildEditorPage(
           alias: {
             react: NodePath.join(appRoot, "apps", "web", "node_modules", "react"),
             "react-dom": NodePath.join(appRoot, "apps", "web", "node_modules", "react-dom"),
+            // From source, as the page’s own imports are, so nothing is built first or included twice.
+            "@cad/ui/utils": NodePath.join(appRoot, "text-to-cad/packages/ui/src/lib/utils.js"),
+            "@cad/ui": NodePath.join(appRoot, "text-to-cad", "packages", "ui", "src"),
+            "@cad/core": NodePath.join(appRoot, "text-to-cad", "packages", "core", "src"),
           },
         }
       : {}),

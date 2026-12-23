@@ -1,9 +1,9 @@
 // Runs inside the text-to-cad viewer's page (`viewerFrame.ts` puts it there): gives the page the
-// rows SolidCraft's has (`script-editor/src/WorkspaceBar.tsx`, `CompactTools.tsx`). The viewer's own
-// strip stays on the page, unseen; these press its buttons.
+// rows SolidCraft's has (`script-editor/src/WorkspaceBar.tsx`, `CompactTools.tsx`). The tools every
+// view has are on the viewer's own strip; the ribbon has the ones only this kind of file has.
 (() => {
   const frame = window.studioFrame;
-  const { root, make, icon, find, tell, browser, tool, stripButton, openMenu } = frame;
+  const { root, make, icon, find, tell, browser, tool, stripButton } = frame;
   const file = (document.currentScript?.dataset.file ?? "").toLowerCase();
   const extension = file.slice(file.lastIndexOf(".") + 1);
   const mainModes = [
@@ -155,45 +155,27 @@
     if (browser.paper) list.push(["Pages", "pages", () => browser.open()]);
     if (find('[data-flat-panel-heading][id$="-layers"]') && !tabs.length)
       list.push(["Layers", "layers", () => browser.open()]);
-    if (tool("measure"))
-      list.push(["Measure", "measure", () => tool("measure")?.onSelect(), { tool: "measure" }]);
-    const strip = (label, artwork, pattern) => {
-      if (stripButton(pattern)) list.push([label, artwork, () => stripButton(pattern)?.click()]);
-    };
-    strip("Preview", "preview", /^Preview/);
-    if (tool("select")) list.push(["Select", "select", select, { tool: "select" }]);
-    strip("Display", "display", /^Display/);
+    if (!list.length) list.push(["Model", "file", () => browser.open()]);
     const named = new Set(list.map(([label]) => label));
     list.push(...others.filter(([label]) => !named.has(label)));
     return list;
   }
 
-  /** Select, and what a click picks where the viewer's own Select offers that. */
-  function select(event) {
-    const filter = frame.filter();
-    tool("select")?.onSelect();
-    const anchor = event?.currentTarget;
-    if (!filter || !anchor?.matches(".studio-tool")) return;
-    const all = [...filter.kinds, ...(filter.extras ?? [])];
-    const order = filter.order ?? all.map(({ id }) => id);
-    openMenu(
-      anchor,
-      [
-        { heading: "What a click picks" },
-        ...all.map(({ id, label }) => ({
-          label,
-          mark: "check",
-          on: filter.value.includes(id),
-          run: () =>
-            filter.onChange(
-              order.filter((each) =>
-                each === id ? !filter.value.includes(id) : filter.value.includes(each),
-              ),
-            ),
-        })),
-      ],
-      { width: 204, label: "Selection" },
+  /** The viewer's own strip's, so the command search has them too. */
+  function stripTools() {
+    const list = [
+      ["select", "Select", "select"],
+      ["draw", "Draw", "draw"],
+      ["measure", "Measure", "measure"],
+    ].flatMap(([id, label, artwork]) =>
+      tool(id) ? [[label, artwork, () => tool(id)?.onSelect()]] : [],
     );
+    for (const [label, artwork, pattern] of [
+      ["Display", "display", /^Display/],
+      ["Preview", "preview", /^Preview/],
+    ])
+      if (stripButton(pattern)) list.push([label, artwork, () => stripButton(pattern)?.click()]);
+    return list;
   }
 
   const button = ([label, artwork, run, more = {}], className) => {
@@ -204,10 +186,9 @@
       make("span", { textContent: label }),
     );
     if (more.gate) element.dataset.gate = more.gate;
-    if (more.tool === "measure") element.dataset.held = more.tool;
     return element;
   };
-  let drawnTools = "";
+  let drawnTools;
   function drawTools() {
     const list = toolList();
     const key = list.map(([label]) => label).join();
@@ -227,7 +208,6 @@
           "div",
           { className: "studio-tool-menu" },
           ...list.slice(5).map((each) => button(each, "")),
-          button(["Search all tools", "zoom", () => frame.search.open()], ""),
         ),
       );
       more.addEventListener("click", (event) => {
@@ -238,14 +218,12 @@
       });
       ribbon.replaceChildren(
         ...list.slice(0, 5).map((each) => button(each, "studio-tool")),
-        button(["Tree", "tree", browser.toggle], "studio-tool"),
-        more,
+        ...(list.length > 5 ? [more] : []),
+        frame.search.button,
       );
     }
     for (const each of ribbon.querySelectorAll("[data-gate]"))
       each.ariaPressed = String(find(each.dataset.gate)?.ariaPressed === "false");
-    for (const each of ribbon.querySelectorAll("[data-held]"))
-      each.ariaPressed = String(tool(each.dataset.held)?.active === true);
   }
   frame.commands = () => [
     ...toolList().map(([label, artwork, run]) => ({
@@ -254,35 +232,15 @@
       path: `${kindNow() === "drawing" ? "Drawing" : kindNow()} › Tools`,
       run,
     })),
-    ...(tool("draw")
-      ? [{ label: "Draw", icon: "draw", path: "Change box › Markup", run: draw }]
-      : []),
+    ...stripTools().map(([label, artwork, run]) => ({
+      label,
+      icon: artwork,
+      path: "View › Tools",
+      run,
+    })),
     ...browser.commands(),
     ...frame.viewControls.commands(),
   ];
-
-  // Draw is in the change box, where SolidCraft has it.
-  function draw() {
-    const each = tool("draw");
-    (each?.active ? tool("select") : each)?.onSelect();
-  }
-  const pen = make(
-    "button",
-    {
-      id: "studio-draw",
-      type: "button",
-      ariaLabel: "Draw on the model",
-      title: "Draw on the model",
-      onclick: draw,
-    },
-    make("i", { className: "studio-pen" }),
-  );
-  function placeDraw() {
-    const actions = find("[data-quick-edit-actions]");
-    if (!actions || !tool("draw")) return pen.remove();
-    if (pen.parentElement !== actions) actions.append(pen);
-    pen.ariaPressed = String(tool("draw").active === true);
-  }
 
   // A check run from here: SolidCraft's busy line over the model and its message over the change box.
   const notice = make("div", { id: "studio-notice", role: "status" });
@@ -318,8 +276,6 @@
     drawTools();
     browser.update();
     frame.viewControls.update();
-    frame.search.update();
-    placeDraw();
     root.toggleAttribute("data-studio-tree", browser.isOpen());
   }
   const queue = () => {
@@ -403,13 +359,6 @@
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
   const asMask = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
   for (const [name, svg] of [
-    // The change box's own pen (`ChangeBar.tsx`, lucide's PenLine).
-    [
-      "pen",
-      lucide(
-        '<path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
-      ),
-    ],
     ["check", lucide('<path d="M20 6 9 17l-5-5" stroke-width="3"/>')],
     [
       "chevron",

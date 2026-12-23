@@ -831,6 +831,10 @@ as they were.
   Hide CAD tools keeps the part in SolidCraft without its toolbars. Design, Assemble, Drawing and
   Render sit above the canvas; a part opens in the one its content or the agent's last work calls
   for. A part SolidCraft can't open, and any file it can't show, uses Studio's own viewer.
+  The tools every view has (Select and what it picks, Draw, Measure, Hide panel, Display, Preview)
+  are on the viewer's own strip at the top centre of the view, in SolidCraft too, where Draw is the
+  viewer's drawing tools (`script-editor/src/ToolStrip.jsx`, `Markup.jsx`). The row above the view
+  holds only the tools of that kind of file, and Search commands at its right end.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its

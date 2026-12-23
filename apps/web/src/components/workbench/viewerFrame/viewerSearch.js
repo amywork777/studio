@@ -119,10 +119,5 @@
     open();
   });
 
-  frame.search = {
-    open,
-    update() {
-      if (!closed.isConnected) document.body.append(closed);
-    },
-  };
+  frame.search = { button: closed, open };
 })();

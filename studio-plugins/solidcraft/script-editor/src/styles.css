@@ -202,6 +202,37 @@ input {
 .compact-tools summary:hover {
   background: var(--raised);
 }
+.compact-search {
+  gap: 4px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.compact-search .compact-icon {
+  width: 16px;
+  height: 16px;
+}
+.compact-search kbd {
+  padding: 0 3.5px;
+  margin-left: 12px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 14.5px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+@media (max-width: 639px) {
+  .compact-search :is(span, kbd) {
+    display: none;
+  }
+}
 .compact-tool-menu {
   position: absolute;
   top: 100%;
@@ -296,10 +327,287 @@ section[aria-busy="true"]::after {
   }
 }
 
-.face-ink {
+.markup,
+.markup-ink,
+[data-cad-annotation-overlay],
+[data-cad-annotation-overlay] canvas {
   position: absolute;
   inset: 0;
-  cursor: crosshair;
+}
+.markup,
+.markup-ink,
+[data-cad-annotation-overlay] canvas {
+  pointer-events: none;
+}
+[data-cad-annotation-overlay] {
+  outline: none;
+}
+[data-cad-annotation-overlay] textarea {
+  position: absolute;
+  padding: 0;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+/* The Studio viewer's tool strip (`FloatingToolBar.js`) and Draw's row, measured from it. */
+.tool-strips {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.tool-strip {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  height: 40px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+  pointer-events: auto;
+}
+/* The blur is on a layer of its own: on the strip it would clip the menus that open from it. */
+.tool-strip::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(8px);
+  border-radius: 9px;
+}
+.strip-tool,
+.strip-more {
+  position: relative;
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: color-mix(in srgb, var(--strong) 70%, transparent);
+  border-radius: 4px;
+}
+.strip-tool svg {
+  width: 16px;
+  height: 16px;
+}
+.strip-more {
+  width: 14px;
+}
+.strip-more svg {
+  width: 12px;
+  height: 12px;
+}
+.strip-tool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.strip-tool, .strip-more):hover,
+.strip-tool:is([aria-pressed="true"], [aria-expanded="true"]),
+.strip-split:is(:hover, [data-active], :has([aria-expanded="true"])) {
+  color: var(--strong);
+  background: var(--held);
+}
+.strip-tool:disabled:hover {
+  background: none;
+}
+.strip-tool[aria-pressed="true"] {
+  color: var(--accent);
+}
+.strip-split {
+  display: flex;
+  flex: none;
+  border-radius: 4px;
+}
+.strip-split button {
+  background: none !important;
+}
+.tool-strip [data-tip]:not(:disabled):is(:hover, :focus-visible)::after {
+  top: calc(100% + 9px);
+  bottom: auto;
+  z-index: 1;
+  white-space: pre;
+}
+.tool-strip [aria-expanded="true"]::after {
+  display: none;
+}
+.tool-strip .view-menu {
+  position: fixed;
+  right: auto;
+  z-index: 3;
+}
+.view-menu.strip-menu {
+  width: 196px;
+}
+.strip-menu small {
+  display: block;
+  padding: 6px 10px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.view-menu.strip-weights {
+  width: max-content;
+}
+.strip-weights svg:first-child {
+  width: 18px;
+}
+.strip-colour {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
+}
+.view-menu.strip-colours {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  gap: 4px;
+  width: auto;
+}
+.view-menu.strip-colours > button {
+  justify-content: center;
+  padding: 0;
+}
+.strip-colours [aria-checked="true"] {
+  background: var(--row);
+}
+.strip-colours .strip-colour {
+  width: 16px;
+  height: 16px;
+}
+.strip-picker {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+/* No room for the whole row: it scrolls, as the viewer's does. */
+@media (max-width: 760px) {
+  .tool-strip {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+/* The viewer's Display card (`SettingsCard.jsx`). */
+.display-place {
+  position: absolute;
+  z-index: 3;
+}
+.display-card {
+  width: 288px;
+  max-width: calc(100vw - 16px);
+  font-size: 12px;
+  line-height: 16px;
+  background: linear-gradient(var(--surface), var(--surface)), var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+}
+.display-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 3px 0 11px;
+  font-weight: 500;
+}
+.display-card header button {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--quiet);
+}
+.display-card label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 11px;
+  color: var(--quiet);
+  cursor: pointer;
+}
+.display-card input {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  margin: 0;
+  appearance: none;
+  background: var(--track);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.display-card input::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  content: "";
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+}
+.display-card input:checked {
+  background: var(--strong);
+}
+.display-card input:checked::before {
+  left: 11px;
+  background: var(--panel);
+}
+.display-card input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.display-card footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 3px 1px;
+}
+.display-card footer button {
+  height: 28px;
+  padding: 0 8px;
+}
+.display-card footer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The viewer's Preview: the part's name and the way out. */
+.preview-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  font-size: 13px;
+  pointer-events: none;
+}
+.preview-bar button {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  pointer-events: auto;
 }
 
 .change-bar {
@@ -532,7 +840,10 @@ section[aria-busy="true"]::after {
 
 /* The Studio viewer's view column and zoom (`DisplayColumn.jsx`, `ZoomControl.jsx`), measured from it. */
 .view-column,
-.view-zoom {
+.view-zoom,
+.tool-strips,
+.display-place {
+  --held: #e4e8ee;
   --ink: #6b7482;
   --strong: #0a0a0a;
   --halo: #ffffff;
@@ -544,11 +855,15 @@ section[aria-busy="true"]::after {
   --thumb: #ffffff;
   --thumb-edge: rgb(0 0 0 / 45%);
   --dot: #2f7de0;
-  position: absolute;
-  z-index: 2;
   color: var(--strong);
 }
-:root[data-theme="dark"] :is(.view-column, .view-zoom) {
+.view-column,
+.view-zoom {
+  position: absolute;
+  z-index: 2;
+}
+:root[data-theme="dark"] :is(.view-column, .view-zoom, .tool-strips, .display-place) {
+  --held: color-mix(in srgb, #fafafa 16%, transparent);
   --ink: #aeb5c1;
   --strong: #fafafa;
   --halo: #282b33;

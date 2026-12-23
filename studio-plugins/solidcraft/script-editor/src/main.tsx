@@ -14,7 +14,12 @@ import {
 import { openingWatch, Unopenable } from "./opening";
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
-import { hideNativeCube, NativeViewCube, setNativeViewerControls } from "./nativeViewCube.jsx";
+import {
+  hideNativeCube,
+  NativeViewCube,
+  setNativeViewerControls,
+  type MarkupHandle,
+} from "./nativeViewCube.jsx";
 import { ChangeBar } from "./ChangeBar";
 import type { Chip } from "./overlay";
 import { Requirements, type RequirementsHandle } from "./Requirements";
@@ -57,7 +62,20 @@ let dropped = new Set<string>();
 let askedAbout: Chip[] = [];
 let tolerancesShown = true;
 const tolerances: { current: RequirementsHandle | null } = { current: null };
-const followCamera = () => tolerances.current?.follow();
+const markup: { current: MarkupHandle | null } = { current: null };
+const followCamera = () => {
+  tolerances.current?.follow();
+  markup.current?.follow();
+};
+/** There is a drawing on the view. */
+let inked = false;
+function markInked(next: boolean) {
+  if (next === inked) return;
+  inked = next;
+  render();
+}
+/** The part alone, with the tools put away. */
+let previewing = false;
 /** The feature tree beside the model, as the person last left it. */
 let treeShown = true;
 let presentation: "narrow" | "full" = "full";
@@ -85,7 +103,7 @@ const finishFirst = "Finish or cancel the command first";
 function applyToolsVisibility() {
   return app.request("engine.execute", {
     command: "tab.window.clean",
-    params: { window: 0, on: toolsHidden },
+    params: { window: 0, on: toolsHidden || previewing },
   });
 }
 
@@ -219,7 +237,25 @@ async function openWorkspace({ workspace: next, drawing }: Landing) {
   await updateNarrowRender();
 }
 
+/** The Studio viewer's Preview: the part as a picture, nothing of the app over it. */
+function showPreview(on: boolean) {
+  void enqueue(async () => {
+    if (on === previewing) return;
+    const rendering = compactWorkspace === "rendering";
+    try {
+      if (on && rendering && !look) await openWorkspace({ workspace: "rendering" });
+      previewing = on;
+      if (!rendering || presentation === "full") await showLook(on);
+      await applyToolsVisibility();
+    } catch (problem) {
+      notice = String(problem);
+    }
+    render();
+  });
+}
+
 function choose(next: CompactWorkspace) {
+  if (previewing) showPreview(false);
   if (offer?.workspace === next) return showOffer();
   void enqueue(async () => {
     if (next === compactWorkspace) return;
@@ -290,6 +326,17 @@ async function unsyncedEdit() {
   const revision = await app.request<Revision>("document.revision");
   return revision.document_id === baseline.document_id && revision.revision !== baseline.revision;
 }
+
+async function togglePanel() {
+  const { showBrowser } = await panelVisibility(app);
+  await app.request("ui.set", { showBrowser: !showBrowser });
+  treeShown = !showBrowser;
+  render();
+}
+
+window.addEventListener("keydown", (event) => {
+  if (previewing && event.key === "Escape") showPreview(false);
+});
 
 const hasTree = () => compactWorkspace !== "rendering";
 
@@ -377,7 +424,7 @@ function Editor() {
   const requirements = part?.native?.requirements ?? [];
   const overModel = !busy && part && compactWorkspace !== "drawing";
   const narrow = compactAvailable && presentation === "narrow";
-  const showCompact = part && narrow && !nativeSketchRibbon && !toolsHidden;
+  const showCompact = part && narrow && !nativeSketchRibbon && !toolsHidden && !previewing;
   return (
     <>
       <WorkspaceBar
@@ -405,7 +452,6 @@ function Editor() {
           dark={nativeTheme.base === "dark"}
           workspace={compactWorkspace}
           paletteVersion={appliedTheme}
-          showPreview={() => openWorkspace({ workspace: "rendering" }).then(render)}
           start={async (command) => {
             document.getElementById("solidcraft_canvas")?.focus({ preventScroll: true });
             if (look && command !== "ui.palette") await openRenderTools();
@@ -414,10 +460,9 @@ function Editor() {
               ? app.request("ui.palette")
               : app.request("ui.start", { command });
           }}
-          showPanel={async (panel) => {
-            const visibility = await panelVisibility(app);
-            await app.request("ui.set", { [panel]: !visibility[panel] });
-            if (panel === "showBrowser") treeShown = !visibility.showBrowser;
+          showHistory={async () => {
+            const { showTimeline } = await panelVisibility(app);
+            await app.request("ui.set", { showTimeline: !showTimeline });
           }}
           onError={(problem) => {
             notice = String(problem);
@@ -447,10 +492,30 @@ function Editor() {
             held={busy}
             scheme={nativeTheme.base}
             drop={narrow ? 32 : 0}
+            ribbon={!narrow && !toolsHidden}
             onCamera={followCamera}
+            markup={markup}
+            onInked={markInked}
+            panel={hasTree() && !toolsHidden ? () => void togglePanel() : undefined}
+            preview={() => showPreview(true)}
+            previewing={previewing}
           />
         )}
+        {part && previewing && (
+          <div className="preview-bar">
+            <span>{part.name.replaceAll("_", " ")}</span>
+            <button
+              type="button"
+              aria-label="Exit preview"
+              autoFocus
+              onClick={() => showPreview(false)}
+            >
+              <X />
+            </button>
+          </div>
+        )}
         {overModel &&
+          !previewing &&
           tolerancesShown &&
           requirements.length > 0 &&
           compactWorkspace !== "rendering" && (
@@ -470,7 +535,7 @@ function Editor() {
         {part && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
             beside={narrow && treeShown && hasTree()}
-            covered={panelOpen || menuOpen}
+            covered={panelOpen || menuOpen || previewing}
             key={`change:${lease}`}
             path={part.file}
             chips={chips()}
@@ -481,6 +546,9 @@ function Editor() {
             owns={() => lease === owner}
             drop={dropChip}
             clear={() => void clearChips()}
+            inked={inked}
+            ink={() => markup.current?.canvas() ?? undefined}
+            dropInk={() => markup.current?.clear()}
             undo={() =>
               void enqueue(async () => {
                 await app.request("engine.execute", { command: "edit.undo", params: {} });
@@ -636,7 +704,7 @@ async function load(next: ScriptSnapshot, force = false) {
   // The tree and ribbon have just taken their room, so the first fit was for another view.
   if (!loaded.hit && camera.fit && compactWorkspace !== "drawing")
     await app.request("ui.camera", { fit: true });
-  if (toolsHidden) await applyToolsVisibility();
+  if (toolsHidden || previewing) await applyToolsVisibility();
   if (epoch !== lease || ownScope !== scope) return;
   await hideNativeCube(app).catch(() => {});
   if (epoch !== lease || ownScope !== scope) return;
@@ -1002,6 +1070,8 @@ async function boot() {
     picks = undefined;
     askedAbout = [];
     dropped = new Set();
+    inked = false;
+    if (previewing) showPreview(false);
     scope = next["studio/nativeScope"] ?? "";
     busy = true;
     render();

@@ -48,10 +48,6 @@
       label: element.querySelector("button")?.getAttribute("aria-label") ?? "",
       open: () => element.querySelector("button")?.click(),
     }));
-  const filter = () => {
-    const button = find("[data-select-filter-trigger]");
-    return props(button, (own) => Array.isArray(own.kinds) && typeof own.onChange === "function");
-  };
   const press =
     (key, code, shiftKey = false) =>
     () => {
@@ -155,7 +151,6 @@
     tool,
     groups,
     effects,
-    filter,
     press,
     openMenu,
     openMenuAnchor: () => closeMenu?.anchor,
