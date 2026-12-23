@@ -269,6 +269,8 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
 
   function move(event) {
     if (!gesture?.pointers.has(event.pointerId)) return;
+    // The release went to another view that opened, or was made outside the window.
+    if (!event.buttons) return release(event, false);
     consume(event);
     const start = gesture.start;
     if (
@@ -276,6 +278,13 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
       Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 3
     )
       return;
+    if (!gesture.moved && start.pointerType === "mouse") {
+      // SolidCraft notes the press before this can take it, and would open Select Other on a turn.
+      const { pointerType, buttons } = event;
+      canvas.dispatchEvent(
+        new PointerEvent("pointercancel", { bubbles: true, pointerId: -1, pointerType, buttons }),
+      );
+    }
     gesture.moved = true;
     controls._onPointerMove(event);
   }

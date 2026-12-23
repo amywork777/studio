@@ -195,8 +195,10 @@ for (const type of ["pointerup", "keyup"])
     true,
   );
 
-for (const type of ["pointerdown", "pointerup", "pointercancel"])
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
   window.addEventListener(type, (event) => (pressed = (event as PointerEvent).buttons > 0), true);
+// Another view that opens in the middle of a drag takes the release with it, and parks this one.
+for (const type of ["blur", "resize"]) window.addEventListener(type, () => (pressed = false));
 
 async function inspectNativeTools() {
   const current = compactWorkspace;
@@ -1195,12 +1197,12 @@ const movedOn = (problem: unknown) => String(problem).includes("The source chang
 async function takeUpdate() {
   const next = incoming;
   if (!next?.design || !part) return;
-  const busyHand = pressed || (await inspectNativeTools()) || Boolean(await editInProgress());
-  if (busyHand !== waiting) {
-    waiting = busyHand;
+  const editing = (await inspectNativeTools()) || Boolean(await editInProgress());
+  if (editing !== waiting) {
+    waiting = editing;
     render();
   }
-  if (busyHand) return;
+  if (editing || pressed) return;
   const live = await app.request<Revision>("document.revision");
   if (live.document_id !== baseline.document_id) return;
   const edit = `${live.document_id}:${live.revision}`;
