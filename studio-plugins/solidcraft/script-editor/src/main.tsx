@@ -29,6 +29,7 @@ import {
 import { ChangeBar } from "./ChangeBar";
 import { PlayBar } from "./PlayBar.jsx";
 import { Player } from "./player";
+import { QuickEdit, type QuickEditHandle } from "./QuickEdit";
 import type { Chip } from "./overlay";
 import { Requirements, type RequirementsHandle } from "./Requirements";
 import { StudioContext, type Picks } from "./studioContext";
@@ -69,6 +70,9 @@ let dropped = new Set<string>();
 let askedAbout: Chip[] = [];
 let tolerancesShown = true;
 const tolerances: { current: RequirementsHandle | null } = { current: null };
+const sizes: { current: QuickEditHandle | null } = { current: null };
+const lookAtSizes = () =>
+  sizes.current?.look().catch((e) => console.warn("[SolidCraft] The sizes could not be read", e));
 /** A motion shows the part away from where it is built, so nothing placed on the part as built fits it. */
 let away = false;
 const player = new Player(
@@ -82,6 +86,7 @@ const player = new Player(
 const markup: { current: MarkupHandle | null } = { current: null };
 const followCamera = () => {
   tolerances.current?.follow();
+  sizes.current?.follow();
   markup.current?.follow();
 };
 /** There is a drawing on the view. */
@@ -181,6 +186,7 @@ for (const type of ["pointerup", "keyup"])
     () =>
       setTimeout(async () => {
         if (!app) return;
+        void lookAtSizes();
         const menu = await app.request<unknown[]>("ui.handles", { prefix: "menu:" });
         if (menu.length > 0 === menuOpen) return;
         menuOpen = !menuOpen;
@@ -353,6 +359,25 @@ function showOffer() {
 async function unsyncedEdit() {
   const revision = await app.request<Revision>("document.revision");
   return revision.document_id === baseline.document_id && revision.revision !== baseline.revision;
+}
+
+/** Sets a size on the model, then in the script. */
+function changeSize(name: string, expression: string) {
+  return new Promise<void>((resolve, reject) => {
+    void enqueue(async () => {
+      try {
+        await app.request("engine.execute", {
+          command: "parameters.change",
+          params: { name, expression },
+        });
+        await lookAtSizes();
+        resolve();
+      } catch (problem) {
+        return reject(problem);
+      }
+      if (part) await checkNative(part);
+    });
+  });
 }
 
 async function togglePanel() {
@@ -565,6 +590,15 @@ function Editor() {
               }}
             />
           )}
+        {overModel && !previewing && !away && compactWorkspace !== "rendering" && (
+          <QuickEdit
+            key={`sizes:${lease}`}
+            ref={sizes}
+            app={app}
+            native={part!.native}
+            change={changeSize}
+          />
+        )}
         {overModel && <PlayBar player={player} raised={failedNativeRevision !== undefined} />}
         {part && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
@@ -1263,6 +1297,7 @@ async function followModel() {
   }
   await checkNative(current);
   if (!owns()) return;
+  await lookAtSizes();
   if (
     leaving &&
     !failedNativeRevision &&

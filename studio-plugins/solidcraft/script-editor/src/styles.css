@@ -811,6 +811,56 @@ section[aria-busy="true"]::after {
   height: 14px;
 }
 
+.quick-edit {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.quick-edit > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke: var(--accent);
+}
+.size {
+  position: absolute;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-align: center;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.size[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+  border-color: var(--border);
+}
+form.size {
+  z-index: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.size input {
+  field-sizing: content;
+  min-width: 28px;
+  max-width: 96px;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  background: none;
+  border: 0;
+  outline: none;
+}
 .requirements {
   position: absolute;
   inset: 0;
