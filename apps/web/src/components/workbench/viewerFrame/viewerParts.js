@@ -67,7 +67,7 @@
    * SolidCraft's menu. A row is null (a rule), `{ heading }`, or `{ label, icon, on, mark, detail,
    * run }`; `mark` is "dot" where one of a set is on and "check" where each is on or off.
    */
-  function openMenu(anchor, rows, { above = false, left, width, label = "" } = {}) {
+  function openMenu(anchor, rows, { aside = false, left, width, label = "" } = {}) {
     const again = closeMenu?.anchor === anchor;
     closeMenu?.();
     if (again) return;
@@ -79,7 +79,7 @@
         const button = make(
           "button",
           { type: "button", role: row.mark ? "menuitemcheckbox" : "menuitem" },
-          row.icon ? icon(row.icon) : make("i", { className: "studio-icon" }),
+          ...(aside ? [] : [row.icon ? icon(row.icon) : make("i", { className: "studio-icon" })]),
           make("span", { textContent: row.label }),
         );
         if (row.detail) button.append(make("small", { textContent: row.detail }));
@@ -130,11 +130,13 @@
     const box = anchor.getBoundingClientRect();
     if (width) menu.style.width = `${width}px`;
     menu.style.left = `${Math.max(0, Math.min(left ?? box.left, innerWidth - menu.offsetWidth))}px`;
-    if (above) {
-      const bar = anchor.parentElement.getBoundingClientRect();
-      menu.style.bottom = `${innerHeight - bar.top + 6}px`;
-      menu.style.maxHeight = `${bar.top - 6 - 84}px`;
-    } else menu.style.top = `${box.bottom}px`;
+    menu.style.top = `${box.bottom}px`;
+    // As the viewer's own column opens its menus: to the left, level with the button.
+    menu.toggleAttribute("data-aside", aside);
+    if (aside) {
+      menu.style.left = `${box.left - 10 - menu.offsetWidth}px`;
+      menu.style.top = `${box.top}px`;
+    }
     anchor.ariaExpanded = "true";
     root.dataset.studioMenu = "";
     closeMenu = close;

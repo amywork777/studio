@@ -142,7 +142,7 @@ input {
 }
 .ready-chip {
   position: absolute;
-  bottom: calc(106px + var(--history, 0px));
+  bottom: calc(64px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -257,7 +257,7 @@ canvas {
 }
 .notice {
   position: absolute;
-  bottom: calc(106px + var(--history, 0px));
+  bottom: calc(64px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
@@ -304,7 +304,7 @@ section[aria-busy="true"]::after {
 
 .change-bar {
   position: absolute;
-  bottom: calc(54px + var(--history, 0px));
+  bottom: calc(12px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
   width: min(560px, calc(100% - 24px));
@@ -317,7 +317,7 @@ section[aria-busy="true"]::after {
     0 4px 6px -1px rgb(0 0 0 / 10%),
     0 2px 4px -2px rgb(0 0 0 / 10%);
 }
-/* Centred with SolidCraft's view bar, clear of its 250px tree, while there is room for both. */
+/* Centred on the model, clear of SolidCraft's 250px tree, while there is room for both. */
 .change-bar[data-beside] {
   width: clamp(380px, calc(100% - 524px), 560px);
 }
@@ -528,4 +528,310 @@ section[aria-busy="true"]::after {
 
 .native-view-cube [role="button"]:focus-visible {
   outline: 1px solid var(--accent);
+}
+
+/* The Studio viewer's view column and zoom (`DisplayColumn.jsx`, `ZoomControl.jsx`), measured from it. */
+.view-column,
+.view-zoom {
+  --ink: #6b7482;
+  --strong: #0a0a0a;
+  --halo: #ffffff;
+  --row: #e4e8ee;
+  --quiet: #737373;
+  --surface: rgb(255 255 255 / 95%);
+  --track: rgb(0 0 0 / 9%);
+  --fill: rgb(0 0 0 / 28%);
+  --thumb: #ffffff;
+  --thumb-edge: rgb(0 0 0 / 45%);
+  --dot: #2f7de0;
+  position: absolute;
+  z-index: 2;
+  color: var(--strong);
+}
+:root[data-theme="dark"] :is(.view-column, .view-zoom) {
+  --ink: #aeb5c1;
+  --strong: #fafafa;
+  --halo: #282b33;
+  --row: #3b404c;
+  --quiet: #adadad;
+  --surface: rgb(48 48 48 / 95%);
+  --track: rgb(255 255 255 / 12%);
+  --fill: rgb(255 255 255 / 32%);
+  --thumb: #dedede;
+  --thumb-edge: rgb(0 0 0 / 55%);
+  --dot: #6aaeff;
+}
+.view-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.view-opener {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.view-column button,
+.view-column input,
+.view-menu,
+.view-clip {
+  pointer-events: auto;
+}
+.view-button {
+  position: relative;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--ink);
+  background: none;
+  border-radius: 4px;
+}
+.view-button:hover {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--strong) 7%, transparent);
+}
+.view-button[aria-expanded="true"]:not([data-view-item="clip"]) {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--strong) 10%, transparent);
+}
+.view-button svg {
+  width: 16px;
+  height: 16px;
+  filter: drop-shadow(0 0 1px var(--halo)) drop-shadow(0 0 2px var(--halo));
+}
+.view-zoom .view-button {
+  width: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 1px var(--halo),
+    0 0 2px var(--halo);
+}
+.view-zoom .view-button span {
+  width: 36px;
+  text-align: right;
+}
+.view-button[data-changed]::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  background: var(--dot);
+  border-radius: 50%;
+}
+.view-button[data-tip][data-view-item]:is(:hover, :focus-visible)::after {
+  bottom: auto;
+  right: calc(100% + 6px);
+  left: auto;
+  padding: 6px 12px;
+  color: var(--strong);
+  font-weight: 400;
+  line-height: 16px;
+  white-space: pre;
+  text-shadow: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+  transform: none;
+}
+.view-button[aria-expanded="true"]::after {
+  display: none;
+}
+.view-menu {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 10px);
+  z-index: 1;
+  width: 176px;
+  padding: 6px;
+  color: var(--strong);
+  font-size: 12px;
+  line-height: 16px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 10%),
+    0 1px 2px -1px rgb(0 0 0 / 10%);
+}
+.view-zoom .view-menu {
+  width: 192px;
+}
+.view-menu > button {
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 6px 10px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border-radius: 6px;
+}
+.view-menu button:is(:hover, :focus-visible) {
+  background: var(--row);
+  outline: none;
+}
+.view-menu > button svg {
+  width: 16px;
+  height: 16px;
+  color: var(--quiet);
+}
+.view-menu > button svg:last-child {
+  margin-right: -3px;
+  color: inherit;
+}
+.view-menu > button span {
+  flex: 1;
+}
+.view-menu kbd {
+  color: var(--quiet);
+  font: inherit;
+  font-size: 11px;
+}
+.view-menu hr {
+  height: 1px;
+  margin: 4px -4px;
+  background: var(--border);
+  border: 0;
+}
+.view-clip {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 240px;
+  height: 40px;
+  padding: 5px;
+  font-size: 12px;
+  line-height: 16px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+  transform: translateY(-50%);
+}
+.view-clip > button,
+.view-clip > .view-opener > button {
+  justify-content: center;
+  height: 28px;
+  padding: 0 4px;
+  gap: 2px;
+  color: color-mix(in srgb, var(--strong) 70%, transparent);
+  background: none;
+  border-radius: 4px;
+}
+.view-clip > button {
+  width: 28px;
+}
+.view-clip > button:disabled {
+  opacity: 0.5;
+}
+.view-clip > button svg {
+  width: 12px;
+  height: 12px;
+}
+.view-clip > .view-opener > button svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0.6;
+}
+.view-clip > button:not(:disabled):hover,
+.view-clip > .view-opener > button:is(:hover, [aria-expanded="true"]) {
+  background: var(--row);
+}
+.view-axis {
+  top: calc(100% + 4px);
+  right: auto;
+  left: 0;
+  width: max-content;
+}
+.view-axes {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 28px;
+  padding: 2px 4px;
+}
+.view-axes button {
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border-radius: 4px;
+}
+.view-axes button[aria-checked="true"] {
+  background: var(--row);
+}
+.view-clip input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 0 8px;
+  appearance: none;
+  background: none;
+  outline: none;
+}
+.view-clip input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  background:
+    linear-gradient(90deg, var(--fill) calc(6px + var(--at) * (100% - 12px)), transparent 0),
+    var(--track);
+  border-radius: 3px;
+}
+.view-clip input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -3px;
+  appearance: none;
+  background: var(--thumb);
+  border: 1px solid var(--thumb-edge);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}
+.view-clip input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.view-clip label {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  color: var(--ink);
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.view-clip label:is(:hover, :focus-within) {
+  border-color: var(--border);
+}
+.view-clip label input {
+  field-sizing: content;
+  min-width: 8px;
+  padding: 0;
+  color: var(--strong);
+  text-align: right;
+  background: none;
+  border: 0;
+  outline: none;
 }

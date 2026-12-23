@@ -181,18 +181,12 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
     if (!rect || !native || event.target !== canvas) return false;
     const { clientX: x, clientY: y } = event;
     if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return false;
-    // The feature tree and navigation strip are painted over the model rectangle by egui.
+    // The feature tree and History are painted over the model rectangle by egui.
     // Give their original inputs back to egui, including scrolling and dragging.
     const outer = canvas.getBoundingClientRect();
     const localX = x - outer.left;
     const localY = y - outer.top;
     if (chrome?.browser && localX <= chrome.browser.x + 18) return false;
-    if (
-      chrome?.navigation.some(
-        (slot) => Math.abs(localY - slot.y) < 20 && Math.abs(localX - slot.x) < 29,
-      )
-    )
-      return false;
     return !chrome?.historyTop || localY < chrome.historyTop;
   }
 
@@ -390,21 +384,22 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
     publish();
   };
 
+  const toggleProjection = () =>
+    nativeCameraChange(async () => {
+      await app.request("ui.set", { perspective: !(native.fov > 0), autoOrthoFaces: false });
+      const next = await app.request("ui.camera");
+      // Keep the scale at the target while changing lenses.
+      const halfHeight =
+        native.distance * (native.fov > 0 ? Math.tan(native.fov / 2) : ORTHOGRAPHIC_SCALE);
+      const heightPerDistance = next.fov > 0 ? Math.tan(next.fov / 2) : ORTHOGRAPHIC_SCALE;
+      await app.request("ui.camera", { distance: halfHeight / heightPerDistance });
+    });
+
   function keyDown(event) {
     if (!rect || !native || event.target !== canvas || nativeBusy || event.defaultPrevented) return;
     if (isProjectionKey(event)) {
       consume(event);
-      if (!event.repeat) {
-        void nativeCameraChange(async () => {
-          await app.request("ui.set", { perspective: !(native.fov > 0), autoOrthoFaces: false });
-          const next = await app.request("ui.camera");
-          // Keep the scale at the target while changing lenses.
-          const halfHeight =
-            native.distance * (native.fov > 0 ? Math.tan(native.fov / 2) : ORTHOGRAPHIC_SCALE);
-          const heightPerDistance = next.fov > 0 ? Math.tan(next.fov / 2) : ORTHOGRAPHIC_SCALE;
-          await app.request("ui.camera", { distance: halfHeight / heightPerDistance });
-        });
-      }
+      if (!event.repeat) void toggleProjection();
       return;
     }
     if (pressZoomKey(event, { zoomBy, fit })) {
@@ -477,6 +472,9 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
   return {
     sync,
     runtime,
+    toggleProjection() {
+      if (native && rect && !nativeBusy) void toggleProjection();
+    },
     activate(preset) {
       if (!native || !rect) return;
       interrupt();

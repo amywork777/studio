@@ -84,7 +84,6 @@
 .studio-row,
 #studio-search,
 #studio-palette,
-#studio-view-bar,
 #studio-find,
 [data-panel-overlay="docked"] :is([data-panel-head], [data-tree-row]) {
   font-family: system-ui, sans-serif;
@@ -171,7 +170,7 @@
   background: var(--card);
   box-shadow: inset 0 -1px var(--border);
 }
-[data-studio-picture] :is(#studio-ribbon, #studio-view-bar, #studio-search) {
+[data-studio-picture] :is(#studio-ribbon, #studio-search) {
   display: none;
 }
 [data-cad-toolbar="tools"] > [aria-label="Interaction tools"] {
@@ -587,7 +586,7 @@
 
 /* Change box, SolidCraft's places */
 [data-slot="cad-file-view"] [data-quick-edit-row] {
-  bottom: 54px !important;
+  bottom: 12px !important;
   left: 50% !important;
   width: min(560px, calc(100% - 24px)) !important;
   transform: translateX(-50%);
@@ -652,115 +651,76 @@
   mask: var(--studio-pen) center / contain no-repeat;
 }
 
-/* View bar */
-#studio-view-bar {
+/* The view's column and percentage are the viewer's own, clear of a Browser on their side. */
+[data-studio-tree][data-studio-dock="right"]
+  [data-slot="cad-file-view"]
+  :is([data-view-column], [data-zoom-pill]) {
+  margin-right: 250px;
+}
+/* A drawing page's percentage, as the viewer draws it for its other flat views. */
+#studio-zoom {
+  --quiet: #6b7482;
+  --halo: #ffffff;
   position: fixed;
-  bottom: 7px;
-  left: 50%;
+  top: calc(var(--studio-top) + 14px);
+  right: 8px;
   z-index: 31;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 40px;
-  padding: 3px;
-  color: var(--studio-ink, var(--foreground));
-  background: color-mix(in srgb, var(--card) 85%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  opacity: 0.45;
-  pointer-events: auto;
-  transform: translateX(-50%);
-}
-#studio-view-bar:is(:hover, :focus-within, :has([aria-expanded="true"])) {
-  opacity: 1;
-}
-#studio-view-bar button {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 32px;
-  padding: 0 7px;
-  white-space: nowrap;
-  border-radius: 7px;
+  width: 48px;
+  height: 28px;
+  padding: 0 6px;
+  color: var(--quiet);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: right;
+  text-shadow:
+    0 0 1px var(--halo),
+    0 0 2px var(--halo);
+  border-radius: 4px;
   cursor: pointer;
 }
-@media (max-width: 391px) {
-  #studio-view-bar button {
-    padding: 0 5px;
-  }
+[data-studio-look="dark"] #studio-zoom {
+  --quiet: #aeb5c1;
+  --halo: #282b33;
 }
-#studio-view-bar .studio-icon {
-  width: 18px;
-  height: 18px;
+#studio-zoom:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
 }
-#studio-view-bar button[data-menu] {
-  padding-right: 6px;
+#studio-zoom[aria-expanded="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
-#studio-view-bar button[data-menu]::after {
-  width: 12px;
-  height: 12px;
-  margin-left: 5px;
-  content: "";
-  background: currentColor;
-  mask: var(--studio-chevron) center / contain no-repeat;
-  transform: rotate(180deg);
-}
-#studio-view-bar button span {
-  margin-left: 6px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-#studio-view-bar button:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
-  background: var(--studio-raised, var(--muted));
-}
-#studio-view-bar button[aria-pressed="true"] {
-  color: var(--ring);
-}
-#studio-view-bar hr {
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--border);
-  border: 0;
-}
-#studio-view-bar:not([data-short]) #studio-view-more,
-#studio-view-bar[data-short] #studio-display {
+#studio-zoom[hidden],
+[data-studio-picture] #studio-zoom {
   display: none;
 }
-/* At rest SolidCraft's dividers fade out over a model, and a sheet's bar stays clearer. */
-[data-studio-flat] #studio-view-bar:not(:hover, :focus-within, :has([aria-expanded="true"])) {
-  opacity: 0.65;
+.studio-popup[data-aside] {
+  padding: 6px;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--popover) 95%, transparent);
+  border-radius: 8px;
 }
-:root:not([data-studio-flat])
-  #studio-view-bar:not(:hover, :focus-within, :has([aria-expanded="true"]))
-  hr {
-  opacity: 0;
+.studio-popup[data-aside] button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
 }
-[data-studio-tool="pan"] canvas {
-  cursor: move !important;
+.studio-popup[data-aside] hr {
+  margin: 4px -4px;
 }
-[data-studio-tool="orbit"] canvas {
-  cursor: grab !important;
+
+/* The command search reaches the corner at these widths, so the percentage goes under it. */
+@media (min-width: 620px) and (max-width: 699px) {
+  #studio-zoom,
+  [data-slot="cad-file-view"] [data-zoom-pill] {
+    margin-top: 18px;
+  }
 }
-[data-studio-tool="zoom"] canvas {
-  cursor: ns-resize !important;
-}
-[data-studio-tool="lookat"] canvas {
-  cursor: crosshair !important;
-}
-/* The viewer's own options: the bar's menus list them, and a tool of theirs opens over the bar. */
-[data-slot="cad-file-view"] [data-view-column] {
-  inset: auto 12px 100px auto !important;
-}
-[data-slot="cad-file-view"] [data-view-column] [data-view-column-item],
-[data-slot="cad-file-view"] [data-zoom-pill] {
-  visibility: hidden;
-}
-[data-slot="cad-file-view"] [data-view-column] [data-view-column-item] {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-}
+
 /* Clear of the corner where the command search is. */
 [data-slot="cad-file-view"] [data-view-cube] {
   margin: 31px 0.5px 0 0;
@@ -1016,7 +976,7 @@
 }
 #studio-notice {
   position: fixed;
-  bottom: 106px;
+  bottom: 64px;
   left: 50%;
   z-index: 40;
   display: flex;
@@ -1047,14 +1007,14 @@
 
 /* A strength check's colour scale sits on the change box's line: it steps up above the box. */
 [data-slot="cad-file-view"] div:has(> [role="group"] > [data-fea-field]) {
-  bottom: 106px !important;
+  bottom: 64px !important;
 }
 [data-studio-picture] div:has(> [role="group"] > [data-fea-field]) {
-  bottom: 64px !important;
+  bottom: 22px !important;
 }
 /* The Browser stops above a strength check's colour scale where it reaches under it. */
 @media (max-width: 879px) {
   [data-slot="cad-file-view"]:has([data-fea-field]) [data-panel-overlay="docked"] {
-    max-height: calc(100% - 158px);
+    max-height: calc(100% - 116px);
   }
 }

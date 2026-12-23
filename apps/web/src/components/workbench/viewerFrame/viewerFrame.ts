@@ -10,8 +10,8 @@ import chrome from "./viewerChrome.js?raw";
 const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
 /**
- * The text-to-cad viewer's page in the frame SolidCraft has: the same rows, Browser, change box,
- * view bar and command search (`viewerChrome.js`). The viewer is the plugin's, so this works from
+ * The text-to-cad viewer's page in the frame SolidCraft has: the same rows, Browser, change box
+ * and command search (`viewerChrome.js`). The viewer is the plugin's, so this works from
  * outside, on the regions it marks. `file` names what is open, which its mode comes from.
  */
 export function withViewerFrame(html: string, file: string | undefined): string {

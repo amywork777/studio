@@ -3,7 +3,7 @@
 // strip stays on the page, unseen; these press its buttons.
 (() => {
   const frame = window.studioFrame;
-  const { root, make, icon, find, tell, browser, tool, stripButton } = frame;
+  const { root, make, icon, find, tell, browser, tool, stripButton, openMenu } = frame;
   const file = (document.currentScript?.dataset.file ?? "").toLowerCase();
   const extension = file.slice(file.lastIndexOf(".") + 1);
   const mainModes = [
@@ -161,12 +161,39 @@
       if (stripButton(pattern)) list.push([label, artwork, () => stripButton(pattern)?.click()]);
     };
     strip("Preview", "preview", /^Preview/);
-    if (tool("select"))
-      list.push(["Select", "select", () => tool("select")?.onSelect(), { tool: "select" }]);
+    if (tool("select")) list.push(["Select", "select", select, { tool: "select" }]);
     strip("Display", "display", /^Display/);
     const named = new Set(list.map(([label]) => label));
     list.push(...others.filter(([label]) => !named.has(label)));
     return list;
+  }
+
+  /** Select, and what a click picks where the viewer's own Select offers that. */
+  function select(event) {
+    const filter = frame.filter();
+    tool("select")?.onSelect();
+    const anchor = event?.currentTarget;
+    if (!filter || !anchor?.matches(".studio-tool")) return;
+    const all = [...filter.kinds, ...(filter.extras ?? [])];
+    const order = filter.order ?? all.map(({ id }) => id);
+    openMenu(
+      anchor,
+      [
+        { heading: "What a click picks" },
+        ...all.map(({ id, label }) => ({
+          label,
+          mark: "check",
+          on: filter.value.includes(id),
+          run: () =>
+            filter.onChange(
+              order.filter((each) =>
+                each === id ? !filter.value.includes(id) : filter.value.includes(each),
+              ),
+            ),
+        })),
+      ],
+      { width: 204, label: "Selection" },
+    );
   }
 
   const button = ([label, artwork, run, more = {}], className) => {
@@ -231,7 +258,7 @@
       ? [{ label: "Draw", icon: "draw", path: "Change box › Markup", run: draw }]
       : []),
     ...browser.commands(),
-    ...frame.viewBar.commands(),
+    ...frame.viewControls.commands(),
   ];
 
   // Draw is in the change box, where SolidCraft has it.
@@ -290,7 +317,7 @@
     drawModes();
     drawTools();
     browser.update();
-    frame.viewBar.update();
+    frame.viewControls.update();
     frame.search.update();
     placeDraw();
     root.toggleAttribute("data-studio-tree", browser.isOpen());

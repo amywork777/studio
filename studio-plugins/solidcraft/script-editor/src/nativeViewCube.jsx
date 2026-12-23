@@ -7,6 +7,7 @@ import {
   getActiveViewPlaneFaceId,
 } from "../../../../text-to-cad/packages/ui/src/renderers/kit/camera/viewportCameraKit.js";
 import { cameraOrientation } from "./cubeCamera";
+import { ViewColumn } from "./ViewColumn.jsx";
 import { mountNativeViewportCamera, viewerControlsHost } from "./nativeViewportCamera";
 
 export function setNativeViewerControls(value) {
@@ -20,8 +21,14 @@ const NATIVE_SIZE = 116;
 const SIZE = 82;
 const RIGHT = 2;
 const UP = 6;
+/** The Browser's width, and History's height along the bottom. */
+const BROWSER = 250;
+const HISTORY = 41;
+/** Half of the floating command search. */
+const SEARCH = 82;
 
-export function NativeViewCube({ app, scheme, drop, onCamera }) {
+export function NativeViewCube({ app, path, scheme, drop, onCamera }) {
+  const [shown, setShown] = useState(null);
   const [cube, setCube] = useState(null);
   const [active, setActive] = useState("");
   const [orientation] = useState(() => createViewPlaneOrientationStore());
@@ -48,7 +55,16 @@ export function NativeViewCube({ app, scheme, drop, onCamera }) {
           app.request("ui.camera"),
         ]);
         if (stopped) return;
-        const view = views.find((entry) => entry.active && entry.kind === "model");
+        const front = views.find((entry) => entry.active);
+        const view = front?.kind === "model" ? front : undefined;
+        // Studio's view column stands in for SolidCraft's bar.
+        if (status.ui.showNavigationBar)
+          void app
+            .request("engine.execute", {
+              command: "view.navigation_bar",
+              params: { visible: false },
+            })
+            .catch(() => {});
         // Drawing, flat views and native modeling gestures use their own tools.
         const modeling =
           view &&
@@ -61,18 +77,41 @@ export function NativeViewCube({ app, scheme, drop, onCamera }) {
           !status.windows?.length &&
           !status.ui.paletteOpen &&
           status.ui.tab !== "SKETCH";
+        const handles = status.ui.showBrowser
+          ? await app.request("ui.handles", { prefix: "browser:" })
+          : [];
+        if (stopped) return;
+        const browser = handles.find(
+          ({ name }) => name === "browser:magnifier" || name === "browser:search:clear",
+        );
+        const covered =
+          status.home ||
+          status.dialog ||
+          status.render?.active ||
+          status.file_dialog_open ||
+          status.windows?.length;
+        const sheet = front?.kind === "sheet" && status.sheet_page?.zoom > 0;
+        const [search] = sheet ? await app.request("ui.handles", { prefix: "palette:search" }) : [];
+        if (stopped) return;
+        const next =
+          covered || !(view || sheet)
+            ? null
+            : {
+                kind: front.kind,
+                style: status.ui.visualStyle,
+                perspective: camera?.fov > 0,
+                zoom: status.sheet_page?.zoom,
+                viewport: status.viewport,
+                // SolidCraft's floating search reaches the corner in some layouts.
+                below: search?.x + SEARCH > canvas.clientWidth - 56,
+                right: browser?.x > canvas.clientWidth / 2 ? BROWSER : 0,
+              };
+        const drawn = JSON.stringify(next);
+        setShown((now) => (JSON.stringify(now) === drawn ? now : next));
         if (modeling) {
-          const [browser, nav] = await Promise.all([
-            status.ui.showBrowser ? app.request("ui.handles", { prefix: "browser:" }) : [],
-            status.ui.showNavigationBar ? app.request("ui.handles", { prefix: "nav:slot:" }) : [],
-          ]);
-          if (stopped) return;
           input.sync(camera, status.viewport, {
-            browser: browser.find(
-              ({ name }) => name === "browser:magnifier" || name === "browser:search:clear",
-            ),
-            navigation: nav,
-            historyTop: status.ui.showTimeline && nav.length ? nav[0].y + 20 : undefined,
+            browser,
+            historyTop: status.ui.showTimeline ? canvas.clientHeight - HISTORY : undefined,
           });
         } else {
           input.sync(null, null);
@@ -116,33 +155,44 @@ export function NativeViewCube({ app, scheme, drop, onCamera }) {
     };
   }, [app, orientation, onCamera]);
 
-  if (!cube) return null;
   return (
-    <div
-      className="native-view-cube"
-      style={{
-        left: cube.x + NATIVE_SIZE - SIZE + RIGHT,
-        top: cube.y + drop - UP,
-        width: SIZE,
-        height: SIZE,
-      }}
-    >
-      <ViewPlaneControl
-        showViewPlane
-        meshData
-        viewPlaneOffsetLeft={0}
-        viewPlaneOffsetTop={0}
-        viewPlaneSize={SIZE}
-        scheme={scheme}
-        viewPlaneFaces={VIEW_PLANE_FACES}
-        activeViewPlaneFace={active}
-        orientation={orientation}
-        activateViewPlaneFace={(id) => {
-          const preset = VIEW_PLANE_FACE_BY_ID[id];
-          if (preset) controller.current?.activate(preset);
-        }}
-        orbitViewCube={(dx, dy, starts) => controller.current?.orbit(dx, dy, starts)}
-      />
-    </div>
+    <>
+      {shown && (
+        <ViewColumn
+          app={app}
+          path={path}
+          view={shown}
+          toggleProjection={() => controller.current?.toggleProjection()}
+        />
+      )}
+      {cube && (
+        <div
+          className="native-view-cube"
+          style={{
+            left: cube.x + NATIVE_SIZE - SIZE + RIGHT,
+            top: cube.y + drop - UP,
+            width: SIZE,
+            height: SIZE,
+          }}
+        >
+          <ViewPlaneControl
+            showViewPlane
+            meshData
+            viewPlaneOffsetLeft={0}
+            viewPlaneOffsetTop={0}
+            viewPlaneSize={SIZE}
+            scheme={scheme}
+            viewPlaneFaces={VIEW_PLANE_FACES}
+            activeViewPlaneFace={active}
+            orientation={orientation}
+            activateViewPlaneFace={(id) => {
+              const preset = VIEW_PLANE_FACE_BY_ID[id];
+              if (preset) controller.current?.activate(preset);
+            }}
+            orbitViewCube={(dx, dy, starts) => controller.current?.orbit(dx, dy, starts)}
+          />
+        </div>
+      )}
+    </>
   );
 }

@@ -154,7 +154,7 @@ async function inspectNativeTools() {
     dialog?: unknown;
     windows?: string[];
   }>("ui.inspect");
-  // SolidCraft's view bar rises over its History; so does everything drawn above that bar.
+  // Everything drawn over the bottom of the model rises over SolidCraft's History.
   document.documentElement.style.setProperty("--history", ui.showTimeline ? "41px" : "0px");
   const editing = Boolean(tool || dialog || windows?.length || forms_prototype?.active);
   const covered = Boolean(dialog || windows?.length);
@@ -443,6 +443,7 @@ function Editor() {
           <NativeViewCube
             key={lease}
             app={app}
+            path={part.path}
             scheme={nativeTheme.base}
             drop={narrow ? 32 : 0}
             onCamera={followCamera}
