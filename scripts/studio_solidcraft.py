@@ -516,6 +516,16 @@ def runtime_resource(uri):
     return {"contents": [{"uri": uri, "blob": base64.b64encode(data).decode(), "mimeType": "application/octet-stream"}]}
 
 
+@lru_cache(maxsize=1)
+def check_runs():
+    # Kept apart from `local_module`, which loads its helpers again after a trace: the runs would be lost.
+    path = Path(__file__).with_name("studio_solidcraft_check.py")
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def answer(method, params):
     if method == "initialize":
         return {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}, "resources": {}},
@@ -534,6 +544,8 @@ def answer(method, params):
                           tool("part_export_targets", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_state", {"document": {"type": "string"}, "files": {"type": "object"}}),
                           tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
+                          tool("check_start", {name: {"type": "string"} for name in ("kind", "project", "result", "part")}),
+                          tool("check_state", {"run": {"type": "string"}}), tool("check_stop", {"run": {"type": "string"}}),
                           tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL, WORKSPACE_TOOL, SHOW_TOOL]}
     if method == "resources/read" and params["uri"] == URI:
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
@@ -593,6 +605,10 @@ def answer(method, params):
             data = create_drawing(args["document"], args["name"])
         elif name == "show_workspace":
             data = show_workspace(args["document"], args["workspace"])
+        elif name == "check_start":
+            data = check_runs().start(args["kind"], args["project"], args["result"], args["part"])
+        elif name in ("check_state", "check_stop"):
+            data = (check_runs().state if name == "check_state" else check_runs().stop)(args["run"])
         elif name == "part_dimension":
             data = run(args["values"], change=args["change"])
         else:

@@ -172,6 +172,7 @@ export interface PluginViewFrameProps {
   readonly focusPlace?: ViewerFocusPlace | null | undefined;
   /** Studio: the part this file was made from, which the mode row over it opens. */
   readonly sourcePart?: string | null | undefined;
+  readonly projectFolder?: string | undefined;
   /** Studio: whether this view is the tab in front beside its chat (a kept one behind is not). */
   readonly front?: boolean | undefined;
 }
@@ -827,6 +828,8 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
               front={props.front !== false}
               part={props.sourcePart ?? null}
               openPart={props.onOpenFile}
+              target={target}
+              folder={props.projectFolder}
             />
           )}
         </>

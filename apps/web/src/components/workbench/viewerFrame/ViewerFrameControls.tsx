@@ -6,6 +6,8 @@ import { observeResize } from "~/lib/observeResize";
 import { EditorModeButtons } from "../solidcraft/EditorModeButtons";
 import { resolveEditorMode, useEditorMode } from "../solidcraft/editorMode";
 import { useTrafficLightsWidth } from "../solidcraft/trafficLights";
+import type { PluginViewTarget } from "../../plugins/PluginViewFrame";
+import { useCheckRun } from "./checkRun";
 import { wantWorkspace } from "../solidcraft/wantedWorkspace";
 
 /** Over the whole window in place: the box keeps its spot in the page, so its iframe never reloads. */
@@ -31,13 +33,18 @@ export function ViewerFrameControls({
   front,
   part,
   openPart,
+  target,
+  folder,
 }: {
   box: RefObject<HTMLDivElement | null>;
   frame: RefObject<HTMLIFrameElement | null>;
   front: boolean;
   part: string | null;
   openPart: ((path: string) => void) | undefined;
+  target: PluginViewTarget;
+  folder: string | undefined;
 }) {
+  const canRun = useCheckRun(frame, target, folder, part);
   const [drawn, setDrawn] = useState(false);
   const [width, setWidth] = useState(0);
   const mode = useEditorMode((state) => state.mode);
@@ -106,6 +113,9 @@ export function ViewerFrameControls({
             hasPart: canOpen,
             ink,
             raised,
+            look: theme.appearance,
+            canRun,
+            part: part?.replace(/^.*[\\/]|\.[^.]+$/g, ""),
           },
         },
         "*",
@@ -113,7 +123,7 @@ export function ViewerFrameControls({
     };
     send();
     return observeResize([before, after], send);
-  }, [drawn, frame, canOpen, ink, raised]);
+  }, [drawn, frame, canOpen, canRun, part, ink, raised, theme.appearance]);
 
   if (!drawn) return null;
   return (

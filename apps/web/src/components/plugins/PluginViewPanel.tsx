@@ -84,6 +84,7 @@ export default function PluginViewPanel(props: {
         editStateKey={pluginViewKey(threadRef, surface.id)}
         focusPlace={viewerFocusPlace(threadRef, surface)}
         sourcePart={sourcePart}
+        projectFolder={props.workspaceRoot}
         front={props.front ?? true}
       />
     </>

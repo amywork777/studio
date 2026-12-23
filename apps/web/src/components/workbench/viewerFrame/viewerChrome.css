@@ -16,8 +16,83 @@
   flex: none;
   width: 24px;
   height: 24px;
-  background: currentColor;
-  mask: var(--icon) center / contain no-repeat;
+}
+.studio-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* SolidCraft's artwork is drawn in its own colours; its toolbar gives them the theme's
+   (`studioNativeTheme`), light and dark. */
+.studio-icon svg {
+  --line: var(--ring);
+  --lit: #e2e8ef;
+  --side: #b8c3cf;
+  --deep: #8e9faf;
+  --paper: #e2e8ef;
+  --soft: #8e9faf;
+  --bright: var(--studio-raised, #f5f5f5);
+}
+[data-studio-look="dark"] .studio-icon svg {
+  --lit: #8da3c3;
+  --side: #6d81a2;
+  --deep: #546782;
+  --paper: #39465a;
+  --soft: #8da3c3;
+}
+.studio-icon [stroke="#34465b"],
+.studio-icon [stroke="#236ead"],
+.studio-icon [stroke="#328bd3"] {
+  stroke: var(--line);
+}
+.studio-icon [fill="#34465b"],
+.studio-icon [fill="#236ead"],
+.studio-icon [fill="#328bd3"] {
+  fill: var(--line);
+}
+.studio-icon [fill="#b9ddf8"] {
+  fill: var(--bright);
+}
+.studio-icon [fill="#e2e8ef"] {
+  fill: var(--lit);
+}
+.studio-icon [fill="#b8c3cf"] {
+  fill: var(--side);
+}
+.studio-icon [fill="#8e9faf"] {
+  fill: var(--deep);
+}
+.studio-icon [stroke="#8e9faf"] {
+  stroke: var(--deep);
+}
+/* Studio's own: a panel with lines on it, and its quieter lines. */
+.studio-icon [fill="#eef2f6"] {
+  fill: var(--paper);
+}
+.studio-icon [stroke="#8e9fb0"] {
+  stroke: var(--soft);
+}
+.studio-icon [fill="#ffffff"] {
+  fill: var(--card);
+}
+.studio-icon [stroke="#ffffff"] {
+  stroke: var(--card);
+}
+
+/* SolidCraft draws the words on its canvas in the system font's display cut. */
+.studio-popup,
+.studio-row,
+#studio-search,
+#studio-palette,
+#studio-view-bar,
+#studio-find,
+[data-panel-overlay="docked"] :is([data-panel-head], [data-tree-row]) {
+  font-family: system-ui, sans-serif;
+  font-variation-settings: "opsz" 28;
+  font-weight: 560;
+  font-size: 12.5px;
+  line-height: 16px;
+  letter-spacing: 0.18px;
 }
 
 /* Modes */
@@ -51,11 +126,10 @@
   display: none;
 }
 .studio-pill .studio-icon {
-  width: 16px;
-  height: 16px;
-  margin: 0 -2px;
+  width: 12px;
+  height: 12px;
 }
-.studio-pill:hover:not(:disabled),
+.studio-pill:hover,
 .studio-pill[aria-pressed="true"],
 .studio-pill[data-active] {
   background: var(--studio-raised, var(--muted));
@@ -63,10 +137,6 @@
 .studio-pill[aria-pressed="true"],
 .studio-pill[data-active] {
   color: var(--studio-ink, var(--foreground));
-}
-.studio-pill:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .studio-menu {
   position: absolute;
@@ -81,104 +151,81 @@
   width: 100%;
 }
 
-/* Ribbon: this page's own tools, then the viewer's on the same row. */
+@media (max-width: 499px) {
+  #studio-modes {
+    gap: 0;
+  }
+  .studio-pill {
+    padding: 0 7px;
+  }
+}
+
+/* Ribbon. The viewer's own strip stays on the page for these to press. */
 #studio-ribbon {
   position: fixed;
   inset: var(--studio-bar) 0 auto;
-  z-index: 49;
+  z-index: 50;
   display: flex;
   align-items: center;
   gap: 4px;
   height: 48px;
-  padding: 3px 0 3px 6px;
+  padding: 3px 6px;
   background: var(--card);
   box-shadow: inset 0 -1px var(--border);
 }
-[data-studio-picture] :is(#studio-ribbon, #studio-view-bar) {
+[data-studio-picture] :is(#studio-ribbon, #studio-view-bar, #studio-search) {
   display: none;
 }
-.studio-tool,
-[data-cad-toolbar="tools"] button[data-studio-icon] {
-  position: relative;
-  display: flex !important;
+[data-cad-toolbar="tools"] > [aria-label="Interaction tools"] {
+  position: absolute;
+  visibility: hidden;
+}
+.studio-tool {
+  display: flex;
   flex: none;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  width: auto !important;
   min-width: 34px;
-  height: 41px !important;
+  height: 42px;
   padding: 2px 5px;
-  border: 0;
   border-radius: 10px;
-  background: transparent;
   color: var(--studio-ink, var(--foreground));
-  font-size: 10px !important;
-  font-weight: 400;
-  line-height: 13px !important;
+  font-size: 10px;
+  line-height: 13px;
   white-space: nowrap;
   cursor: pointer;
+  list-style: none;
 }
-.studio-tool .studio-icon {
-  color: var(--ring);
-}
-.studio-tool:hover,
-.studio-tool[aria-pressed="true"],
-[data-cad-toolbar="tools"]
-  button[data-studio-icon]:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
-  background: var(--studio-raised, var(--muted)) !important;
-}
-/* On from the start, so SolidCraft leaves these two unmarked. */
-[data-cad-toolbar="tools"]
-  button:is([data-studio-icon="select"], [data-studio-icon="tree"]):not(:hover) {
-  background: transparent !important;
-}
-[data-cad-toolbar="tools"] button[data-studio-icon] > * {
+.studio-tool::-webkit-details-marker {
   display: none;
 }
-[data-cad-toolbar="tools"] button[data-studio-icon]::before {
-  content: "";
-  flex: none;
-  width: 24px;
-  height: 24px;
-  background: var(--ring);
-  mask: var(--icon) center / contain no-repeat;
+:is(.studio-tool, .studio-tool-menu button):is(:hover, [aria-pressed="true"]) {
+  background: var(--studio-raised, var(--muted));
 }
-[data-cad-toolbar="tools"] button[data-studio-icon]::after {
-  position: static;
-  width: auto;
-  height: auto;
-  transform: none;
-  content: attr(data-studio-label);
+.studio-tool-menu {
+  position: absolute;
+  top: 100%;
+  right: 6px;
+  min-width: max-content;
+  padding: 3px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 16%, transparent);
 }
-[data-cad-toolbar="tools"] {
-  position: fixed;
-  top: var(--studio-bar);
-  left: max(6px, calc(var(--studio-own-tools, 0px) + 4px));
-  right: 0;
-  z-index: 50;
-  align-items: flex-start;
-  max-width: none;
-  pointer-events: none;
-}
-[data-cad-toolbar="tools"] > [aria-label="Interaction tools"] {
-  height: 48px;
+.studio-tool-menu button {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-/* Tree and More end the row, as in SolidCraft. */
-[data-cad-toolbar="tools"] [data-studio-icon="tree"] {
-  order: 1;
-}
-[data-cad-toolbar="tools"] [data-studio-icon="more"] {
-  order: 2;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 10px;
+  color: var(--studio-ink, var(--foreground));
+  font-size: 12px;
+  line-height: 16.8px;
+  cursor: pointer;
 }
 
 /* The view under both rows */
@@ -186,6 +233,13 @@
   height: calc(100% - var(--studio-top));
   margin-top: var(--studio-top);
   overflow: visible;
+}
+
+/* A sheet, a board and a flat profile fit beside the Browser, not under it, where there is room. */
+@media (min-width: 620px) {
+  [data-studio-flat][data-studio-tree]:not([data-studio-dock]) [data-cad-canvas-box] {
+    left: 250px;
+  }
 }
 
 /* SolidCraft's canvas colours behind the flat views, which draw on a clear canvas
@@ -196,80 +250,338 @@
 [data-slot="cad-file-view"][data-viewport-scheme="dark"] {
   background: linear-gradient(#2f3541, #282e39);
 }
+[data-studio-flat] [data-slot="cad-file-view"][data-viewport-scheme="light"] {
+  background: #dbe1e9;
+}
+[data-studio-flat] [data-slot="cad-file-view"][data-viewport-scheme="dark"] {
+  background: #2c323d;
+}
 
-/* Browser */
+/* Browser: SolidCraft's 250px panel, 32px heading and 26px rows, 14px in for each level. */
 [data-panel-overlay="docked"] {
   --foreground: var(--studio-ink) !important;
   --frost-panel: 82% !important;
   --frost-tint: var(--card) !important;
   --cad-control: 26px;
-  --cad-text-panel: 13px;
+  --cad-row: 26px;
+  --cad-text-panel: 12.5px;
   --panel-inset: 12px;
+  --tree-row-hang: 9px !important;
+  --tree-row-pad: 29.5px !important;
+  --tree-row-actions-pad: 11.5px !important;
   bottom: auto;
+  margin-top: -1px;
   width: 250px !important;
   max-height: calc(100% - 114px);
-  border-bottom: 1px solid var(--border);
+  border: solid var(--border);
+  border-width: 1px;
+}
+:where(#studio-pages) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+}
+#studio-pages[data-open] {
+  display: flex;
+}
+#studio-pages > [data-panel-scroller] {
+  overflow: auto;
+}
+[data-studio-dock="right"] [data-panel-overlay="docked"] {
+  right: 0;
+  left: auto;
+}
+[data-studio-dock="floating"] [data-panel-overlay="docked"] {
+  top: var(--studio-float-y);
+  left: var(--studio-float-x);
+  border-radius: 10px;
 }
 [data-panel-overlay="docked"] [data-panel-grip] {
   display: none;
 }
 [data-panel-overlay="docked"] [data-panel-head] {
-  height: 32px !important;
-  padding: 0 8px 0 12px !important;
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0;
+  box-sizing: border-box !important;
+  height: 32.5px !important;
+  padding: 0 1.5px 0 29.5px !important;
   border-bottom: 1px solid var(--border);
 }
 [data-panel-overlay="docked"] [data-panel-head]:not(:has(input))::before {
   flex: 1;
-  color: var(--foreground);
   content: "Browser";
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
+  /* The size's own cut at two pixels to the point is the text one, so not 28 here. */
+  font-variation-settings: "opsz" 27;
+  letter-spacing: 0.1px;
 }
-[data-panel-overlay="docked"] :is([data-flat-panel-tab-row], [data-flat-panel-heading]) {
+[data-panel-overlay="docked"] :is([data-flat-panel-tab-row], [data-flat-panel-heading]),
+[data-panel-overlay="docked"] [data-flat-panel-search-open] {
   position: absolute !important;
   visibility: hidden;
 }
 [data-panel-overlay="docked"] [data-panel-head] > :has([data-flat-panel-tab-row]) {
   flex: none;
 }
-[data-panel-overlay="docked"] [data-panel-head] button {
-  color: var(--foreground);
+#studio-grip {
+  position: absolute;
+  top: 8.5px;
+  left: 11px;
+  width: 9px;
+  height: 14px;
+  background: radial-gradient(circle, var(--muted-foreground) 1px, transparent 1.4px) 0 0 / 5px 5px;
+  cursor: grab;
+  touch-action: none;
 }
-#studio-fold {
-  order: 1;
+:is(#studio-seek, #studio-dots, #studio-fold) {
   display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
   flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--foreground);
   border-radius: 6px;
   cursor: pointer;
 }
+:is(#studio-seek, #studio-dots, #studio-fold):is(:hover, [aria-expanded="true"]) {
+  background: var(--studio-raised, var(--muted));
+}
+:is(#studio-seek, #studio-dots, #studio-fold) .studio-icon {
+  width: 18.5px;
+  height: 18.5px;
+}
+#studio-dots {
+  position: relative;
+}
+#studio-dots::before {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 16px;
+  content: "";
+  background: var(--border);
+}
 #studio-fold .studio-icon {
-  width: 20px;
-  height: 20px;
   transform: rotate(180deg);
 }
-#studio-fold:hover {
-  background: var(--accent);
-}
-[data-studio-tree-folded] #studio-fold .studio-icon {
+[data-studio-folded] #studio-fold .studio-icon {
   transform: none;
 }
-[data-studio-tree-folded] [data-panel-overlay="docked"] > :not([data-panel-head]) {
+[data-studio-folded] [data-panel-overlay="docked"] > :not([data-panel-head]),
+[data-studio-file-shut] [data-panel-overlay="docked"] [data-panel-scroller],
+[data-studio-folder-shut] [data-panel-overlay="docked"] [data-panel-scroller] {
   display: none;
 }
-[data-studio-tree-folded] [data-panel-overlay="docked"] [data-panel-head] {
+[data-studio-folded] [data-panel-overlay="docked"] [data-panel-head] {
   border-bottom: 0;
+}
+/* Searching: the field takes the heading's place. */
+[data-panel-overlay="docked"] [data-panel-head]:has(input) {
+  padding-left: 27px !important;
+}
+[data-panel-head]:has(input) #studio-grip {
+  left: 4px;
+}
+[data-panel-head]:has(input) #studio-seek {
+  display: none;
+}
+#studio-find {
+  position: absolute;
+  top: 3px;
+  left: 27px;
+  display: flex;
+  align-items: center;
+  width: 160px;
+  height: 25px;
+  padding: 0 2px 0 8px;
+  background: var(--background);
+  border: 1px solid var(--ring);
+  border-radius: 8px;
+}
+#studio-find .studio-icon {
+  width: 14px;
+  height: 14px;
+}
+#studio-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  outline: none;
+}
+[data-studio-missed] {
+  display: none !important;
+}
+
+.studio-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: calc(100% - 6px);
+  height: 26px;
+  margin: 0 3px;
+  color: var(--foreground);
+  text-align: left;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#studio-tree-top {
+  flex: none;
+  padding-top: 1.5px;
+}
+.studio-row:hover {
+  background: var(--studio-raised, var(--muted));
+}
+.studio-row > * {
+  position: absolute;
+}
+.studio-row > .studio-icon {
+  left: calc(34px + var(--in));
+  width: 16px;
+  height: 16px;
+}
+.studio-row[aria-expanded] > .studio-icon:first-child {
+  left: calc(2px + var(--in));
+  width: 12px;
+  height: 12px;
+  color: var(--muted-foreground);
+}
+.studio-row > span {
+  left: calc(47px + var(--in));
+  right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateY(0.5px);
+}
+.studio-row[data-level="0"] {
+  --in: 0px;
+}
+.studio-row[data-level="0"] > .studio-icon:not(:first-child) {
+  left: 41px;
+}
+.studio-row[data-level="0"] > span {
+  left: 62px;
+}
+.studio-row[data-level="1"] {
+  --in: 14px;
+}
+.studio-row[data-level="1"] > .studio-icon:not(:first-child) {
+  left: 40px;
+}
+.studio-row[data-level="1"] > span {
+  left: 61px;
+}
+.studio-row[data-level="2"] > .studio-icon {
+  left: 54px;
+}
+.studio-row[data-level="2"] > span {
+  left: 75px;
+}
+/* The open file, SolidCraft's mark for the component being worked on. */
+.studio-row > b {
+  left: 26px;
+  width: 12px;
+  height: 12px;
+  border: 1.2px solid var(--ring);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ring) 2.6px, transparent 3px);
+}
+[data-panel-overlay="docked"] [data-flat-panel-body] {
+  padding-top: 0 !important;
 }
 [data-panel-overlay="docked"] [data-tree-row] {
   height: 26px;
   min-height: 26px;
+  border-radius: 6px;
 }
-[data-panel-overlay="docked"] [data-flat-panel-body] {
-  padding-top: 4px !important;
+[data-panel-overlay="docked"] [data-tree-row]:hover {
+  background: var(--studio-raised, var(--muted));
+}
+[data-virtual-row] {
+  height: 26px;
+}
+:has(> [data-virtual-row]) {
+  margin-bottom: var(--studio-less, 0);
+}
+[data-panel-overlay="docked"] [data-tree-guide] {
+  display: none;
 }
 [data-panel-overlay="docked"] [data-tree-row-glyph] svg {
+  color: var(--ring);
+}
+/* A row that opens has SolidCraft's arrow and folder; one that doesn't, only its icon. */
+[data-panel-overlay="docked"] [data-tree-row-glyph]:has(.lucide-chevron-right) svg {
+  color: var(--muted-foreground);
+}
+[data-panel-overlay="docked"] [data-tree-row]:has(> [data-tree-guide]) > :first-child {
+  margin-left: 4px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(> [data-tree-guide] + [data-tree-guide])
+  > :first-child {
+  margin-left: 8px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right))
+  + * {
+  padding-left: 1px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right)) {
+  width: 16px;
+  margin-left: 24.5px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(> [data-tree-guide])
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right)) {
+  margin-left: 28.5px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(> [data-tree-guide] + [data-tree-guide])
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right)) {
+  margin-left: 32.5px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right))
+  svg {
+  width: 15px;
+  height: 15px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:has(.lucide-chevron-right)
+  + * {
+  padding-left: 29.5px;
+  background: var(--studio-folder) 8.5px 50% / 16px 16px no-repeat;
+}
+[data-panel-overlay="docked"]
+  [data-row-actions]:has(:is([data-layer-visibility], [aria-label^="Hide"], [aria-label^="Show"])) {
+  opacity: 1;
+}
+/* So its name ends before the eye that is always there. */
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(
+    > [data-row-actions] :is([data-layer-visibility], [aria-label^="Hide"], [aria-label^="Show"])
+  )
+  .tree-row-name {
+  padding-right: 28px;
+  mask-image: none;
+}
+[data-panel-overlay="docked"] [data-row-actions] svg {
+  width: 14px;
+  height: 14px;
   color: var(--ring);
 }
 [data-studio-shown] {
@@ -277,103 +589,474 @@
   border-radius: 6px;
 }
 
-/* Change box and view bar, SolidCraft's places */
+/* Change box, SolidCraft's places */
 [data-slot="cad-file-view"] [data-quick-edit-row] {
   bottom: 54px !important;
+  left: 50% !important;
+  width: min(560px, calc(100% - 24px)) !important;
+  transform: translateX(-50%);
+}
+[data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
+  width: clamp(380px, calc(100% - 524px), 560px) !important;
+}
+[data-studio-tree]:not([data-studio-dock]) [data-cad-tool-groups] {
+  left: 258px !important;
+}
+@media (max-width: 879px) {
+  [data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
+    left: calc(50% + 125px) !important;
+    width: min(560px, calc(100% - 274px)) !important;
+  }
+}
+@media (max-width: 619px) {
+  [data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
+    left: 50% !important;
+    width: calc(100% - 24px) !important;
+  }
 }
 [data-quick-edit-actions] {
   --primary: var(--ring);
 }
-@media (min-width: 880px) {
-  [data-slot="cad-file-view"]:has([data-panel-overlay="docked"][data-open]) [data-quick-edit-row] {
-    left: 50% !important;
-    width: clamp(380px, calc(100% - 524px), 560px) !important;
-    transform: translateX(-50%);
-  }
-  [data-slot="cad-file-view"]:has([data-panel-overlay="docked"][data-open]) [data-cad-tool-groups] {
-    left: 258px !important;
-  }
+[data-quick-edit-actions] button {
+  border-radius: 10px;
 }
+[data-quick-edit-actions] button:nth-of-type(-n + 2) {
+  color: var(--studio-ink, var(--foreground));
+}
+[data-quick-edit-actions] button:nth-of-type(-n + 2):not(:hover, [aria-pressed="true"]) {
+  background: none;
+}
+[data-quick-edit-actions] button:disabled {
+  opacity: 0.4;
+}
+[data-quick-edit-note] {
+  padding-left: 8px;
+  color: var(--studio-ink, var(--foreground));
+  font-variation-settings: "opsz" 28;
+  letter-spacing: 0.078px;
+}
+#studio-draw {
+  display: grid;
+  order: -1;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--studio-ink, var(--foreground));
+  border-radius: 10px;
+  cursor: pointer;
+}
+#studio-draw:is(:hover, [aria-pressed="true"]) {
+  background: var(--studio-raised, var(--muted));
+}
+#studio-draw[aria-pressed="true"] {
+  color: var(--ring);
+}
+.studio-pen {
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: var(--studio-pen) center / contain no-repeat;
+}
+
+/* View bar */
 #studio-view-bar {
   position: fixed;
-  bottom: 6px;
-  left: calc(50% - var(--studio-view-width, 0px) / 2);
-  z-index: 19;
+  bottom: 7px;
+  left: 50%;
+  z-index: 31;
   display: flex;
   align-items: center;
   gap: 2px;
-  pointer-events: auto;
-  width: var(--studio-view-width, auto);
   height: 40px;
-  padding: 0 6px;
-  background: color-mix(in srgb, var(--card) 45%, transparent);
+  padding: 3px;
+  color: var(--studio-ink, var(--foreground));
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  border: 1px solid var(--border);
   border-radius: 10px;
+  opacity: 0.45;
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+#studio-view-bar:is(:hover, :focus-within, :has([aria-expanded="true"])) {
+  opacity: 1;
 }
 #studio-view-bar button {
-  display: grid;
-  place-items: center;
-  width: 32px;
+  display: flex;
+  flex: none;
+  align-items: center;
   height: 32px;
-  color: var(--muted-foreground);
-  border-radius: 8px;
+  padding: 0 7px;
+  white-space: nowrap;
+  border-radius: 7px;
   cursor: pointer;
+}
+@media (max-width: 391px) {
+  #studio-view-bar button {
+    padding: 0 5px;
+  }
 }
 #studio-view-bar .studio-icon {
   width: 18px;
   height: 18px;
 }
-#studio-view-bar button:hover {
+#studio-view-bar button[data-menu] {
+  padding-right: 6px;
+}
+#studio-view-bar button[data-menu]::after {
+  width: 12px;
+  height: 12px;
+  margin-left: 5px;
+  content: "";
+  background: currentColor;
+  mask: var(--studio-chevron) center / contain no-repeat;
+  transform: rotate(180deg);
+}
+#studio-view-bar button span {
+  margin-left: 6px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+#studio-view-bar button:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
   background: var(--studio-raised, var(--muted));
 }
+#studio-view-bar button[aria-pressed="true"] {
+  color: var(--ring);
+}
+#studio-view-bar hr {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border);
+  border: 0;
+}
+#studio-view-bar:not([data-short]) #studio-view-more,
+#studio-view-bar[data-short] #studio-display {
+  display: none;
+}
+/* At rest SolidCraft's dividers fade out over a model, and a sheet's bar stays clearer. */
+[data-studio-flat] #studio-view-bar:not(:hover, :focus-within, :has([aria-expanded="true"])) {
+  opacity: 0.65;
+}
+:root:not([data-studio-flat])
+  #studio-view-bar:not(:hover, :focus-within, :has([aria-expanded="true"]))
+  hr {
+  opacity: 0;
+}
+[data-studio-tool="pan"] canvas {
+  cursor: move !important;
+}
+[data-studio-tool="orbit"] canvas {
+  cursor: grab !important;
+}
+[data-studio-tool="zoom"] canvas {
+  cursor: ns-resize !important;
+}
+[data-studio-tool="lookat"] canvas {
+  cursor: crosshair !important;
+}
+/* The viewer's own options: the bar's menus list them, and a tool of theirs opens over the bar. */
 [data-slot="cad-file-view"] [data-view-column] {
-  position: fixed;
-  inset: auto auto 10px calc(50% + var(--studio-view-width, 0px) / 2 - 6px) !important;
-  z-index: 31;
-  flex-direction: row;
-  align-items: center;
-  margin: 0;
-  transform: translateX(-100%);
+  inset: auto 12px 100px auto !important;
 }
-[data-slot="cad-file-view"] :is([data-view-column], [data-zoom-pill]) button {
-  min-width: 32px;
-  height: 32px;
-  color: var(--muted-foreground) !important;
-}
-[data-slot="cad-file-view"] [data-view-column] button svg {
-  width: 18px !important;
-  height: 18px !important;
-  opacity: 1;
-  filter: none !important;
-}
-/* Clear of the corner where SolidCraft has its command search. */
-[data-slot="cad-file-view"] [data-view-cube] {
-  margin-top: 34px;
-}
-[data-cad-toolbar="tools"] [class*="group/split"] {
-  background: transparent;
-}
+[data-slot="cad-file-view"] [data-view-column] [data-view-column-item],
 [data-slot="cad-file-view"] [data-zoom-pill] {
-  position: fixed;
-  inset: auto auto 12px calc(50% - var(--studio-view-width, 0px) / 2 + 108px) !important;
-  z-index: 31;
+  visibility: hidden;
 }
+[data-slot="cad-file-view"] [data-view-column] [data-view-column-item] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+/* Clear of the corner where the command search is. */
+[data-slot="cad-file-view"] [data-view-cube] {
+  margin: 31px 0.5px 0 0;
+}
+/* SolidCraft's cube fades until the pointer comes near; its axes don't. */
+[data-view-cube]:not(:hover, :focus-within) svg > g[role="button"] {
+  opacity: 0.25;
+}
+[data-studio-tree][data-studio-dock="right"] [data-view-cube] {
+  margin-right: 250.5px;
+}
+
+/* Menus */
+.studio-popup {
+  position: fixed;
+  z-index: 70;
+  max-height: calc(100% - 120px);
+  padding: 5px;
+  overflow-y: auto;
+  color: var(--studio-ink, var(--foreground));
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+.studio-popup button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 7px;
+  text-align: left;
+  white-space: nowrap;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.studio-popup button:is(:hover, :focus-visible, [aria-checked="true"]) {
+  background: var(--studio-raised, var(--muted));
+  outline: none;
+}
+.studio-popup button[aria-checked="true"] {
+  color: var(--ring);
+}
+.studio-popup .studio-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ring);
+}
+.studio-popup span {
+  flex: 1;
+}
+.studio-popup small {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.studio-popup button[data-mark]::after {
+  width: 12px;
+  height: 12px;
+  margin-left: 16px;
+  content: "";
+}
+.studio-popup button[data-mark="dot"][aria-checked="true"]::after {
+  background: radial-gradient(circle, var(--ring) 2.6px, transparent 3px);
+}
+.studio-popup button[data-mark="check"][aria-checked="true"]::after {
+  background: var(--ring);
+  mask: var(--studio-check) center / contain no-repeat;
+}
+.studio-popup h6,
+#studio-palette h6 {
+  height: 25px;
+  padding-left: 9px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 25px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.studio-popup hr {
+  height: 1px;
+  margin: 5px 1px;
+  background: var(--border);
+  border: 0;
+}
+
+/* Command search */
+#studio-search {
+  position: fixed;
+  top: calc(var(--studio-top) + 4.5px);
+  left: 477.5px;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  width: 158px;
+  height: 21px;
+  padding: 0 2.5px;
+  color: var(--muted-foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  cursor: text;
+}
+#studio-search .studio-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  color: var(--ring);
+}
+#studio-search span {
+  flex: 1;
+  font-size: 13px;
+  letter-spacing: -0.08px;
+  text-align: left;
+  white-space: nowrap;
+}
+:is(#studio-search, #studio-palette) kbd {
+  flex: none;
+  padding: 0 3px;
+  color: var(--muted-foreground);
+  font:
+    500 12px/14.5px system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+/* SolidCraft keeps it here at every width; under this it would run off the edge. */
+@media (max-width: 639px) {
+  #studio-search {
+    display: none;
+  }
+}
+[data-studio-searching] #studio-search {
+  visibility: hidden;
+}
+#studio-palette {
+  position: fixed;
+  top: calc(var(--studio-top) + 3.5px);
+  left: max(12px, min(116px, 100% - 532px));
+  z-index: 70;
+  width: min(520px, calc(100% - 24px));
+  color: var(--studio-ink, var(--foreground));
+}
+#studio-palette label {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  background: var(--background);
+  border: 1px solid var(--ring);
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--studio-raised, var(--muted));
+}
+#studio-palette label .studio-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ring);
+}
+#studio-palette input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 11px;
+  font-size: 13px;
+  outline: none;
+}
+#studio-palette section {
+  margin-top: 7px;
+  padding: 3px 5px 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#studio-palette button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#studio-palette button:is(:hover, [aria-selected="true"]) {
+  background: var(--studio-raised, var(--muted));
+}
+#studio-palette button > .studio-icon {
+  width: 26px;
+  height: 26px;
+  padding: 6px;
+  color: var(--ring);
+}
+#studio-palette button > span {
+  flex: 1;
+}
+#studio-palette button > span > span {
+  display: block;
+}
+#studio-palette small {
+  display: flex;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 14px;
+}
+#studio-palette small .studio-icon {
+  width: 10px;
+  height: 10px;
+  margin: 0 1px;
+}
+#studio-palette p {
+  padding: 6px 1px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+#studio-palette footer {
+  display: flex;
+  gap: 11px;
+  height: 28px;
+  margin: 6px -5px 0;
+  padding: 0 14px;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+/* A check running: SolidCraft's busy line and its message (`styles.css`, .notice). */
+#studio-busy {
+  position: fixed;
+  inset: var(--studio-top) 0 auto;
+  z-index: 40;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--ring), transparent) 0 0 / 50% 100% no-repeat;
+  animation: studio-busy 1.4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes studio-busy {
+  to {
+    background-position: 100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #studio-busy {
+    background-size: 100% 100%;
+    animation: none;
+  }
+}
+#studio-notice {
+  position: fixed;
+  bottom: 106px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 90%;
+  padding: 8px 12px;
+  color: var(--studio-ink, var(--foreground));
+  font-size: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transform: translateX(-50%);
+}
+:is(#studio-busy, #studio-notice)[hidden] {
+  display: none;
+}
+#studio-notice[data-failed] {
+  color: var(--destructive);
+}
+#studio-notice button {
+  padding: 3px 8px;
+  color: var(--ring);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
 /* A strength check's colour scale sits on the change box's line: it steps up above the box. */
 [data-slot="cad-file-view"] div:has(> [role="group"] > [data-fea-field]) {
   bottom: 106px !important;
 }
 [data-studio-picture] div:has(> [role="group"] > [data-fea-field]) {
   bottom: 64px !important;
-}
-/* The default window's panel: a strength check's thirteen tools still fit on one row. */
-@media (max-width: 639px) {
-  #studio-ribbon,
-  [data-cad-toolbar="tools"] > [aria-label="Interaction tools"] {
-    gap: 0;
-  }
-  .studio-tool,
-  [data-cad-toolbar="tools"] button[data-studio-icon] {
-    padding: 2px;
-  }
 }
 /* The Browser stops above a strength check's colour scale where it reaches under it. */
 @media (max-width: 879px) {

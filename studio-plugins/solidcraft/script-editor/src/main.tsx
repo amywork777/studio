@@ -65,6 +65,8 @@ let narrowRender = false;
 let toolsHidden = false;
 /** One of SolidCraft's own panels is open where the change box sits. */
 let panelOpen = false;
+/** One of SolidCraft's own menus is open; some open where the change box sits. */
+let menuOpen = false;
 let agentWorking = false;
 let checkAgentWork = false;
 /** Where each document was left, by hand or by an agent, for when the person comes back to its tab. */
@@ -127,6 +129,21 @@ async function updateNarrowRender() {
   await renderPreview(next);
   narrowRender = next;
 }
+
+/** A press or a key opens and closes SolidCraft's menus, a frame or two after it. */
+for (const type of ["pointerup", "keyup"])
+  window.addEventListener(
+    type,
+    () =>
+      setTimeout(async () => {
+        if (!app) return;
+        const menu = await app.request<unknown[]>("ui.handles", { prefix: "menu:" });
+        if (menu.length > 0 === menuOpen) return;
+        menuOpen = !menuOpen;
+        render();
+      }, 60),
+    true,
+  );
 
 async function inspectNativeTools() {
   const current = compactWorkspace;
@@ -451,7 +468,7 @@ function Editor() {
         {part && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
             beside={narrow && treeShown && hasTree()}
-            covered={panelOpen}
+            covered={panelOpen || menuOpen}
             key={`change:${lease}`}
             path={part.file}
             chips={chips()}
