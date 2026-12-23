@@ -844,6 +844,8 @@ as they were.
   Picking a face, an edge or a feature shows its sizes on the model (`QuickEdit.tsx`); clicking one
   and typing changes it there and in the script. One the script works out by a formula is shown but
   not changed here, because that would change some other size.
+  A part that is still opening shows a picture of how it was last left (`lastPicture.ts`), kept only
+  in Studio's own storage on this computer, for the last 40 parts.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its

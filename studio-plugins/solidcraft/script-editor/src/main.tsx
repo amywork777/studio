@@ -956,7 +956,8 @@ window.addEventListener("message", (event: MessageEvent) => {
         render();
       });
     }
-    void uncover();
+    const shown = lease;
+    void uncover().then(() => window.parent.postMessage({ studioNativeSettled: shown }, "*"));
     const wanted: unknown = event.data.studioNativeWorkspace;
     if (typeof wanted === "string" && Object.hasOwn(compactWorkspaces, wanted))
       choose(wanted as CompactWorkspace);
@@ -1027,6 +1028,8 @@ async function uncover() {
   await frame();
   await frame();
   delete document.documentElement.dataset.covered;
+  // The view is fitted again a moment after it takes its place on screen.
+  await new Promise((resolve) => setTimeout(resolve, 250));
 }
 
 /** Only in an animation frame: the canvas keeps nothing between frames. */
@@ -1048,6 +1051,51 @@ const still = () =>
       resolve(picture);
     }),
   );
+
+let pictured = "";
+let viewed = "";
+/** Keeps a picture of the view once it is still, for Studio to show the next time this part opens. */
+async function keepPicture() {
+  if (pressed || behind || away || previewing || look || document.hidden) return;
+  const [camera, { revision }] = await Promise.all([
+    app.request("ui.camera"),
+    app.request<Revision>("document.revision"),
+  ]);
+  const view = JSON.stringify([
+    lease,
+    revision,
+    camera,
+    compactWorkspace,
+    treeShown,
+    nativeTheme.base,
+    window.innerWidth,
+    window.innerHeight,
+  ]);
+  const still = view === viewed;
+  viewed = view;
+  if (!still || view === pictured) return;
+  pictured = view;
+  const taken = lease;
+  const { left, top, width, height } = document
+    .getElementById("solidcraft_canvas")!
+    .getBoundingClientRect();
+  const image = await new Promise<Blob | null>((resolve) =>
+    requestAnimationFrame(() => copyCanvas().toBlob(resolve, "image/webp", 0.9)),
+  );
+  if (!image || taken !== lease) return;
+  window.parent.postMessage(
+    {
+      studioNativePicture: {
+        image,
+        theme: nativeTheme.base,
+        page: { width: window.innerWidth, height: window.innerHeight },
+        at: { left, top, width, height },
+      },
+      lease: taken,
+    },
+    "*",
+  );
+}
 
 /** Puts a rebuilt part where the last one was: same view, same sheet, same picks, and no blank frame. */
 async function replace(next: ScriptSnapshot, force: boolean) {
@@ -1315,6 +1363,7 @@ async function followModel() {
   } catch (e) {
     console.warn("[SolidCraft] Studio context sync failed", e);
   }
+  if (!editing) await keepPicture().catch(() => {});
 }
 
 async function poll() {

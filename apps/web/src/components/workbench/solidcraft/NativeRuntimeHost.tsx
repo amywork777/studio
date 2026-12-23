@@ -19,6 +19,8 @@ import {
 import { EditorModeButtons } from "./EditorModeButtons";
 import { resolveEditorMode, useEditorMode } from "./editorMode";
 import { takeWantedWorkspace } from "./wantedWorkspace";
+import { keepPicture, pictureKey, recentPicture, validPicture } from "./lastPicture";
+import { OpeningPart } from "./OpeningPart";
 
 let flushRequest = 0;
 const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
@@ -26,6 +28,8 @@ const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
 export function NativeRuntimeHost() {
   const state = useSyncExternalStore(subscribeNativeHost, nativeHostSnapshot);
   const container = useRef<HTMLDivElement>(null);
+  /** The epoch whose document is laid out in its panel, so the picture over it can go. */
+  const [settled, setSettled] = useState<number>();
   const mode = useEditorMode((state) => state.mode);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for this iframe's import acknowledgment before revealing its leased document
   useEffect(() => {
@@ -35,6 +39,15 @@ export function NativeRuntimeHost() {
       if (typeof event.data?.studioNativeReady === "number")
         reportNativeReady(event.data.studioNativeReady);
       if (event.data?.studioNativeReleased === true) retryNativeSwitch();
+      if (typeof event.data?.studioNativeSettled === "number")
+        setSettled(event.data.studioNativeSettled);
+      const { lease, epoch } = nativeHostSnapshot();
+      const picture = event.data?.studioNativePicture;
+      const key = pictureKey(lease?.props.contextTarget, lease?.props.projectFolder);
+      if (key && event.data?.lease === epoch && validPicture(picture))
+        void keepPicture(key, picture).catch((error) =>
+          console.warn("[SolidCraft] The last view could not be kept", error),
+        );
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")
         reportNativeFailure(failed, String(event.data.reason ?? ""), event.data.lease);
@@ -239,6 +252,14 @@ export function NativeRuntimeHost() {
         front={shown}
         onUnavailable={(reason) => reportNativeFailure("runtime", reason)}
       />
+      {shown &&
+        settled !== state.epoch &&
+        recentPicture(pictureKey(lease?.props.contextTarget, lease?.props.projectFolder)) && (
+          <OpeningPart
+            target={lease?.props.contextTarget}
+            projectFolder={lease?.props.projectFolder}
+          />
+        )}
     </div>,
     document.body,
   );

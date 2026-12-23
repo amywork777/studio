@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PluginViewFrameProps } from "../../plugins/PluginViewFrame";
-import { Spinner } from "../../ui/spinner";
 import { useViewerEditState } from "../viewerEditState";
 import {
   nativeSlotReady,
@@ -8,6 +7,7 @@ import {
   subscribeNativeHost,
   updateNativeSlot,
 } from "./nativeHostStore";
+import { OpeningPart } from "./OpeningPart";
 
 export function NativeRuntimeSlot({ owner, ...props }: PluginViewFrameProps & { owner: string }) {
   const element = useRef<HTMLDivElement>(null);
@@ -29,13 +29,7 @@ export function NativeRuntimeSlot({ owner, ...props }: PluginViewFrameProps & { 
   return (
     <div ref={element} className="absolute inset-0 bg-background" data-native-runtime-slot={owner}>
       {!ready && props.front !== false && (
-        <div
-          aria-busy="true"
-          aria-label="Opening SolidCraft"
-          className="flex size-full items-center justify-center"
-        >
-          <Spinner />
-        </div>
+        <OpeningPart target={props.contextTarget} projectFolder={props.projectFolder} />
       )}
     </div>
   );

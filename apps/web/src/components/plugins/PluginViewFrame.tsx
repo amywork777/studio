@@ -1,5 +1,6 @@
 import { snapshotCache } from "../workbench/solidcraft/nativeSnapshotCache";
 import { NativeRuntimeSlot } from "../workbench/solidcraft/NativeRuntimeSlot";
+import { OpeningPart } from "../workbench/solidcraft/OpeningPart";
 import { registerNativeEditFlush } from "../workbench/solidcraft/agentContext";
 import { failureReason } from "../workbench/solidcraft/failureReason";
 import {
@@ -850,6 +851,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
           <NativeRuntimeSlot
             owner={nativeOwner}
             contextTarget={target}
+            projectFolder={props.projectFolder}
             scriptPart={part ?? undefined}
             nativeEditor
             onAddContext={props.onAddContext}
@@ -872,12 +874,8 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         </div>
       ) : null}
       {!closed && nativePending && !props.nativeEditor ? (
-        <div
-          aria-busy="true"
-          aria-label="Opening SolidCraft"
-          className="absolute inset-0 z-10 flex items-center justify-center bg-background"
-        >
-          <Spinner />
+        <div className="absolute inset-0 z-10">
+          <OpeningPart target={target} projectFolder={props.projectFolder} />
         </div>
       ) : null}
     </div>
