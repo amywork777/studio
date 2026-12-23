@@ -290,7 +290,7 @@ async function unsyncedEdit() {
   return revision.document_id === baseline.document_id && revision.revision !== baseline.revision;
 }
 
-const hasTree = () => compactWorkspace !== "drawing" && compactWorkspace !== "rendering";
+const hasTree = () => compactWorkspace !== "rendering";
 
 async function applyPanels() {
   if (!compactAvailable || presentation !== "narrow") return;
@@ -574,19 +574,11 @@ function theme(context: HostContext) {
     document.documentElement.style.setProperty(key, value);
 }
 
-/** SolidCraft's Browser and ribbon share a colour, and tools stay readable only on a solid one. */
-function shownTheme() {
-  const ribbon = !compactAvailable || presentation === "full" || nativeSketchRibbon;
-  if (!ribbon) return nativeTheme;
-  return { ...nativeTheme, colors: { ...nativeTheme.colors, toolbar: nativeTheme.colors.app_bar } };
-}
-
 async function applyNativeTheme() {
-  const shown = shownTheme();
-  const key = JSON.stringify(shown);
+  const key = JSON.stringify(nativeTheme);
   if (key === appliedTheme) return;
   try {
-    await app.request("ui.prefs", { theme_import: shown });
+    await app.request("ui.prefs", { theme_import: nativeTheme });
   } catch (error) {
     console.warn("[SolidCraft] Studio appearance could not be applied", error);
   }
@@ -961,7 +953,7 @@ async function boot() {
       render();
     }
     setNativeViewerControls(next["studio/viewerControls"]);
-    if (app && (previousFont !== ribbonFont || JSON.stringify(shownTheme()) !== appliedTheme))
+    if (app && (previousFont !== ribbonFont || JSON.stringify(nativeTheme) !== appliedTheme))
       render();
     if (app) void enqueue(applyNativeTheme);
     studio.context(next);

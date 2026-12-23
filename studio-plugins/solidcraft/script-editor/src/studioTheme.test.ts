@@ -15,7 +15,10 @@ it("maps the live Studio chrome palette while keeping CAD pick colors", () => {
   });
   expect(theme.colors.app_bar).toBe("#2d2d39");
   expect(theme.colors.dialog_bg).toBe(theme.colors.panel);
-  expect(theme.colors.panel).toBe(`${theme.colors.app_bar}e0`);
+  expect(theme.colors.panel).toBe(`${theme.colors.app_bar}d1`);
+  expect(theme.colors.side_panel).toBe(theme.colors.panel);
+  expect(theme.colors.toolbar).toBe("#2d2d39");
+  expect(theme.colors.drawing_stage).toBe("#2c323d");
   expect(theme.colors.control_fill).toBe("#222234");
   expect(theme.colors.accent).toBe("#abcdff");
   expect(theme.colors.selected_ink).toBe("#fafafa");

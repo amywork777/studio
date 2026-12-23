@@ -79,7 +79,7 @@
   stroke: var(--card);
 }
 
-/* SolidCraft draws the words on its canvas in the system font's display cut. */
+/* SolidCraft draws the words on its canvas in the page's own font too. */
 .studio-popup,
 .studio-row,
 #studio-search,
@@ -88,11 +88,9 @@
 #studio-find,
 [data-panel-overlay="docked"] :is([data-panel-head], [data-tree-row]) {
   font-family: system-ui, sans-serif;
-  font-variation-settings: "opsz" 28;
-  font-weight: 560;
+  font-weight: 400;
   font-size: 12.5px;
   line-height: 16px;
-  letter-spacing: 0.18px;
 }
 
 /* Modes */
@@ -318,11 +316,9 @@
 [data-panel-overlay="docked"] [data-panel-head]:not(:has(input))::before {
   flex: 1;
   content: "Browser";
+  margin-left: -0.5px;
   font-size: 14px;
-  font-weight: 700;
-  /* The size's own cut at two pixels to the point is the text one, so not 28 here. */
-  font-variation-settings: "opsz" 27;
-  letter-spacing: 0.1px;
+  font-weight: 600;
 }
 [data-panel-overlay="docked"] :is([data-flat-panel-tab-row], [data-flat-panel-heading]),
 [data-panel-overlay="docked"] [data-flat-panel-search-open] {
@@ -632,8 +628,6 @@
 [data-quick-edit-note] {
   padding-left: 8px;
   color: var(--studio-ink, var(--foreground));
-  font-variation-settings: "opsz" 28;
-  letter-spacing: 0.078px;
 }
 #studio-draw {
   display: grid;
@@ -770,6 +764,8 @@
 /* Clear of the corner where the command search is. */
 [data-slot="cad-file-view"] [data-view-cube] {
   margin: 31px 0.5px 0 0;
+  --background: var(--card);
+  --foreground: var(--muted-foreground);
 }
 /* SolidCraft's cube fades until the pointer comes near; its axes don't. */
 [data-view-cube]:not(:hover, :focus-within) svg > g[role="button"] {
@@ -858,13 +854,13 @@
 #studio-search {
   position: fixed;
   top: calc(var(--studio-top) + 4.5px);
-  left: 477.5px;
+  left: 473px;
   z-index: 19;
   display: flex;
   align-items: center;
-  width: 158px;
+  width: 163px;
   height: 21px;
-  padding: 0 2.5px;
+  padding: 0 3px;
   color: var(--muted-foreground);
   background: var(--background);
   border: 1px solid var(--border);
@@ -879,17 +875,15 @@
 }
 #studio-search span {
   flex: 1;
-  font-size: 13px;
-  letter-spacing: -0.08px;
   text-align: left;
   white-space: nowrap;
 }
 :is(#studio-search, #studio-palette) kbd {
   flex: none;
-  padding: 0 3px;
+  padding: 0 3.5px;
   color: var(--muted-foreground);
   font:
-    500 12px/14.5px system-ui,
+    400 12px/14.5px system-ui,
     sans-serif;
   letter-spacing: 0;
   background: var(--card);

@@ -912,8 +912,10 @@ as they were.
   `cargo build --locked -j 2 -p solidcraft-cli -p solidcraft-kernel --bin solidcraft-cli --features solidcraft-kernel/backend-occt`.
   Copy `target/debug/solidcraft-cli` to `~/.local/share/studio/solidcraft-occt/` and on Mac put
   `libocct_capi.dylib` and its matching OCCT libraries in `lib/` beside it.
-  Record the SolidCraft commit in `revision` beside the CLI. From Studio, run
-  `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-occt` with the Rust target
+  Record the SolidCraft commit in `revision` beside the CLI. The editor's own look (Studio's font,
+  the Browser's colour and blur, the menu icons) is the `studio-look` branch of
+  `amywork777/solidcraft`, which adds only that to `occt-naming-fix`. Check it out beside Studio and
+  run `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-studio-look` with the Rust target
   `wasm32-unknown-unknown` and the wasm-bindgen CLI version in SolidCraft's Cargo.lock
   (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts
   and shaders and all files listed in the crates' package-inputs.txt. Restart Studio.

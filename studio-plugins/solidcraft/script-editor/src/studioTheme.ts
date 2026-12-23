@@ -32,9 +32,8 @@ export function studioNativeTheme(context: HostContext) {
   const corner = radius
     ? Math.min(16, Math.round(Number(radius[1]) * (radius[2] === "rem" ? 16 : 1)))
     : 10;
-  // See-through like the panels of Studio's own viewer, less so because the web runtime can't blur
-  // what is behind them.
-  const frost = panel + (base === "dark" ? "e0" : "d1");
+  // As see-through as the panels of Studio's own viewer, over the same blur.
+  const frost = panel + "d1";
   return {
     format: "solidcraft-theme/1",
     name: base === "dark" ? "Studio Dark" : "Studio Light",
@@ -44,8 +43,9 @@ export function studioNativeTheme(context: HostContext) {
       app_bar_hover: raised,
       app_bar_tab_active: raised,
       app_bar_separator: border,
-      // SolidCraft draws its Browser on the ribbon's colour.
-      toolbar: frost,
+      // Tools stay readable only on a solid ribbon.
+      toolbar: panel,
+      side_panel: frost,
       panel: frost,
       panel_header: frost,
       border,
@@ -99,6 +99,14 @@ export function studioNativeTheme(context: HostContext) {
       solid: [raised, focus, iconInk],
       sketch: [raised, focus, iconInk],
     },
-    options: [{ id: "accent", type: "none" }],
+    options: [
+      { id: "accent", type: "none" },
+      // SolidCraft counts screen pixels, and twice the spread CSS does for blur(8px).
+      {
+        id: "blur",
+        type: "range",
+        default: Math.min(60, Math.round(16 * (globalThis.devicePixelRatio || 1))),
+      },
+    ],
   };
 }

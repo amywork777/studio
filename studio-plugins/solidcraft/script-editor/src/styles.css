@@ -389,7 +389,7 @@ section[aria-busy="true"]::after {
   max-height: 100px;
   flex: 1;
   min-width: 0;
-  padding: 7px 8px;
+  padding: 7px 0 7px 8px;
   font: inherit;
   font-size: 13px;
   line-height: 18px;

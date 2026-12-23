@@ -6,17 +6,24 @@ solidcraft_root="$(cd "${1:-$studio_root/../solidcraft-occt}" && pwd)"
 runtime="$HOME/.local/share/studio/solidcraft-occt"
 destination="${STUDIO_SOLIDCRAFT_WEB_DIR:-$runtime/web}"
 revision="$(git -C "$solidcraft_root" rev-parse HEAD)"
-if [[ -f "$runtime/revision" && "$revision" != "$(cat "$runtime/revision")" ]]; then
-  echo "Use the SolidCraft checkout matching the installed OCCT CLI." >&2
-  exit 1
+# The native CLI and this editor must run the same modeler. The editor's checkout may be ahead of the
+# installed CLI only in how things look.
+if [[ -f "$runtime/revision" ]]; then
+  native="$(cat "$runtime/revision")"
+  modeler="$(git -C "$solidcraft_root" diff --name-only "$native" "$revision" -- . \
+    ':!vendor/egui' ':!crates/look' ':!crates/theme' ':!crates/ui-kit' ':!crates/ui-egui' \
+    ':!apps/solidcraft-web' ':!attribution' ':!docs' ':!Cargo.lock' || echo unknown)"
+  if [[ -n "$modeler" ]]; then
+    echo "Use the SolidCraft checkout matching the installed OCCT CLI." >&2
+    exit 1
+  fi
 fi
 if ! command -v wasm-bindgen >/dev/null; then
   echo "Put the wasm-bindgen CLI version from SolidCraft's Cargo.lock on PATH." >&2
   exit 1
 fi
 
-# The web-only typeface patch belongs to Studio. Compile it in a detached
-# checkout so the native CLI source and local SolidCraft edits stay untouched.
+# Compile the commit in a detached checkout so local SolidCraft edits stay untouched.
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/studio-solidcraft-web.XXXXXXXX")"
 cleanup() {
   git -C "$solidcraft_root" worktree remove --force "$scratch/source" 2>/dev/null || true
@@ -26,8 +33,6 @@ trap cleanup EXIT
 # Build inputs include bundled fonts and artwork outside some sparse checkout patterns.
 git -C "$solidcraft_root" -c core.sparseCheckout=false worktree add --detach "$scratch/source" "$revision"
 cd "$scratch/source"
-git apply "$studio_root/scripts/studio-solidcraft-typeface.patch"
-git apply "$studio_root/scripts/studio-solidcraft-toolbar-icons.patch"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$solidcraft_root/target}"
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_DEBUG=0
@@ -40,3 +45,4 @@ for name in solidcraft.js solidcraft.d.ts solidcraft_bg.wasm.d.ts solidcraft_bg.
   cp "$scratch/web/$name" "$destination/$name.new"
   mv "$destination/$name.new" "$destination/$name"
 done
+echo "$revision" >"$destination/revision"

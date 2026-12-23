@@ -1,6 +1,6 @@
 // SolidCraft's own icons (crates/look/icons/design/svg, revision 93aed07f0f), so a tool looks the same in
-// Studio's viewer and in SolidCraft. Copyright (c) 2026 SolidCraft contributors, MIT OR Apache-2.0
-// (`studio-plugins/solidcraft/NOTICE`). Drawn on a 64 grid; `viewerChrome.css` gives them the
+// Studio's viewer and in SolidCraft. Copyright (c) 2026 SolidCraft contributors. The
+// artwork is under SolidCraft's Brand Licence (LICENSE-BRAND), not its code's MIT OR Apache-2.0. Drawn on a 64 grid; `viewerChrome.css` gives them the
 // theme's colours, as SolidCraft's toolbar does.
 (() => {
   window.studioFrame = {};
