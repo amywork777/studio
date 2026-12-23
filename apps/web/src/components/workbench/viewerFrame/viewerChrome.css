@@ -1,0 +1,383 @@
+/* The text-to-cad viewer in SolidCraft's frame. Sizes are those of
+   `studio-plugins/solidcraft/script-editor/src/styles.css`; the viewer's marked regions are placed
+   from outside because the viewer is the plugin's. `viewerChrome.js` adds the `studio-` elements. */
+:root {
+  --brand-icon: var(--ring) !important;
+  --brand-text: var(--ring) !important;
+  --brand-subtle: color-mix(in oklab, var(--ring) 14%, transparent) !important;
+  --studio-bar: var(--bar-height, 32px);
+  --studio-top: calc(var(--studio-bar) + 48px);
+}
+:root[data-studio-picture] {
+  --studio-top: var(--studio-bar);
+}
+.studio-icon {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+/* Modes */
+#studio-modes {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--studio-bar);
+  padding: 0 max(6px, var(--bar-end, 0px)) 0 max(6px, var(--bar-start, 0px));
+  background: var(--card);
+  box-shadow: inset 0 -1px var(--border);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.studio-pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 8px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  list-style: none;
+}
+.studio-pill::-webkit-details-marker {
+  display: none;
+}
+.studio-pill .studio-icon {
+  width: 16px;
+  height: 16px;
+  margin: 0 -2px;
+}
+.studio-pill:hover:not(:disabled),
+.studio-pill[aria-pressed="true"],
+.studio-pill[data-active] {
+  background: var(--studio-raised, var(--muted));
+}
+.studio-pill[aria-pressed="true"],
+.studio-pill[data-active] {
+  color: var(--studio-ink, var(--foreground));
+}
+.studio-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.studio-menu {
+  position: absolute;
+  top: 100%;
+  padding: 3px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+.studio-menu .studio-pill {
+  width: 100%;
+}
+
+/* Ribbon: this page's own tools, then the viewer's on the same row. */
+#studio-ribbon {
+  position: fixed;
+  inset: var(--studio-bar) 0 auto;
+  z-index: 49;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 3px 0 3px 6px;
+  background: var(--card);
+  box-shadow: inset 0 -1px var(--border);
+}
+[data-studio-picture] :is(#studio-ribbon, #studio-view-bar) {
+  display: none;
+}
+.studio-tool,
+[data-cad-toolbar="tools"] button[data-studio-icon] {
+  position: relative;
+  display: flex !important;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: auto !important;
+  min-width: 34px;
+  height: 41px !important;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--studio-ink, var(--foreground));
+  font-size: 10px !important;
+  font-weight: 400;
+  line-height: 13px !important;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.studio-tool .studio-icon {
+  color: var(--ring);
+}
+.studio-tool:hover,
+.studio-tool[aria-pressed="true"],
+[data-cad-toolbar="tools"]
+  button[data-studio-icon]:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--studio-raised, var(--muted)) !important;
+}
+/* On from the start, so SolidCraft leaves these two unmarked. */
+[data-cad-toolbar="tools"]
+  button:is([data-studio-icon="select"], [data-studio-icon="tree"]):not(:hover) {
+  background: transparent !important;
+}
+[data-cad-toolbar="tools"] button[data-studio-icon] > * {
+  display: none;
+}
+[data-cad-toolbar="tools"] button[data-studio-icon]::before {
+  content: "";
+  flex: none;
+  width: 24px;
+  height: 24px;
+  background: var(--ring);
+  mask: var(--icon) center / contain no-repeat;
+}
+[data-cad-toolbar="tools"] button[data-studio-icon]::after {
+  position: static;
+  width: auto;
+  height: auto;
+  transform: none;
+  content: attr(data-studio-label);
+}
+[data-cad-toolbar="tools"] {
+  position: fixed;
+  top: var(--studio-bar);
+  left: max(6px, calc(var(--studio-own-tools, 0px) + 4px));
+  right: 0;
+  z-index: 50;
+  align-items: flex-start;
+  max-width: none;
+  pointer-events: none;
+}
+[data-cad-toolbar="tools"] > [aria-label="Interaction tools"] {
+  height: 48px;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+/* Tree and More end the row, as in SolidCraft. */
+[data-cad-toolbar="tools"] [data-studio-icon="tree"] {
+  order: 1;
+}
+[data-cad-toolbar="tools"] [data-studio-icon="more"] {
+  order: 2;
+}
+
+/* The view under both rows */
+[data-slot="cad-file-view"] {
+  height: calc(100% - var(--studio-top));
+  margin-top: var(--studio-top);
+  overflow: visible;
+}
+
+/* SolidCraft's canvas colours behind the flat views, which draw on a clear canvas
+   (`text-to-cad/packages/core/src/lib/viewportTheme.js`, VIEWPORT_LOOKS). */
+[data-slot="cad-file-view"][data-viewport-scheme="light"] {
+  background: linear-gradient(#e9edf3, #cdd4df);
+}
+[data-slot="cad-file-view"][data-viewport-scheme="dark"] {
+  background: linear-gradient(#2f3541, #282e39);
+}
+
+/* Browser */
+[data-panel-overlay="docked"] {
+  --foreground: var(--studio-ink) !important;
+  --frost-panel: 82% !important;
+  --frost-tint: var(--card) !important;
+  --cad-control: 26px;
+  --cad-text-panel: 13px;
+  --panel-inset: 12px;
+  bottom: auto;
+  width: 250px !important;
+  max-height: calc(100% - 114px);
+  border-bottom: 1px solid var(--border);
+}
+[data-panel-overlay="docked"] [data-panel-grip] {
+  display: none;
+}
+[data-panel-overlay="docked"] [data-panel-head] {
+  height: 32px !important;
+  padding: 0 8px 0 12px !important;
+  border-bottom: 1px solid var(--border);
+}
+[data-panel-overlay="docked"] [data-panel-head]:not(:has(input))::before {
+  flex: 1;
+  color: var(--foreground);
+  content: "Browser";
+  font-size: 14px;
+  font-weight: 600;
+}
+[data-panel-overlay="docked"] :is([data-flat-panel-tab-row], [data-flat-panel-heading]) {
+  position: absolute !important;
+  visibility: hidden;
+}
+[data-panel-overlay="docked"] [data-panel-head] > :has([data-flat-panel-tab-row]) {
+  flex: none;
+}
+[data-panel-overlay="docked"] [data-panel-head] button {
+  color: var(--foreground);
+}
+#studio-fold {
+  order: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#studio-fold .studio-icon {
+  width: 20px;
+  height: 20px;
+  transform: rotate(180deg);
+}
+#studio-fold:hover {
+  background: var(--accent);
+}
+[data-studio-tree-folded] #studio-fold .studio-icon {
+  transform: none;
+}
+[data-studio-tree-folded] [data-panel-overlay="docked"] > :not([data-panel-head]) {
+  display: none;
+}
+[data-studio-tree-folded] [data-panel-overlay="docked"] [data-panel-head] {
+  border-bottom: 0;
+}
+[data-panel-overlay="docked"] [data-tree-row] {
+  height: 26px;
+  min-height: 26px;
+}
+[data-panel-overlay="docked"] [data-flat-panel-body] {
+  padding-top: 4px !important;
+}
+[data-panel-overlay="docked"] [data-tree-row-glyph] svg {
+  color: var(--ring);
+}
+[data-studio-shown] {
+  background: var(--studio-raised, var(--muted));
+  border-radius: 6px;
+}
+
+/* Change box and view bar, SolidCraft's places */
+[data-slot="cad-file-view"] [data-quick-edit-row] {
+  bottom: 54px !important;
+}
+[data-quick-edit-actions] {
+  --primary: var(--ring);
+}
+@media (min-width: 880px) {
+  [data-slot="cad-file-view"]:has([data-panel-overlay="docked"][data-open]) [data-quick-edit-row] {
+    left: 50% !important;
+    width: clamp(380px, calc(100% - 524px), 560px) !important;
+    transform: translateX(-50%);
+  }
+  [data-slot="cad-file-view"]:has([data-panel-overlay="docked"][data-open]) [data-cad-tool-groups] {
+    left: 258px !important;
+  }
+}
+#studio-view-bar {
+  position: fixed;
+  bottom: 6px;
+  left: calc(50% - var(--studio-view-width, 0px) / 2);
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+  width: var(--studio-view-width, auto);
+  height: 40px;
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+  border-radius: 10px;
+}
+#studio-view-bar button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--muted-foreground);
+  border-radius: 8px;
+  cursor: pointer;
+}
+#studio-view-bar .studio-icon {
+  width: 18px;
+  height: 18px;
+}
+#studio-view-bar button:hover {
+  background: var(--studio-raised, var(--muted));
+}
+[data-slot="cad-file-view"] [data-view-column] {
+  position: fixed;
+  inset: auto auto 10px calc(50% + var(--studio-view-width, 0px) / 2 - 6px) !important;
+  z-index: 31;
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+  transform: translateX(-100%);
+}
+[data-slot="cad-file-view"] :is([data-view-column], [data-zoom-pill]) button {
+  min-width: 32px;
+  height: 32px;
+  color: var(--muted-foreground) !important;
+}
+[data-slot="cad-file-view"] [data-view-column] button svg {
+  width: 18px !important;
+  height: 18px !important;
+  opacity: 1;
+  filter: none !important;
+}
+/* Clear of the corner where SolidCraft has its command search. */
+[data-slot="cad-file-view"] [data-view-cube] {
+  margin-top: 34px;
+}
+[data-cad-toolbar="tools"] [class*="group/split"] {
+  background: transparent;
+}
+[data-slot="cad-file-view"] [data-zoom-pill] {
+  position: fixed;
+  inset: auto auto 12px calc(50% - var(--studio-view-width, 0px) / 2 + 108px) !important;
+  z-index: 31;
+}
+/* A strength check's colour scale sits on the change box's line: it steps up above the box. */
+[data-slot="cad-file-view"] div:has(> [role="group"] > [data-fea-field]) {
+  bottom: 106px !important;
+}
+[data-studio-picture] div:has(> [role="group"] > [data-fea-field]) {
+  bottom: 64px !important;
+}
+/* The default window's panel: a strength check's thirteen tools still fit on one row. */
+@media (max-width: 639px) {
+  #studio-ribbon,
+  [data-cad-toolbar="tools"] > [aria-label="Interaction tools"] {
+    gap: 0;
+  }
+  .studio-tool,
+  [data-cad-toolbar="tools"] button[data-studio-icon] {
+    padding: 2px;
+  }
+}
+/* The Browser stops above a strength check's colour scale where it reaches under it. */
+@media (max-width: 879px) {
+  [data-slot="cad-file-view"]:has([data-fea-field]) [data-panel-overlay="docked"] {
+    max-height: calc(100% - 158px);
+  }
+}

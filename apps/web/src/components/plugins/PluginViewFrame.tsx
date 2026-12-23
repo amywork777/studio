@@ -74,7 +74,8 @@ import { useViewerSelect, useViewerSelectStore } from "../workbench/references/v
 import { useViewerWorking } from "../workbench/references/viewerWorking";
 import { useOpenChatFile } from "../workbench/useOpenInWorkbench";
 import { useViewerControls } from "../workbench/viewerControls";
-import { withViewerFrame } from "../workbench/viewerFrame";
+import { ViewerFrameControls } from "../workbench/viewerFrame/ViewerFrameControls";
+import { withViewerFrame } from "../workbench/viewerFrame/viewerFrame";
 
 /** What opens one plugin view: the tool whose result is the view, and where it runs. */
 
@@ -169,6 +170,8 @@ export interface PluginViewFrameProps {
    * file, `workbench/references/viewerFocus.ts`); without it the view is asked nothing.
    */
   readonly focusPlace?: ViewerFocusPlace | null | undefined;
+  /** Studio: the part this file was made from, which the mode row over it opens. */
+  readonly sourcePart?: string | null | undefined;
   /** Studio: whether this view is the tab in front beside its chat (a kept one behind is not). */
   readonly front?: boolean | undefined;
 }
@@ -302,29 +305,31 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     const bridge = readPluginViewsBridge();
     if (bridge === null) {
       // The srcdoc is ready at once; staging is async.
-      setFrame({ srcdoc: withViewerFrame(srcdocPluginViewHtml(document_)) });
+      setFrame({ srcdoc: withViewerFrame(srcdocPluginViewHtml(document_), target.file) });
       return;
     }
     let cancelled = false;
     let staged: string | null = null;
-    void bridge.stage(withViewerFrame(stagedPluginViewHtml(document_)), document_.csp).then(
-      (url) => {
-        staged = url;
-        if (cancelled) {
-          void bridge.release(url);
-          return;
-        }
-        setFrame({ src: url, origin: stagedPluginViewOrigin(url) });
-      },
-      () => {
-        if (!cancelled) setLoaded({ _tag: "error", message: "The view could not be staged." });
-      },
-    );
+    void bridge
+      .stage(withViewerFrame(stagedPluginViewHtml(document_), target.file), document_.csp)
+      .then(
+        (url) => {
+          staged = url;
+          if (cancelled) {
+            void bridge.release(url);
+            return;
+          }
+          setFrame({ src: url, origin: stagedPluginViewOrigin(url) });
+        },
+        () => {
+          if (!cancelled) setLoaded({ _tag: "error", message: "The view could not be staged." });
+        },
+      );
     return () => {
       cancelled = true;
       if (staged !== null) void bridge.release(staged);
     };
-  }, [document_, nativeOnly]);
+  }, [document_, nativeOnly, target.file]);
 
   const simple = useSimpleView();
   // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
@@ -459,6 +464,8 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         "studio/select": current.select,
         "studio/working": current.working,
         "studio/viewerControls": current.viewerControls,
+        // SolidCraft's canvas has its grid on.
+        "studio/gridDefault": true,
       } as McpAppHostContext;
     };
     const call = async (
@@ -812,6 +819,16 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
             sandbox={"src" in frame ? PLUGIN_VIEW_STAGED_SANDBOX : PLUGIN_VIEW_SRCDOC_SANDBOX}
             {...("src" in frame ? { src: frame.src } : { srcDoc: frame.srcdoc })}
           />
+          {!props.nativeEditor && !nativeCovered && (
+            <ViewerFrameControls
+              key={`controls:${"src" in frame ? frame.src : "inline"}`}
+              box={boxRef}
+              frame={frameRef}
+              front={props.front !== false}
+              part={props.sourcePart ?? null}
+              openPart={props.onOpenFile}
+            />
+          )}
         </>
       )}
       {!closed && (part || nativePending) && !props.nativeEditor ? (

@@ -176,6 +176,11 @@ export class ScriptPart {
     return this.trace.document;
   }
 
+  /** The part's script, which names it when it was opened by its document id. */
+  get script() {
+    return this.trace.script ?? this.trace.name;
+  }
+
   static async open(file: string, port: PartPort) {
     const trace = await edit(port, "state", { file });
     if (!trace.document || !trace.files) return null;

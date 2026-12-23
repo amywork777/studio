@@ -5,7 +5,6 @@ import { observeResize } from "~/lib/observeResize";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "../../ui/button";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
 import { ReadyViewChip } from "./ReadyViewChip";
 import { useTrafficLightsWidth } from "./trafficLights";
@@ -17,7 +16,9 @@ import {
   setNativeHostFlush,
   subscribeNativeHost,
 } from "./nativeHostStore";
-import { editorModeKey, parseEditorMode, resolveEditorMode, type EditorMode } from "./editorMode";
+import { EditorModeButtons } from "./EditorModeButtons";
+import { resolveEditorMode, useEditorMode } from "./editorMode";
+import { takeWantedWorkspace } from "./wantedWorkspace";
 
 let flushRequest = 0;
 const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
@@ -25,13 +26,7 @@ const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
 export function NativeRuntimeHost() {
   const state = useSyncExternalStore(subscribeNativeHost, nativeHostSnapshot);
   const container = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState(() =>
-    parseEditorMode(window.localStorage.getItem(editorModeKey)),
-  );
-  function chooseMode(next: EditorMode) {
-    setMode(next);
-    window.localStorage.setItem(editorModeKey, next);
-  }
+  const mode = useEditorMode((state) => state.mode);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for this iframe's import acknowledgment before revealing its leased document
   useEffect(() => {
     const receive = (event: MessageEvent) => {
@@ -112,6 +107,7 @@ export function NativeRuntimeHost() {
     !!bounds?.width &&
     !!bounds?.height &&
     getComputedStyle(lease.element).visibility !== "hidden";
+  const shownFile = lease?.props.scriptPart?.script ?? lease?.props.contextTarget?.file;
   const expanded = shown && presentation === "full";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the controls drawn over the iframe's own bar so its pills stay clear of them
   useLayoutEffect(() => {
@@ -156,6 +152,7 @@ export function NativeRuntimeHost() {
             studioNativeVisible: state.epoch,
             studioNativePresentation: presentation,
             studioNativeBar: bar,
+            studioNativeWorkspace: takeWantedWorkspace(shownFile),
           },
           "*",
         );
@@ -165,7 +162,7 @@ export function NativeRuntimeHost() {
       cancelAnimationFrame(first);
       cancelAnimationFrame(next);
     };
-  }, [shown, state.epoch, presentation, bar]);
+  }, [shown, state.epoch, presentation, bar, shownFile]);
   const simple = useSimpleView();
   const editKey = lease?.props.editStateKey;
   const held = useViewerEditState(
@@ -228,29 +225,7 @@ export function NativeRuntimeHost() {
                 onChange={(visible) => setSimpleView(!visible)}
               />
             )}
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              aria-pressed={mode === "auto"}
-              onClick={() => chooseMode("auto")}
-            >
-              Auto
-            </Button>
-            <Button
-              size="xs"
-              variant="secondary"
-              data-return-to-studio=""
-              aria-label={presentation === "full" ? "Show Studio chat" : "Expand editor"}
-              onClick={() => chooseMode(presentation === "full" ? "narrow" : "full")}
-            >
-              {presentation === "full" ? (
-                "Show Studio chat"
-              ) : (
-                <span>
-                  Expand<span className="hidden @min-[500px]:inline"> editor</span>
-                </span>
-              )}
-            </Button>
+            <EditorModeButtons presentation={presentation} />
           </div>
         </div>
       )}

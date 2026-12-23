@@ -796,6 +796,9 @@ window.addEventListener("message", (event: MessageEvent) => {
         render();
       });
     }
+    const wanted: unknown = event.data.studioNativeWorkspace;
+    if (typeof wanted === "string" && Object.hasOwn(compactWorkspaces, wanted))
+      choose(wanted as CompactWorkspace);
     return;
   }
   if (event.data?.method !== "studio/flush-native") return;
