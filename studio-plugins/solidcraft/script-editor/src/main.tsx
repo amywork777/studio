@@ -131,12 +131,14 @@ async function updateNarrowRender() {
 async function inspectNativeTools() {
   const current = compactWorkspace;
   const { ui, forms_prototype, tool, dialog, windows } = await app.request<{
-    ui: { tab: string };
+    ui: { tab: string; showTimeline: boolean };
     forms_prototype?: { active: boolean };
     tool?: string;
     dialog?: unknown;
     windows?: string[];
   }>("ui.inspect");
+  // SolidCraft's view bar rises over its History; so does everything drawn above that bar.
+  document.documentElement.style.setProperty("--history", ui.showTimeline ? "41px" : "0px");
   const editing = Boolean(tool || dialog || windows?.length || forms_prototype?.active);
   const covered = Boolean(dialog || windows?.length);
   if (covered !== panelOpen) {
@@ -148,6 +150,7 @@ async function inspectNativeTools() {
   if (compactAvailable && presentation === "narrow" && sketchRibbon !== nativeSketchRibbon) {
     await app.request("ui.studioRibbon", { hidden: !sketchRibbon });
     nativeSketchRibbon = sketchRibbon;
+    await applyNativeTheme();
     render();
   }
   const next =
@@ -313,6 +316,7 @@ async function applyPresentation() {
   if (compactAvailable) {
     await app.request("ui.studioRibbon", { hidden: narrow });
     nativeSketchRibbon = false;
+    await applyNativeTheme();
     if (expandedLayout) {
       if (narrow) await applyPanels();
       else {
@@ -537,14 +541,14 @@ function theme(context: HostContext) {
   document.documentElement.dataset.theme = context.theme ?? "dark";
   const { colors, base } = nativeTheme;
   document.documentElement.dataset.studioShadowInk =
-    base === "light" ? colors.text_dim : colors.panel;
+    base === "light" ? colors.text_dim : colors.app_bar;
   // Keep the atlas on one face until the runtime is reopened.
   document.documentElement.dataset.studioCanvasFont ??= ribbonFont;
   for (const [key, value] of Object.entries(context.styles?.variables ?? {}))
     document.documentElement.style.setProperty(key, value);
   for (const [key, value] of Object.entries({
     "--bg": colors.control_fill,
-    "--panel": colors.panel,
+    "--panel": colors.app_bar,
     "--raised": colors.hover,
     "--text": colors.text,
     "--muted": colors.text_dim,
@@ -553,11 +557,19 @@ function theme(context: HostContext) {
     document.documentElement.style.setProperty(key, value);
 }
 
+/** SolidCraft's Browser and ribbon share a colour, and tools stay readable only on a solid one. */
+function shownTheme() {
+  const ribbon = !compactAvailable || presentation === "full" || nativeSketchRibbon;
+  if (!ribbon) return nativeTheme;
+  return { ...nativeTheme, colors: { ...nativeTheme.colors, toolbar: nativeTheme.colors.app_bar } };
+}
+
 async function applyNativeTheme() {
-  const key = JSON.stringify(nativeTheme);
+  const shown = shownTheme();
+  const key = JSON.stringify(shown);
   if (key === appliedTheme) return;
   try {
-    await app.request("ui.prefs", { theme_import: nativeTheme });
+    await app.request("ui.prefs", { theme_import: shown });
   } catch (error) {
     console.warn("[SolidCraft] Studio appearance could not be applied", error);
   }
@@ -772,6 +784,10 @@ window.addEventListener("message", (event: MessageEvent) => {
     event.data.studioNativeVisible === lease
   ) {
     app?.finishStartupFrames?.();
+    const room = event.data.studioNativeBar;
+    if (room && Object.values(room).every(Number.isFinite))
+      for (const side of ["start", "end", "height"])
+        document.documentElement.style.setProperty(`--bar-${side}`, `${room[side]}px`);
     const next = event.data.studioNativePresentation;
     if ((next === "narrow" || next === "full") && next !== presentation) {
       presentation = next;
@@ -925,7 +941,7 @@ async function boot() {
       render();
     }
     setNativeViewerControls(next["studio/viewerControls"]);
-    if (app && (previousFont !== ribbonFont || JSON.stringify(nativeTheme) !== appliedTheme))
+    if (app && (previousFont !== ribbonFont || JSON.stringify(shownTheme()) !== appliedTheme))
       render();
     if (app) void enqueue(applyNativeTheme);
     studio.context(next);

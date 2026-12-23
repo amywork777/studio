@@ -15,7 +15,11 @@ export function setNativeViewerControls(value) {
 
 // The native axes have a 116-point box. Its published Home point is 37 points
 // left and 37 up from the compass centre, which is lifted 4 points in the box.
-const SIZE = 116;
+const NATIVE_SIZE = 116;
+// The size Studio's other views draw it, in the same corner.
+const SIZE = 82;
+const RIGHT = 2;
+const UP = 6;
 
 export function NativeViewCube({ app, scheme, drop, onCamera }) {
   const [cube, setCube] = useState(null);
@@ -116,7 +120,12 @@ export function NativeViewCube({ app, scheme, drop, onCamera }) {
   return (
     <div
       className="native-view-cube"
-      style={{ left: cube.x, top: cube.y + drop, width: SIZE, height: SIZE }}
+      style={{
+        left: cube.x + NATIVE_SIZE - SIZE + RIGHT,
+        top: cube.y + drop - UP,
+        width: SIZE,
+        height: SIZE,
+      }}
     >
       <ViewPlaneControl
         showViewPlane

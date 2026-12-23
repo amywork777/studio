@@ -56,11 +56,12 @@ input {
   display: flex;
   align-items: center;
   flex: none;
-  gap: 2px;
-  height: 32px;
-  padding: 0 6px;
+  gap: 4px;
+  height: var(--bar-height, 32px);
+  /* Studio draws its own controls at the ends of this bar. */
+  padding: 0 max(6px, var(--bar-end, 0px)) 0 max(6px, var(--bar-start, 0px));
   background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -1px var(--border);
   white-space: nowrap;
   container-type: inline-size;
 }
@@ -68,8 +69,10 @@ input {
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 3px 10px;
-  border-radius: 999px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 8px;
+  line-height: 16px;
   color: var(--muted);
   cursor: pointer;
   list-style: none;
@@ -88,7 +91,6 @@ input {
 .workspace-pill[data-active] {
   color: var(--text);
   background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--border);
 }
 .workspace-pill:disabled {
   cursor: default;
@@ -139,7 +141,7 @@ input {
 }
 .ready-chip {
   position: absolute;
-  bottom: 100px;
+  bottom: calc(106px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -164,21 +166,21 @@ input {
   flex-wrap: wrap;
   align-items: center;
   flex: none;
-  gap: 2px 4px;
+  gap: 0 4px;
   padding: 3px 6px;
   background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -1px var(--border);
 }
 .compact-tools .compact-tool {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 4px;
+  gap: 1px;
   flex-direction: column;
   font-size: 10px;
+  line-height: 13px;
   min-width: 34px;
-  min-height: 32px;
-  padding: 3px 5px;
+  padding: 2px 5px;
   border-radius: var(--radius);
   color: var(--text);
   white-space: nowrap;
@@ -254,7 +256,7 @@ canvas {
 }
 .notice {
   position: absolute;
-  bottom: 100px;
+  bottom: calc(106px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
@@ -301,19 +303,43 @@ section[aria-busy="true"]::after {
 
 .change-bar {
   position: absolute;
-  bottom: 52px;
+  bottom: calc(54px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
-  width: min(460px, calc(100% - 24px));
-  padding: 4px;
-  background: var(--panel);
+  width: min(560px, calc(100% - 24px));
+  padding: 5px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--text) 10%, transparent);
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
 }
+/* Centred with SolidCraft's view bar, clear of its 250px tree, while there is room for both. */
 .change-bar[data-beside] {
-  left: calc(50% + 125px);
-  width: min(460px, calc(100% - 274px));
+  width: clamp(380px, calc(100% - 524px), 560px);
+}
+@media (max-width: 879px) {
+  .change-bar[data-beside] {
+    left: calc(50% + 125px);
+    width: min(560px, calc(100% - 274px));
+  }
+}
+/* A narrow panel has no room beside the tree, so the change box takes the whole width. */
+@media (max-width: 619px) {
+  .change-bar[data-beside] {
+    left: 50%;
+    width: calc(100% - 24px);
+  }
+}
+@media (max-width: 499px) {
+  .workspace-bar {
+    gap: 0;
+  }
+  .workspace-pill {
+    padding: 0 7px;
+  }
 }
 .change-line {
   display: flex;
@@ -355,14 +381,14 @@ section[aria-busy="true"]::after {
 .change-row {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: 4px;
 }
 .change-row textarea {
   field-sizing: content;
   max-height: 100px;
   flex: 1;
   min-width: 0;
-  padding: 5px 8px;
+  padding: 7px 8px;
   font: inherit;
   font-size: 13px;
   line-height: 18px;
@@ -404,6 +430,15 @@ section[aria-busy="true"]::after {
 }
 .change-row button {
   position: relative;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 2px;
+  padding: 0;
+}
+.change-row svg {
+  width: 14px;
+  height: 14px;
 }
 
 .requirements {

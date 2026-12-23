@@ -74,6 +74,7 @@ import { useViewerSelect, useViewerSelectStore } from "../workbench/references/v
 import { useViewerWorking } from "../workbench/references/viewerWorking";
 import { useOpenChatFile } from "../workbench/useOpenInWorkbench";
 import { useViewerControls } from "../workbench/viewerControls";
+import { withViewerFrame } from "../workbench/viewerFrame";
 
 /** What opens one plugin view: the tool whose result is the view, and where it runs. */
 
@@ -301,12 +302,12 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     const bridge = readPluginViewsBridge();
     if (bridge === null) {
       // The srcdoc is ready at once; staging is async.
-      setFrame({ srcdoc: srcdocPluginViewHtml(document_) });
+      setFrame({ srcdoc: withViewerFrame(srcdocPluginViewHtml(document_)) });
       return;
     }
     let cancelled = false;
     let staged: string | null = null;
-    void bridge.stage(stagedPluginViewHtml(document_), document_.csp).then(
+    void bridge.stage(withViewerFrame(stagedPluginViewHtml(document_)), document_.csp).then(
       (url) => {
         staged = url;
         if (cancelled) {

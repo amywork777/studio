@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { Button } from "../../ui/button";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
 import { ReadyViewChip } from "./ReadyViewChip";
+import { useTrafficLightsWidth } from "./trafficLights";
 import {
   retryNativeSwitch,
   nativeHostSnapshot,
@@ -49,6 +50,10 @@ export function NativeRuntimeHost() {
   const [measured, setMeasured] = useState<{ element: HTMLElement; bounds: DOMRect } | null>(null);
   const bounds = measured?.element === state.lease?.element ? measured?.bounds : null;
   const presentation = resolveEditorMode(mode, bounds?.width ?? 0);
+  const trafficLights = useTrafficLightsWidth();
+  const start = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState({ start: 0, end: 0, height: 32 });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- anchors the persistent iframe to its current slot DOM rectangle across resize and scroll
   useLayoutEffect(() => {
     const slot = state.lease?.element;
@@ -108,6 +113,24 @@ export function NativeRuntimeHost() {
     !!bounds?.height &&
     getComputedStyle(lease.element).visibility !== "hidden";
   const expanded = shown && presentation === "full";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the controls drawn over the iframe's own bar so its pills stay clear of them
+  useLayoutEffect(() => {
+    if (!shown || !start.current || !controls.current) return;
+    const before = start.current;
+    const after = controls.current;
+    return observeResize([before, after], () => {
+      const next = {
+        start: before.offsetWidth,
+        end: after.offsetWidth,
+        height: after.offsetHeight,
+      };
+      setBar((last) =>
+        last.start === next.start && last.end === next.end && last.height === next.height
+          ? last
+          : next,
+      );
+    });
+  }, [shown]);
   // The expanded portal is a sibling of Studio's root. Keep keyboard focus
   // out of the covered panes while their state stays mounted.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- coordinates the covered Studio DOM with the expanded portal
@@ -132,6 +155,7 @@ export function NativeRuntimeHost() {
           {
             studioNativeVisible: state.epoch,
             studioNativePresentation: presentation,
+            studioNativeBar: bar,
           },
           "*",
         );
@@ -141,7 +165,7 @@ export function NativeRuntimeHost() {
       cancelAnimationFrame(first);
       cancelAnimationFrame(next);
     };
-  }, [shown, state.epoch, presentation]);
+  }, [shown, state.epoch, presentation, bar]);
   const simple = useSimpleView();
   const editKey = lease?.props.editStateKey;
   const held = useViewerEditState(
@@ -178,11 +202,19 @@ export function NativeRuntimeHost() {
     >
       {shown && (
         <div
-          className="flex shrink-0 items-center justify-between gap-2 border-b bg-background px-3 py-1"
-          style={expanded ? { paddingLeft: 84 } : undefined}
+          className="@container pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-between"
+          style={{ height: expanded ? "var(--workspace-topbar-height)" : 32 }}
         >
-          <span className="truncate text-sm text-muted-foreground">SolidCraft</span>
-          <div className="flex min-w-0 items-center gap-1">
+          <div ref={start} style={{ width: expanded ? trafficLights : 0 }} />
+          <div
+            ref={controls}
+            className="pointer-events-auto flex min-w-0 items-center gap-1 pr-1.5 pl-3"
+            style={
+              expanded
+                ? { paddingRight: "max(0.375rem, var(--workspace-native-controls-inset))" }
+                : undefined
+            }
+          >
             {source?.threadId != null && (
               <ReadyViewChip
                 thread={scopeThreadRef(source.environmentId, source.threadId)}
@@ -196,7 +228,6 @@ export function NativeRuntimeHost() {
                 onChange={(visible) => setSimpleView(!visible)}
               />
             )}
-
             <Button
               size="xs"
               variant="ghost-muted"
@@ -209,9 +240,16 @@ export function NativeRuntimeHost() {
               size="xs"
               variant="secondary"
               data-return-to-studio=""
+              aria-label={presentation === "full" ? "Show Studio chat" : "Expand editor"}
               onClick={() => chooseMode(presentation === "full" ? "narrow" : "full")}
             >
-              {presentation === "full" ? "Show Studio chat" : "Expand editor"}
+              {presentation === "full" ? (
+                "Show Studio chat"
+              ) : (
+                <span>
+                  Expand<span className="hidden @min-[500px]:inline"> editor</span>
+                </span>
+              )}
             </Button>
           </div>
         </div>

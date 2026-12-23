@@ -32,6 +32,9 @@ export function studioNativeTheme(context: HostContext) {
   const corner = radius
     ? Math.min(16, Math.round(Number(radius[1]) * (radius[2] === "rem" ? 16 : 1)))
     : 10;
+  // See-through like the panels of Studio's own viewer, less so because the web runtime can't blur
+  // what is behind them.
+  const frost = panel + (base === "dark" ? "e0" : "d1");
   return {
     format: "solidcraft-theme/1",
     name: base === "dark" ? "Studio Dark" : "Studio Light",
@@ -41,9 +44,10 @@ export function studioNativeTheme(context: HostContext) {
       app_bar_hover: raised,
       app_bar_tab_active: raised,
       app_bar_separator: border,
-      toolbar: panel,
-      panel,
-      panel_header: panel,
+      // SolidCraft draws its Browser on the ribbon's colour.
+      toolbar: frost,
+      panel: frost,
+      panel_header: frost,
       border,
       text,
       text_dim: muted,
@@ -54,10 +58,10 @@ export function studioNativeTheme(context: HostContext) {
       form_ink: text,
       form_dim: muted,
       form_primary: focus,
-      dialog_bg: panel,
+      dialog_bg: frost,
       dialog_border: border,
-      dialog_body: panel,
-      dialog_footer: panel,
+      dialog_body: frost,
+      dialog_footer: frost,
       dialog_rule: border,
       field: canvas,
       control_fill: canvas,
