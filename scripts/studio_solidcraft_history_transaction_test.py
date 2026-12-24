@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from unittest.mock import patch
 
 SOURCE = '''import build123d as bd
@@ -58,6 +60,7 @@ class HistoryTransactions(unittest.TestCase):
         with patch.object(service,'script_for',return_value=script),patch.object(service,'project_root',return_value=script.parent):
             return classify(trace,before,after,mapping,document='fixture',native_export=export or runtime.export_native_document,native_bindings=runtime.projected_bindings)
 
+    @needs_solidcraft
     def test_delete_chamfer_dependent_hole_and_reorder_preserve_native_geometry_and_ids(self):
         import build123d as bd
         from cad.edit import tracer
@@ -83,6 +86,7 @@ class HistoryTransactions(unittest.TestCase):
                     if f['type']=='fillet': self.assertEqual(remapped['features'][str(f['id'])]['kind'],'Fillet')
                 if params.get('feature')=='Hole': self.assertNotIn('3',remapped['features'])
 
+    @needs_solidcraft
     def test_mismatched_native_and_concurrent_source_refused_before_write(self):
         import studio_solidcraft as runtime
         with tempfile.TemporaryDirectory() as folder:
@@ -102,6 +106,7 @@ class HistoryTransactions(unittest.TestCase):
                 self.proposal(script,trace,before,after,mapping,race)
             self.assertEqual(script.read_bytes(),agent)
 
+    @needs_solidcraft
     def test_selector_bundle_alias_delete_and_explicit_multi_delete_geometry(self):
         from cad.edit import tracer
         import studio_solidcraft as runtime
@@ -156,6 +161,7 @@ class HistoryTransactions(unittest.TestCase):
         self.assertIn('sc_s4_d1',remapped['parameters'])
         self.assertNotIn('sc_s1_d1',remapped['parameters'])
 
+    @needs_solidcraft
     def test_history_transaction_in_staged_safe_path_runtime(self):
         import os
         import shutil

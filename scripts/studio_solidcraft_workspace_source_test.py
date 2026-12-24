@@ -1,3 +1,7 @@
+from studio_solidcraft_installed_test import skip_module
+
+skip_module()
+
 import json
 from pathlib import Path
 import subprocess

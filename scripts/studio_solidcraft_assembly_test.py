@@ -6,6 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from studio_solidcraft_installed_test import needs_solidcraft
+
 BASE = '''import build123d as bd
 from cad import model
 from cad.sketch import Sketch
@@ -31,6 +33,7 @@ def assembly():
 '''
 
 
+@needs_solidcraft
 class Assembly(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

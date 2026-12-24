@@ -1,5 +1,7 @@
 import copy
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from studio_solidcraft_changes import classify, hole_command
 
 
@@ -89,6 +91,7 @@ class NativeChanges(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'loft creation'):
             classify({}, self.old, after)
 
+    @needs_solidcraft
     def test_plain_hole_resolves_exact_source_face(self):
         import build123d as bd
         from cad.edit.commands import Topology, resolve

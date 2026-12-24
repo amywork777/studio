@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from studio_solidcraft_installed_test import needs_solidcraft
+
 from studio_solidcraft import cli, invoke, replay_parameter
 from studio_solidcraft_changes import classify
 from studio_solidcraft_native import projection
@@ -39,6 +41,7 @@ def part():
 '''
 
 
+@needs_solidcraft
 class ExplicitDimensions(unittest.TestCase):
     def build(self, folder, source):
         from cad.edit import tracer

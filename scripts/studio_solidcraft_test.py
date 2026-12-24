@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -50,6 +52,7 @@ class EditorRuntime(unittest.TestCase):
         self.assertEqual(Path(loaded.__file__).resolve(), Path(editor.__file__).with_name('studio_solidcraft_changes.py').resolve())
 
 
+    @needs_solidcraft
     def test_delete_face_from_safe_path_staged_entry_uses_injected_runtime(self):
         import shutil
         import sys
@@ -87,6 +90,7 @@ print("safe-path native Delete Face passed")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('safe-path native Delete Face passed', result.stdout)
 
+    @needs_solidcraft
     def test_agent_drawing_preserves_existing_sheets_and_source_hashes(self):
         from cad.edit import service
         document = "2214dba3-2b27-5933-ac82-f05c6d527dd7"
@@ -215,6 +219,7 @@ class NativeDesignCache(unittest.TestCase):
                 editor.run([4], document="part", trace={"files": {"part.py": "hash"}})
             invoke.assert_not_called()
 
+    @needs_solidcraft
     def test_an_agent_can_show_a_workspace_of_a_scripted_part(self):
         from cad.edit import service
         document = "12345678-1234-4234-8234-123456789abc"

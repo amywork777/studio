@@ -1,9 +1,12 @@
 from pathlib import Path
 import tempfile
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from unittest.mock import patch
 import studio_solidcraft_history_undo as history
 
+@needs_solidcraft
 class NativeUndo(unittest.TestCase):
     def test_undo_redo_validate_real_source_and_do_not_replace_agent_edits(self):
         global history

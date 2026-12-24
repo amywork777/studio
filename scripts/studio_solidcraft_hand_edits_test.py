@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from studio_solidcraft_installed_test import needs_solidcraft
+
 STEPPED = '''import build123d as bd
 from cad import model
 from cad.sketch import Sketch
@@ -27,6 +29,7 @@ LOST = {'target': {'body': 'Part', 'origin_feature': 2, 'name': 'F2:cap:high:' +
         'component': 0, 'path': [], 'author_path': [], 'coordinates': [0, 0], 'x_axis': [1, 0]}
 
 
+@needs_solidcraft
 class HandEdits(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
