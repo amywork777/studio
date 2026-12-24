@@ -979,6 +979,18 @@ body:has([data-fea-field]) #studio-notice {
 [data-studio-picture] div:has(> [role="group"] > [data-fea-field]) {
   bottom: 22px !important;
 }
+[data-studio-not-stress] {
+  width: max-content !important;
+  white-space: nowrap;
+}
+[data-studio-not-stress] > [aria-hidden] {
+  display: none;
+}
+[data-studio-not-stress]::after {
+  margin-left: auto;
+  color: var(--studio-ink, var(--foreground));
+  content: "The part may still show stress";
+}
 /* The Browser stops above a strength check's colour scale where it reaches under it. */
 @media (max-width: 879px) {
   [data-slot="cad-file-view"]:has([data-fea-field]) [data-panel-overlay="docked"] {

@@ -265,6 +265,13 @@
     for (const element of [line, notice]) if (!element.isConnected) document.body.append(element);
   }
 
+  // The viewer keeps a result's stress colours when another quantity is picked, so that scale is not theirs.
+  function markScale() {
+    const scale = find("[data-fea-field]")?.parentElement;
+    const units = scale?.querySelector("[data-fea-max]")?.textContent ?? "";
+    scale?.toggleAttribute("data-studio-not-stress", !/(Pa|psi|ksi)$/.test(units.trim()));
+  }
+
   let queued = false;
   function update() {
     queued = false;
@@ -276,6 +283,7 @@
     drawTools();
     browser.update();
     frame.viewControls.update();
+    markScale();
     root.toggleAttribute("data-studio-tree", browser.isOpen());
   }
   const queue = () => {
