@@ -171,6 +171,8 @@ let incoming: ScriptSnapshot | undefined;
 let waiting = false;
 /** What was last found not to fit together: the rebuilt part and the person's own edit. */
 let blocked: { part: ScriptSnapshot; edit: string } | undefined;
+/** The part being opened is still being built, so the page looks for it more often. */
+let building = false;
 let reading: Promise<unknown> = Promise.resolve();
 /** The canvas changed size while a sheet covered the model, so the model is framed for the old one. */
 let modelNeedsFit = false;
@@ -887,12 +889,13 @@ async function load(next: ScriptSnapshot, force = false) {
 const mayShowBuilt = () => compactWorkspace !== "drawing" && compactWorkspace !== "rendering";
 
 /** Shows the part as it was just built, for as long as SolidCraft's own document of it takes. */
-async function showBuilt(answer: Promise<unknown>, known?: ScriptSnapshot) {
+async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
   const epoch = lease;
   const mesh = await built.wait(
     () =>
       bridge.call<PartMesh | { none: true }>("editor_mesh", { sourceFiles: known?.sourceFiles }),
-    answer,
+    // A part this page or its cache still holds is up as soon as the mesh would be.
+    answer.then((next) => Boolean(known || next.unchanged || next === sessions.candidate(scope))),
     // Most looks at the script find nothing new, and answer sooner than this.
     known && !behind ? 250 : 0,
   );
@@ -1574,6 +1577,7 @@ async function openPart(answer = readPart()) {
   answer.catch(() => {});
   await showBuilt(answer);
   const next = await answer.catch(() => undefined);
+  building = Boolean(next?.unchanged && next.rebuilding);
   if (!owns()) return;
   if (built.shown && next && !next.unchanged && next.design && app.evaluate)
     await workOut(next, owns).catch((e) =>
@@ -1653,7 +1657,8 @@ async function poll() {
   } else await openPart();
   // A part that would not open is asked again, so one the agent then fixes comes up by itself.
   const soon = (incoming && hand.pressed) || (behind && !error && !waiting) || (!part && !error);
-  polling = setTimeout(poll, soon ? 150 : part || !error ? 650 : 5000);
+  const wait = soon ? 150 : part || !error ? 650 : 5000;
+  polling = setTimeout(poll, !part && building ? 75 : wait);
 }
 /** An empty document shows its origin; a part's own hides it. */
 async function hideOrigin() {

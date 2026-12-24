@@ -38,27 +38,37 @@ export class Preview {
   private gone: (() => void)[] = [];
   constructor(private app: () => SolidCraft) {}
 
-  /** Asks until there is something newer to show, or until `answer` makes it needless. */
-  wait(
+  /**
+   * Asks until there is something newer to show, or until `needless` says whether the answer it
+   * stood in for makes it so. A design still has to be worked out, so that is worth one last ask.
+   */
+  async wait(
     ask: () => Promise<PartMesh | { none: true }>,
-    answer: Promise<unknown>,
+    needless: Promise<boolean>,
     after = 0,
   ): Promise<PartMesh | undefined> {
-    const asked = { over: !this.supported };
-    const settled = answer.then(
-      () => void (asked.over = true),
-      () => void (asked.over = true),
-    );
-    const asking = async () => {
-      if (after) await new Promise((resolve) => setTimeout(resolve, after));
-      while (!asked.over) {
-        const mesh = await ask().catch(() => ({ none: true as const }));
-        if (!("none" in mesh)) return mesh;
-        await new Promise((resolve) => setTimeout(resolve, 75));
-      }
-      return undefined;
-    };
-    return Promise.race([asking(), settled]).then((mesh) => mesh ?? undefined);
+    if (!this.supported) return undefined;
+    let answered = false;
+    let over = false;
+    const settled = needless
+      .catch(() => true)
+      .then((none) => {
+        answered = true;
+        over = none;
+      });
+    const pause = (ms: number) =>
+      Promise.race([settled, new Promise((resolve) => setTimeout(resolve, ms))]);
+    if (after) await pause(after);
+    while (!over) {
+      const last = answered;
+      const asked = ask().catch(() => ({ none: true as const }));
+      const mesh = await Promise.race([asked, settled.then(() => (over ? undefined : asked))]);
+      if (!mesh) return undefined;
+      if (!("none" in mesh)) return mesh;
+      if (last) return undefined;
+      await pause(75);
+    }
+    return undefined;
   }
 
   async show(mesh: PartMesh) {
