@@ -238,7 +238,7 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
         raise ValueError("Native history needs the current script trace.")
     if not isinstance(document, str) or not ids.is_id(document):
         raise ValueError("Expected a built document.")
-    authored = workspace_source(document, trace)
+    authored = None if trace.get("later") else workspace_source(document, trace)
     if authored:
         script, source, (workspace, design, _) = authored
         return {"parameters": [], "source": {"name": script.name, "text": source},
@@ -265,6 +265,8 @@ def run(values, *, document=None, change=None, labels=None, trace=None):
     params = [{"name": f"size_{i}", "expression": str(value), "value": value, "unit": ""}
               for i, value in enumerate(values)]
     result = {"parameters": params, "source": source, "native": native, "design": text}
+    if trace.get("later"):
+        result["name"] = local_module("studio_solidcraft_changes").later_model(document).name
     if cache_key is not None:
         _current_source(document, trace)
         _remember_design(cache_key, result)
@@ -289,6 +291,8 @@ def _open_part(program, part, document, trace):
         print(f"SolidCraft could not read the built part: {error}", file=sys.stderr)
         built = None
     try:
+        if trace.get("later"):
+            raise ValueError("Only the script's first part is read as steps.")
         steps = None
         if any(feature.get("kind") in ("Hole", "Fillet") for feature in trace.get("features", [])):
             from cad.edit import service, tracer

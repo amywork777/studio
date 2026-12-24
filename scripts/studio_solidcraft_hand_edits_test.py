@@ -133,6 +133,24 @@ class HandEdits(unittest.TestCase):
             {'command': 'solid.extrude', 'params': {'distance': 2, 'operation': 'join', 'targets': ['Part']}},
         )
 
+    def test_a_later_part_of_a_script_is_its_own_solid(self):
+        from unittest import mock
+        from cad.edit import service, tracer
+        from cad.engine import ids
+        from studio_solidcraft_changes import source_shape
+        self.script.write_text(STEPPED + '''
+
+@model
+def pin():
+    return bd.Cylinder(2, 10)
+''')
+        trace = tracer.trace(self.request)
+        pin = ids.model_id(self.script, 'pin')
+        with mock.patch.object(service, 'script_for', return_value=self.script), \
+                mock.patch.object(service, 'project_root', return_value=self.root):
+            self.assertAlmostEqual(source_shape({**trace, 'later': True}, pin).volume, math.pi * 40, places=3)
+            self.assertAlmostEqual(source_shape(trace, ids.model_id(self.script, 'part')).volume, 50000, places=3)
+
 
 if __name__ == '__main__':
     unittest.main()

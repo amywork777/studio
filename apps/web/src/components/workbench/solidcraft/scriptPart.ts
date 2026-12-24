@@ -1,4 +1,5 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
+import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 import { sameSourceFiles } from "./nativeSessions";
 import { readElementFacts, readPartMesh, type ReadService } from "./partMesh";
 import { readOpenedDocument } from "../partContext";
@@ -53,6 +54,8 @@ interface Trace {
   partBuilding?: boolean;
   building?: { scripts: string[]; done: number; error: string | null; documents: string[] };
   change?: { name: string; from: string; to: string; file: string; line: number };
+  /** A script's second model or a later one, which the service does not read as steps or sizes. */
+  later?: boolean;
 }
 
 interface ScriptSource {
@@ -74,6 +77,7 @@ export interface PartPort {
     note?: string;
     token?: string;
     unchanged?: boolean;
+    name?: string;
   }>;
   read?: ReadService;
   note: (text: string) => void;
@@ -86,12 +90,34 @@ export interface PartPort {
 export class ScriptProblem extends Error {}
 
 const route = "/api/v1/local/edit/";
+
+/**
+ * The service reads a script as its first model. A later one, opened by its own id, keeps only the
+ * files it is built from, so it shows as its own finished solid and never as the first.
+ */
+function ownTrace(file: string, trace: Trace): Trace {
+  if (!isDocumentId(file) || !trace.document || !trace.files || trace.document === file)
+    return trace;
+  return {
+    ...trace,
+    later: true,
+    document: file,
+    name: "part",
+    components: [],
+    sketches: [],
+    rows: [],
+    params: [],
+    dimensions: [],
+    features: [],
+  };
+}
+
 async function edit(port: PartPort, action: string, body: Record<string, unknown>) {
   const result = (await port.post(route + action, body)) as Trace | null;
   if (!result) throw new Error("The CAD service did not answer.");
   if (!result.ok)
     throw new Error(result.error || "Could not read this size. Check the part script.");
-  return result;
+  return ownTrace(String(body.file), result);
 }
 
 function editableDimensions(trace: Trace) {
@@ -211,13 +237,14 @@ export class ScriptPart {
   /** `known` is an earlier reading of the part: `refresh` checks its files before a model is made from it. */
   static async open(file: string, port: PartPort, known?: unknown) {
     const early = known as Trace | null | undefined;
-    if (early?.ok && early.document && early.files) return new ScriptPart(file, port, early);
+    if (early?.ok && early.document && early.files)
+      return new ScriptPart(file, port, ownTrace(file, early));
     const trace = (await port.post(`${route}state`, { file })) as Trace | null;
     if (trace === null) throw new Error("The CAD service did not answer.");
     if (!trace.ok && trace.reason === "no-script") return null;
     if (!trace.ok) throw new ScriptProblem(trace.error || "The part’s script could not be read.");
     if (!trace.document || !trace.files) return null;
-    return new ScriptPart(file, port, trace);
+    return new ScriptPart(file, port, ownTrace(file, trace));
   }
 
   async call(name: string, args: Record<string, unknown>) {
@@ -352,6 +379,8 @@ export class ScriptPart {
       throw new Error("The part changed. Read the current script before editing.");
     if (typeof args.before !== "string" || typeof args.after !== "string")
       throw new Error("Expected native design snapshots.");
+    if (this.trace.later)
+      throw new Error("This part shares its script with another. Change it in the script.");
     const before = plainSizes(withScriptSolids(args.before, this.design));
     const after = plainSizes(withScriptSolids(args.after, this.design));
     const delta = nativeDelta(before, after, this.bindings);
@@ -610,7 +639,7 @@ export class ScriptPart {
     this.bindings = result.native ?? { parameters: {} };
     this.design = result.design;
     return snapshot(
-      this.trace,
+      { ...this.trace, name: result.name ?? this.trace.name },
       result.parameters,
       result.design,
       this.revision,

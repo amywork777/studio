@@ -235,7 +235,18 @@ def source_shape(trace, document):
         raise ValueError(result.get('error', 'The source cannot be evaluated.'))
     if result.get('files') != trace.get('files') or any(service._hash_inside(root, name) != digest for name, digest in trace.get('files', {}).items()):
         raise ValueError('The source changed while resolving native geometry.')
+    if trace.get('later'):
+        return later_model(document).function()
     return tracer.STATE[str(script)]['shape']
+
+
+def later_model(document):
+    """The model a document is made by, in a script just read: the service reads only a script's first."""
+    from cad.engine import model
+    found = next((each for each in model._MODELS.values() if each.id == document), None)
+    if found is None:
+        raise ValueError('The script no longer makes this part.')
+    return found
 
 
 def drilled_size(trace, a, b, bindings, parameter, previous):
