@@ -46,6 +46,7 @@ interface Trace {
     rows: string[];
     sketch?: { label: string; plane: string } | null;
   }[];
+  partBuilt?: boolean;
   partBuilding?: boolean;
   building?: { scripts: string[]; done: number; error: string | null; documents: string[] };
   change?: { name: string; from: string; to: string; file: string; line: number };
@@ -163,6 +164,8 @@ export class ScriptPart {
   /** The script did not read the last time it was asked for. */
   private unread = false;
   private rebuilding = false;
+  /** The service was asked whether it holds this part's document. */
+  private asked = false;
   private dirty = true;
   private nativeSynced = false;
   private exportWanted = 0;
@@ -496,6 +499,16 @@ export class ScriptPart {
       this.revision++;
       this.dirty = true;
       this.rebuilding = true;
+    }
+    if (!this.asked) {
+      // A part never built on this machine (a project just copied, an example) has no document to open.
+      const held = await edit(port, "state", { file, probe: true });
+      if (held.partBuilt === false && !this.rebuilding) {
+        if (!held.partBuilding)
+          build = (await edit(port, "change", { file, build: true })).building;
+        this.rebuilding = this.dirty = true;
+      }
+      this.asked = true;
     }
     if (this.rebuilding || !this.nativeSynced) {
       if (await this.pending(build)) {

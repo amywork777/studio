@@ -144,6 +144,20 @@ describe("SolidCraft script projection", () => {
       parameters: [{ label: "LENGTH", value: 96 }],
     });
   });
+  it("builds a part never built on this machine before opening it", async () => {
+    const f = fixture();
+    const post = f.port.post;
+    let built = false;
+    f.port.post = async (url, body) =>
+      body.probe ? { ...((await post(url, body)) as object), partBuilt: built } : post(url, body);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    expect(await part.call("editor_state", {})).toMatchObject({ rebuilding: true });
+    expect(await part.call("editor_state", {})).toMatchObject({ rebuilding: true });
+    expect(f.writes).toEqual([{ file: "plate", build: true }]);
+    built = true;
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-80" });
+  });
   it("shows a rebuilt part before the assemblies that use it are built", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;
