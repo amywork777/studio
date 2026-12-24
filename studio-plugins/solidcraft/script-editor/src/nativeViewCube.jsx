@@ -56,6 +56,7 @@ export function NativeViewCube({
 }) {
   const [shown, setShown] = useState(null);
   const [tools, setTools] = useState(null);
+  const [turnable, setTurnable] = useState(true);
   const lens = useRef(null);
   const [cube, setCube] = useState(null);
   const [active, setActive] = useState("");
@@ -130,6 +131,8 @@ export function NativeViewCube({
           status.windows?.length;
         const page = status.sheet_page;
         const sheet = front?.kind === "sheet" && page?.zoom > 0;
+        // A sheet has no cube, and SolidCraft's full render tools take its corner.
+        setTurnable(Boolean(view) && !status.render?.active);
         // The sketch's own panel is as wide as the Browser, and takes the right edge from the view's controls.
         const [sketch] = status.ui.tab.endsWith("SKETCH")
           ? await app.request("ui.handles", { prefix: "sketch_palette:status_header" })
@@ -274,7 +277,7 @@ export function NativeViewCube({
           toggleProjection={() => controller.current?.toggleProjection()}
         />
       )}
-      {cube && !previewing && tools?.kind !== "sheet" && !tools?.rendering && (
+      {cube && !previewing && turnable && (
         <div
           className="native-view-cube"
           inert={held}
