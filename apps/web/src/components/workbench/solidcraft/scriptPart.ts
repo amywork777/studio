@@ -567,11 +567,12 @@ export class ScriptPart {
     }
     if (this.rebuilding) {
       if (build?.error) throw new Error(build.error);
-      this.rebuilding = this.firstBuild = false;
       // Agent edits and version restores already rebuilt the source document. Reuse
       // that completed build to refresh sibling files without delaying native import.
-      this.exportWanted = this.exportCompleted = this.revision;
+      // A first build here follows no edit, and opening a part must not rewrite its files.
+      this.exportWanted = this.exportCompleted = this.firstBuild ? 0 : this.revision;
       this.exportStarted = 0;
+      this.rebuilding = this.firstBuild = false;
       await this.updateExports(read, true);
     }
     if (!this.dirty && this.nativeSynced && !args.force && args.revision === this.revision)

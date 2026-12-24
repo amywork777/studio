@@ -275,7 +275,11 @@ describe("SolidCraft script projection", () => {
     expect(asked).toEqual(["/api/v1/documents/step/%2Fdemo%2Fplate.step/structure"]);
     built = true;
     f.done();
+    const exports = vi.fn(async () => {});
+    f.port.exports = exports;
     await part.call("editor_state", {});
+    // Nobody edited it, so the files beside it stay as they are.
+    expect(exports).not.toHaveBeenCalled();
     await part.call("editor_mesh", {});
     expect(asked.at(-1)).toBe("/api/v1/documents/model/plate/structure");
   });

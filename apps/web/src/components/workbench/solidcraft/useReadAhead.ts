@@ -1,7 +1,8 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useCadService } from "../useVersions";
+import { documentApi, readOpenedDocument } from "../partContext";
+import { useCadService, useEnvironmentCadGet } from "../useVersions";
 import { isScriptSource } from "./editorTarget";
 
 /** What was read ahead, once for each version of a part while the app runs. */
@@ -22,6 +23,9 @@ export function takeReading(environmentId: string, file: string) {
 let reading: Promise<unknown> = Promise.resolve();
 /** The parts nearest the top of a page: the rest are read when they are opened. */
 const MOST = 12;
+const BOARD = /\.kicad_pcb$/i;
+/** KiCad takes seconds to draw a board, and the service answers "not yet" meanwhile. */
+const DRAWING_ASKS = 6;
 
 interface ListedPart {
   readonly root: string;
@@ -29,8 +33,8 @@ interface ListedPart {
 }
 
 /**
- * Reads the listed parts' scripts before anyone opens them, which is most of the wait to open one:
- * the CAD service keeps what it read. It only reads. Nothing is built and no file changes.
+ * Reads the listed parts' scripts and draws the listed boards before anyone opens them, which is most
+ * of the wait to open one: the CAD service keeps what it read. No script is run and no file changes.
  */
 export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedPart[]) {
   const service = useCadService(threadRef);
@@ -39,10 +43,17 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
     service ? service("/api/v1/local/edit/state", { file }) : Promise.reject(new Error("closed")),
   );
   const { environmentId } = threadRef;
+  const get = useEnvironmentCadGet(environmentId);
+  const draw = useStableCallback(async (path: string) => {
+    const board = readOpenedDocument(await service?.("/api/v1/documents", { path }));
+    if (!board || !get) return;
+    for (let asks = 0; asks < DRAWING_ASKS; asks++)
+      if ((await get(`${documentApi(board)}/plot`)) !== null) return;
+  });
   const wanted = JSON.stringify(
     parts
       .map(({ root, file }) => [`${root.replace(/[\\/]+$/, "")}/${file.path}`, file.version ?? ""])
-      .filter(([file]) => isScriptSource(file!))
+      .filter(([file]) => isScriptSource(file!) || BOARD.test(file!))
       .slice(0, MOST),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- warms the CAD service, outside React, for the parts the page lists
@@ -55,6 +66,7 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
         if (!shown || asked.has(key)) return;
         asked.add(key);
         try {
+          if (BOARD.test(file)) return await draw(file);
           readings.set(place(environmentId, file), await ask(file));
           const [oldest] = readings.keys();
           if (readings.size > KEPT) readings.delete(oldest!);
@@ -65,5 +77,5 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
     return () => {
       shown = false;
     };
-  }, [ready, environmentId, wanted, ask]);
+  }, [ready, environmentId, wanted, ask, draw]);
 }
