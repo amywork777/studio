@@ -590,18 +590,22 @@
 [data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
   width: clamp(380px, calc(100% - 524px), 560px) !important;
 }
+/* The tool strip is centred on the whole view, as the change box is, and moved over only as far as the
+   Browser needs. */
 [data-studio-tree]:not([data-studio-dock]) [data-cad-tool-groups] {
-  left: 258px !important;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(250px, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: start;
+  justify-items: center;
+  left: 8px !important;
 }
-@media (max-width: 879px) {
-  [data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
-    left: calc(50% + 125px) !important;
-    width: min(560px, calc(100% - 274px)) !important;
-  }
+[data-studio-tree]:not([data-studio-dock]) [data-cad-tool-groups] > * {
+  grid-column: 2;
+  max-height: 100%;
 }
 @media (max-width: 619px) {
   [data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
-    left: 50% !important;
     width: calc(100% - 24px) !important;
   }
 }

@@ -385,11 +385,12 @@ def remap_bindings(trace, projected, native_document, previous=None):
     actual = document.get('features', [])
     kinds = {'Sketch':'sketch', 'Boss-Extrude':'extrude', 'Cut-Extrude':'extrude',
              'Boss-Revolve':'revolve', 'Cut-Revolve':'revolve', 'Hole':'hole',
-             'Fillet':'fillet', 'Chamfer':'chamfer', 'Pattern':'pattern', 'Delete Face':'delete_face'}
+             'Fillet':'fillet', 'Chamfer':'chamfer', 'Pattern':'pattern', 'Delete Face':'delete_face',
+             'Offset Face':'extrude', 'Face Outline':'sketch'}
     if len(expected) != len(actual) or any(kinds.get(binding['kind']) != feature.get('type') for (_,binding),feature in zip(expected,actual)):
         raise ValueError('Source and native feature histories have different structures.')
     features = {str(feature['id']): binding for (_,binding),feature in zip(expected,actual)}
-    source_native = {binding['key']: feature for (_,binding),feature in zip(expected,actual) if binding['kind'] != 'Sketch'}
+    source_native = {binding['key']: feature for (_,binding),feature in zip(expected,actual) if binding['kind'] not in ('Sketch', 'Face Outline')}
     names = {p['name'] for p in document.get('params', [])}
     parameters = {}
     for name,binding in projected.get('parameters', {}).items():

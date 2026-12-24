@@ -81,6 +81,9 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
                 label = source.get('name', p['name']) if source else p['name']
                 previous = source.get('text', source.get('value')) if source else original[p['name']]['expr']
                 return {'change': {**operation, 'text': str(value)}, 'note': f"Changed {label} from {previous} to {value:g} in SolidCraft."}
+        resized = None if target else drilled_size(trace, a, b, bindings, p, original[p['name']])
+        if resized:
+            return resized
     if len(changed) > 1 and document is not None and replay is not None:
         targets = [bindings.get('parameters', {}).get(p['name'], {}) for p in changed]
         if all(target.get('literal') and not (target.get('row') or target.get('input')) for target in targets):
@@ -129,6 +132,12 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
                     distance = number(right.get('extent', {}).get('distance'))
                     sign = -1 if right.get('extent', {}).get('direction') == 'negative' else 1
                     return {'change': {'input': {'row': binding['key'], 'index': 0}, 'text': str(sign * distance)}}
+    pulled = pulled_face(previous, following, a, b)
+    if pulled is not None:
+        if document is None or native_export is None:
+            raise ValueError('Pulling a face requires source and geometry validation.')
+        return {'change': {'command': pulled_face_command(*pulled, source_shape(trace, document), new, native_export)},
+                'note': 'Moved a face in the script.'}
     if following[:len(previous)] == previous and added and added[0].get('type') == 'sketch':
         from studio_solidcraft_sketch_writeback import proposal
         candidate = copy.deepcopy(b)
@@ -141,7 +150,8 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
         candidate['params'] = [p for p in candidate.get('params', []) if p['name'] in existing]
         if candidate != a:
             raise ValueError('The new sketch changes unrelated native state.')
-        operation = proposal(trace, document, added, {p['name']: p['expr'] for p in b.get('params', [])})
+        operation = proposal(trace, document, added, {p['name']: p['expr'] for p in b.get('params', [])},
+                             native=(lambda: native_solid(new, native_export)) if native_export else None)
         return {'change': operation, 'note': 'Added a native sketch and its supported feature to the script.'}
     if following[:len(previous)] == previous and len(added) == 1:
         feature = added[0]
@@ -158,7 +168,8 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
             mapped = bindings.get('features', {}).get(str(feature.get('sketch')))
             if sketch is None or not mapped or mapped.get('kind') != 'Sketch':
                 raise ValueError('The feature sketch has no source mapping.')
-            operation = proposal(trace, document, [sketch, feature], {p['name']: p['expr'] for p in b.get('params', [])}, existing_sketch=mapped)
+            operation = proposal(trace, document, [sketch, feature], {p['name']: p['expr'] for p in b.get('params', [])}, existing_sketch=mapped,
+                                 native=(lambda: native_solid(new, native_export)) if native_export else None)
             return {'change': operation, 'note': f"Added a native {feature['type']} from its source sketch."}
         if feature.get('type') == 'pattern':
             from studio_solidcraft_history_writeback import pattern_command
@@ -227,10 +238,100 @@ def source_shape(trace, document):
     return tracer.STATE[str(script)]['shape']
 
 
+def drilled_size(trace, a, b, bindings, parameter, previous):
+    """A drill's point follows its diameter and depth, so the script's whole hole is written again."""
+    for feature in b.get('features', []):
+        if feature.get('type') != 'hole':
+            continue
+        field = next((key for key in ('diameter', 'depth') if feature.get(key) == parameter['name']), None)
+        row = bindings.get('features', {}).get(str(feature.get('id')))
+        source = row and next((f for f in trace.get('features', []) if f['key'] == row['key']), None)
+        values = (source or {}).get('edit', {}).get('values', {})
+        if field is None or values.get('type') != 'drilled':
+            continue
+        candidate = {**b, 'params': [previous if p['name'] == parameter['name'] else p for p in b['params']]}
+        if not equivalent(candidate, a):
+            return None
+        value = number(parameter['expr'])
+        if value <= 0:
+            raise ValueError('A hole size must be positive.')
+        return {'change': {'command': {'command': 'hole', 'replace': {'row': row['key']}, 'inputs': {**values, field: str(value)}}},
+                'note': f'Changed hole {field} to {value:g}.'}
+    return None
+
+
+def pulled_face(previous, following, a, b):
+    """The outline SolidCraft draws from a face and the extrude of it, when an edit is only that."""
+    if following[:len(previous)] != previous or len(following) != len(previous) + 2:
+        return None
+    sketch, extrude = following[-2:]
+    if (sketch.get('type'), extrude.get('type')) != ('sketch', 'extrude') or extrude.get('sketch') != sketch.get('id'):
+        return None
+    if (extrude.get('profiles') or {}).get('type') != 'linked_faces':
+        return None
+    names = {name for f in (sketch, extrude) for name in f.get('param_names', [])}
+    candidate = {**b, 'features': previous, 'params': [p for p in b.get('params', []) if p['name'] not in names]}
+    if candidate != a:
+        raise ValueError('The native edit changes more than one feature; atomic write-back is not supported yet.')
+    return sketch, extrude
+
+
+def native_solid(native_document, native_export):
+    """The solid SolidCraft itself makes of a design."""
+    import tempfile
+    import build123d as bd
+    with tempfile.TemporaryDirectory(prefix='studio-native-solid-') as folder:
+        document, output = Path(folder) / 'native.json', Path(folder) / 'native.step'
+        design = copy.deepcopy(native_document)
+        # A face plane also names the feature its face came from, and SolidCraft loses that name on
+        # reading a design back. The plane's own frame is exact for the design as it stands.
+        for feature in design.get('features', []):
+            if isinstance(feature.get('plane'), dict):
+                feature['plane'].pop('anchor', None)
+        document.write_text(json.dumps(design))
+        native_export(document, output)
+        return bd.import_step(output)
+
+
+def pulled_face_command(sketch, extrude, shape, native_document, native_export):
+    """Offset the source face, accepted only when it makes exactly the solid SolidCraft made."""
+    import build123d as bd
+    from cad.direct import offset_faces
+    from studio_solidcraft_finishing import face_selection
+    extent = extrude.get('extent', {})
+    allowed = {'id', 'name', 'type', 'sketch', 'extent', 'operation', 'profiles', 'participants', 'targets',
+               'body_names', 'requested_body_names', 'param_names', 'suppressed'}
+    if set(extrude) - allowed or extrude.get('suppressed') or set(extent) - {'distance', 'direction', 'convention'}:
+        raise ValueError('Only a face pulled out or pushed in by a distance round-trips yet.')
+    if any(extrude.get(field, []) not in ([], ['Part']) for field in ('targets', 'participants')):
+        raise ValueError('A pulled face must stay on the single source body.')
+    links = [link for link in sketch['sketch'].get('links', []) if link.get('id') in extrude['profiles'].get('links', [])]
+    plane = sketch['plane']
+    if len(links) != 1 or (links[0].get('source') or {}).get('type') != 'face' or plane.get('type') != 'face':
+        raise ValueError('Only one flat face can be pulled at a time.')
+    outward = (extrude.get('operation'), extent.get('direction', 'positive')) == ('join', 'positive')
+    if not outward and (extrude.get('operation'), extent.get('direction')) != ('cut', 'negative'):
+        raise ValueError('Only adding to a face or cutting into it round-trips yet.')
+    x, y = (bd.Vector(*plane['plane'][key]) for key in ('x_dir', 'y_dir'))
+    distance = number(extent['distance'])
+    if distance <= 0:
+        raise ValueError('A face moves by a positive distance.')
+    selection, faces = face_selection(shape, [{'point': links[0]['source']['at'], 'normal': list(x.cross(y))}])
+    candidate = offset_faces(shape, faces, distance if outward else -distance)
+    native = native_solid(native_document, native_export)
+    drift = (native - candidate).volume + (candidate - native).volume
+    if not math.isfinite(drift) or drift > 1e-6 * max(1, candidate.volume):
+        raise ValueError('Moving this face changes its neighbours, so the script cannot repeat it as one step yet.')
+    return {'command': 'offset_face', 'inputs': {'distance': str(distance), **({} if outward else {'reverse': True})},
+            'selection': selection}
+
+
 def hole_command(feature, shape):
     import build123d as bd
     from cad.edit.commands import Topology
-    if feature.get('hole', {'type': 'simple'}) != {'type': 'simple'} or any(feature.get(k) for k in ('points', 'thread', 'modeled', 'to', 'from_position', 'position_in_component')):
+    made = feature.get('hole', {'type': 'simple'})
+    drilled = made.get('type') == 'drilled' and set(made) == {'type', 'tip_angle'}
+    if not (drilled or made == {'type': 'simple'}) or any(feature.get(k) for k in ('points', 'thread', 'modeled', 'to', 'from_position', 'position_in_component')):
         raise ValueError('Only a plain hole on a planar face round-trips; threaded, counterbored, countersunk, sketch-driven and off-face holes do not yet.')
     position = feature.get('at') or feature.get('position')
     if isinstance(position, dict):
@@ -253,4 +354,13 @@ def hole_command(feature, shape):
     offset = point - bd.Plane(topology.item(i)).origin
     inputs = {'diameter': str(number(feature['diameter'])), 'depth': 'through' if feature.get('depth') is None else str(number(feature['depth']))}
     inputs.update({axis: str(value) for axis, value in zip(('x', 'y', 'z'), (offset.X, offset.Y, offset.Z))})
+    if drilled and inputs['depth'] != 'through':
+        radius, angle = number(feature['diameter']) / 2, number(made['tip_angle'])
+        if not 0 < angle < 180:
+            raise ValueError('A drill point angle is between 0 and 180 degrees.')
+        end = bd.Plane(origin=point + direction * number(feature['depth']), z_dir=-direction)
+        tip = end * bd.Cone(0, radius, radius / math.tan(math.radians(angle) / 2), align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
+        # A drill that comes out the far side leaves no point in the part, so the script stays plain.
+        if sum(solid.volume for solid in (shape & tip).solids()) > 1e-6:
+            inputs.update(type='drilled', tip_angle=str(angle))
     return {'command': 'hole', 'inputs': inputs, 'selection': [{'selector': f'f{i}', **topology.describe(i)}]}

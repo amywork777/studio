@@ -130,7 +130,13 @@ export function NativeViewCube({
           status.windows?.length;
         const page = status.sheet_page;
         const sheet = front?.kind === "sheet" && page?.zoom > 0;
-        const right = browser?.x > canvas.clientWidth / 2 ? BROWSER : 0;
+        // The sketch's own panel is as wide as the Browser, and takes the right edge from the view's controls.
+        const [sketch] = status.ui.tab.endsWith("SKETCH")
+          ? await app.request("ui.handles", { prefix: "sketch_palette:status_header" })
+          : [];
+        if (stopped) return;
+        const panel = sketch?.x > canvas.clientWidth / 2 ? BROWSER : 0;
+        const right = browser?.x > canvas.clientWidth / 2 ? BROWSER : panel;
         viewport = status.viewport;
         const top = Math.max(viewport?.[1] ?? 0, ribbon ? RIBBON : 0);
         if (sheet) {
@@ -179,6 +185,7 @@ export function NativeViewCube({
                 viewport: status.viewport,
                 top,
                 right,
+                panel,
               };
         setShown((now) => same(now, next));
         // Under one of SolidCraft's commands the drag is its own, and the ink still follows the view.
@@ -267,12 +274,12 @@ export function NativeViewCube({
           toggleProjection={() => controller.current?.toggleProjection()}
         />
       )}
-      {cube && !previewing && (
+      {cube && !previewing && tools?.kind !== "sheet" && !tools?.rendering && (
         <div
           className="native-view-cube"
           inert={held}
           style={{
-            left: cube.x + NATIVE_SIZE - SIZE + RIGHT,
+            left: cube.x + NATIVE_SIZE - SIZE + RIGHT - (shown?.panel ?? 0),
             top: cube.y + drop - UP,
             width: SIZE,
             height: SIZE,

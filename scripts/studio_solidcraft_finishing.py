@@ -159,6 +159,23 @@ def delete_face_projection(feature, row, steps):
                            'body': 'Part', 'grow': False, 'name': feature.get('named') or 'Delete Face'}
 
 
+def pulled_face_projection(feature, row, steps):
+    import build123d as bd
+    operations = [steps[i] for i in row['steps'] if steps[i]['op'] == 'offset_faces']
+    if len(operations) != 1:
+        raise ValueError('Offset Face must map to one executed source operation.')
+    args = dict(operations[0]['args'])
+    faces = args.get('faces')
+    faces = [faces] if isinstance(faces, bd.Face) else list(faces or [])
+    if len(faces) != 1 or not isinstance(faces[0], bd.Face) or faces[0].geom_type != bd.GeomType.PLANE:
+        raise ValueError('SolidCraft repeats one flat face at a time.')
+    distance = float(args['distance'])
+    return 'solid.extrude', {'face': face_pick(faces[0])['point'], 'face_body': 'Part', 'distance': abs(distance),
+                             'direction': 'positive' if distance > 0 else 'negative',
+                             'operation': 'join' if distance > 0 else 'cut', 'targets': ['Part'],
+                             'name': feature.get('named') or 'Offset Face'}
+
+
 def face_pick(face):
     """Find a trimmed-face surface point rather than its off-surface mass center."""
     for u, v in ((.5,.5),(.33,.33),(.67,.67),(.25,.75),(.75,.25),(.1,.5),(.9,.5),(.5,.1),(.5,.9)):

@@ -3,6 +3,7 @@ import { sameSourceFiles } from "./nativeSessions";
 import { readElementFacts, readPartMesh, type ReadService } from "./partMesh";
 import { readOpenedDocument } from "../partContext";
 import { nativeDelta, type NativeBindings } from "./projection";
+import { plainSizes } from "./plainSizes";
 import { withScriptSolids } from "./solidText";
 import { sourceParameters } from "./sourceParameters";
 import type { DesignParameter } from "./designState";
@@ -350,8 +351,8 @@ export class ScriptPart {
       throw new Error("The part changed. Read the current script before editing.");
     if (typeof args.before !== "string" || typeof args.after !== "string")
       throw new Error("Expected native design snapshots.");
-    const before = withScriptSolids(args.before, this.design);
-    const after = withScriptSolids(args.after, this.design);
+    const before = plainSizes(withScriptSolids(args.before, this.design));
+    const after = plainSizes(withScriptSolids(args.after, this.design));
     const delta = nativeDelta(before, after, this.bindings);
     if (delta.kind === "unchanged") return { unchanged: true };
     const transaction = await this.port.solid("part_history_begin", {

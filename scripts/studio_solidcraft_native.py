@@ -94,6 +94,18 @@ def projection(trace, steps=None, *, bindings_only=False):
             features[str(next_id)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
             next_id += 1
             continue
+        if feature['kind'] == 'Offset Face':
+            if not bindings_only:
+                from studio_solidcraft_finishing import pulled_face_projection
+                if steps is None:
+                    raise Unsupported('Offset Face projection requires executed source faces.')
+                command(*pulled_face_projection(feature, rows[feature['key']], steps))
+            # SolidCraft holds a pulled face as its outline and the extrude of it.
+            made = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+            features[str(next_id)] = {**made, 'kind': 'Face Outline'}
+            features[str(next_id + 1)] = made
+            next_id += 2
+            continue
         if feature['kind'] in ('Fillet', 'Chamfer'):
             row = rows[feature['key']]
             field = 'radius' if feature['kind'] == 'Fillet' else 'distance'
@@ -121,18 +133,27 @@ def projection(trace, steps=None, *, bindings_only=False):
             if edit.get('command') != 'hole':
                 from studio_solidcraft_history_writeback import pattern_seed_hole_edit
                 edit = pattern_seed_hole_edit(feature, row)
-            if edit.get('command') != 'hole' or edit.get('values', {}).get('type') != 'simple':
+            drilled = edit.get('values', {}).get('type') == 'drilled'
+            if edit.get('command') != 'hole' or not (drilled or edit.get('values', {}).get('type') == 'simple'):
                 raise Unsupported('Only simple cylindrical holes round-trip currently.')
-            params = {'name': feature.get('named') or 'Hole', 'type': 'simple', 'targets': ['Part']}
+            params = {'name': feature.get('named') or 'Hole', 'type': 'simple', 'targets': ['Part'],
+                      **({'type': 'drilled', 'tip_angle': edit['values']['tip_angle']} if drilled else {})}
             if not bindings_only:
                 import build123d as bd
                 cuts = [steps[i] for i in row['steps'] if steps[i]['op'] == 'cut']
                 if len(cuts) != 1:
                     raise Unsupported('Multiple hole cutters are not supported yet.')
                 tool = dict(cuts[0]['args']).get('other')
-                if not isinstance(tool, bd.Cylinder):
+                if drilled:
+                    walls = [f for f in tool.faces() if f.geom_type == bd.GeomType.CYLINDER]
+                    tops = [f for f in tool.faces() if f.geom_type == bd.GeomType.PLANE]
+                    if len(walls) != 1 or len(tops) != 1:
+                        raise Unsupported('A drilled hole must be one cylinder with one point.')
+                    frame = bd.Plane(origin=tops[0].center(), z_dir=tops[0].normal_at())
+                elif isinstance(tool, bd.Cylinder):
+                    frame = bd.Plane(tool.location)
+                else:
                     raise Unsupported('Hole cutter must be a single exact cylinder.')
-                frame = bd.Plane(tool.location)
                 position = list(frame.origin)
                 direction = list(-frame.z_dir)
                 params.update(position=position, direction=direction)
@@ -145,7 +166,8 @@ def projection(trace, steps=None, *, bindings_only=False):
                         continue
                     raise Unsupported(f'Hole has no {label} binding.')
                 index, item = items[0]
-                params[field] = parameter(f'sc_h{number}_{field}', expression(item), binding(item, row, index))
+                # A drilled hole's sizes each stand in two places, so no single number is bound to them.
+                params[field] = parameter(f'sc_h{number}_{field}', expression(item), None if drilled else binding(item, row, index))
             if not bindings_only:
                 command('solid.hole', params)
             # Every preceding planar feature owns one sketch and one extrusion.

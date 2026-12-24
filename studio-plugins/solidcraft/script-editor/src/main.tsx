@@ -197,10 +197,11 @@ let reading: Promise<unknown> = Promise.resolve();
 let modelNeedsFit = false;
 const finishFirst = "Finish or cancel the command first";
 
+/** Leaves SolidCraft's window the model alone. The Render look is a picture, without joint marks. */
 function applyToolsVisibility() {
   return app.request("engine.execute", {
     command: "tab.window.clean",
-    params: { window: 0, on: toolsHidden || previewing },
+    params: { window: 0, on: toolsHidden || previewing || Boolean(look) },
   });
 }
 
@@ -227,6 +228,7 @@ async function showLook(on: boolean) {
     look = undefined;
     await app.request("ui.set", { ...before });
   }
+  await applyToolsVisibility();
   if (hostContext) theme(hostContext);
   await applyNativeTheme();
 }
@@ -465,6 +467,7 @@ window.addEventListener("keydown", (event) => {
 });
 
 const hasTree = () => compactWorkspace !== "rendering";
+early.tree = () => treeShown && hasTree();
 
 async function applyPanels() {
   if (!compactAvailable || presentation !== "narrow") return;
@@ -639,8 +642,8 @@ function Editor() {
             held={busy && !built.shown && !early.shown}
             starting={early.alone}
             scheme={nativeTheme.base}
-            drop={narrow ? 32 : 0}
-            ribbon={!narrow && !toolsHidden}
+            drop={narrow && !nativeSketchRibbon ? 32 : 0}
+            ribbon={(!narrow || nativeSketchRibbon) && !toolsHidden}
             onCamera={followCamera}
             markup={markup}
             onInked={markInked}
@@ -983,7 +986,10 @@ async function showBuilt(
       await hideNativeCube(app).catch(() => {});
       await arrive();
       if (early.alone) await early.handOver();
-      else await app.request("ui.camera", await viewOf(mesh.sourceFiles));
+      else {
+        const view = await viewOf(mesh.sourceFiles);
+        await app.request("ui.camera", view.fit ? await early.whole() : view);
+      }
       notice = mesh.saved ? "This is the saved STEP file. The script is still building" : "";
       (window.__solidcraftLoad ??= {}).builtShown = performance.now();
       ready(epoch);
@@ -1265,7 +1271,8 @@ function present(next: unknown) {
   if (!app) return;
   void enqueue(async () => {
     if (part || built.shown) await applyPresentation();
-    if (!part && built.shown) await app.request("ui.camera", views.get(scope) ?? { fit: true });
+    if (!part && built.shown)
+      await app.request("ui.camera", views.get(scope) ?? (await early.whole()));
     render();
   });
 }
@@ -1976,7 +1983,7 @@ async function boot() {
         void enqueue(async () => {
           if (parked || views.has(scope) || early.moved) return;
           modelNeedsFit = compactWorkspace === "drawing";
-          await app.request("ui.camera", { fit: true });
+          await app.request("ui.camera", await early.whole());
         });
     }, 120);
   }).observe(canvas);

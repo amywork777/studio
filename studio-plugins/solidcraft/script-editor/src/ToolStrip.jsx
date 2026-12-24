@@ -236,7 +236,11 @@ export function ToolStrip({
       <div
         className="tool-strips"
         inert={held}
-        style={{ top: view.top + 8, left: view.left + 8, right: view.right + 8 }}
+        style={{
+          top: view.top + 8,
+          "--tree-left": `${view.left}px`,
+          "--tree-right": `${view.right}px`,
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !display) return;
           setDisplay(false);

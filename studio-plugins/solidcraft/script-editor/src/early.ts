@@ -36,6 +36,7 @@ const ORTHOGRAPHIC_SCALE = 0.4;
 const FILLS = [0.78, 0.75];
 const RIBBON = 117;
 const HISTORY = 41;
+const BROWSER = 250;
 /** The cube's place from the right of the view under the full ribbon. */
 const HOME_BUTTON = { right: 99, top: 138 };
 
@@ -53,6 +54,8 @@ export class Early {
   /** SolidCraft has not started, so all of the part is drawn here. */
   alone = false;
   full = false;
+  /** SolidCraft's Browser is up, or will be once SolidCraft draws it. */
+  tree = () => true;
   last: LastPicture | undefined;
   private view: QuickView | undefined;
   private lens: Lens | undefined;
@@ -136,6 +139,14 @@ export class Early {
   /** How the view stands, for SolidCraft to start from. */
   stands(): Params {
     return { ...this.camera };
+  }
+
+  /** All of the part, clear of panels SolidCraft may not have laid out yet. */
+  async whole(): Promise<Params> {
+    const app = this.app();
+    if (!this.built) return { fit: true };
+    if (this.alone || !app) return { ...this.fitted(this.camera) };
+    return { ...this.fitted(await app.request<Camera>("ui.camera")) };
   }
 
   frame(view: Params) {
@@ -379,7 +390,7 @@ export class Early {
   private fitted(camera: Camera): Camera {
     const { min, max } = this.built!;
     const { width, height } = this.size();
-    const left = this.last?.panels?.tree?.[0] ?? 0;
+    const left = this.last?.panels?.tree?.[0] ?? (this.tree() ? BROWSER : 0);
     const top = this.full ? RIBBON : 0;
     const free = [Math.max(1, width - left), Math.max(1, height - top - (this.full ? HISTORY : 0))];
     const { x, y, z } = cameraOrientation(camera);

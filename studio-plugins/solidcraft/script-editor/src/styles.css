@@ -383,11 +383,21 @@ section[aria-busy="true"]::after {
 .tool-strips {
   position: absolute;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  right: 8px;
+  left: 8px;
+  display: grid;
+  /* Centred on the whole view, as the play bar and change box are, and moved over only as far as
+     SolidCraft's tree needs. */
+  grid-template-columns: minmax(var(--tree-left), 1fr) minmax(0, auto) minmax(
+      var(--tree-right),
+      1fr
+    );
+  justify-items: center;
+  gap: 8px 0;
   pointer-events: none;
+}
+.tool-strips > * {
+  grid-column: 2;
 }
 .tool-strip {
   position: relative;
@@ -713,20 +723,14 @@ section[aria-busy="true"]::after {
     0 4px 6px -1px rgb(0 0 0 / 10%),
     0 2px 4px -2px rgb(0 0 0 / 10%);
 }
-/* Centred on the model, clear of SolidCraft's 250px tree, while there is room for both. */
+/* Centred on the view with the strip and the play bar, clear of SolidCraft's 250px tree while there is
+   room for both. */
 .change-bar[data-beside] {
   width: clamp(380px, calc(100% - 524px), 560px);
-}
-@media (max-width: 879px) {
-  .change-bar[data-beside] {
-    left: calc(50% + 125px);
-    width: min(560px, calc(100% - 274px));
-  }
 }
 /* A narrow panel has no room beside the tree, so the change box takes the whole width. */
 @media (max-width: 619px) {
   .change-bar[data-beside] {
-    left: 50%;
     width: calc(100% - 24px);
   }
 }
