@@ -55,13 +55,12 @@ it("keeps old write authority until flush finishes then adopts the latest reques
     scriptPart: {} as PluginViewFrameProps["scriptPart"],
   });
   host.updateNativeSlot("b", element, props());
-  expect(host.nativeHostSnapshot().lease?.owner).toBe("a");
-  expect(flush).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(flush).toHaveBeenCalledTimes(1));
+  expect(host.nativeHostSnapshot().lease).toMatchObject({ owner: "a", props: { front: true } });
   host.removeNativeSlot("b");
   host.updateNativeSlot("c", element, props());
   finish();
-  await Promise.resolve();
-  expect(host.nativeHostSnapshot().lease?.owner).toBe("c");
+  await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.owner).toBe("c"));
 });
 
 it("does not redirect unsaved native changes when a flush fails", async () => {
@@ -79,13 +78,12 @@ it("does not redirect unsaved native changes when a flush fails", async () => {
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
   host.removeNativeSlot("a");
   host.updateNativeSlot("b", element, props("remote"));
-  await Promise.resolve();
-  expect(host.nativeHostSnapshot().lease?.owner).toBe("a");
+  await vi.waitFor(() => expect(warning).toHaveBeenCalled());
+  expect(host.nativeHostSnapshot().lease).toMatchObject({ owner: "a", props: { front: false } });
   expect(host.nativeHostSnapshot().target?.environmentId).toBe("local");
   unsaved = false;
   host.retryNativeSwitch();
-  await Promise.resolve();
-  expect(host.nativeHostSnapshot().lease?.owner).toBe("b");
+  await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.owner).toBe("b"));
   warning.mockRestore();
 });
 
@@ -100,7 +98,7 @@ it("retains the native document while Overview borrows its slot", async () => {
   const flush = vi.fn(async () => {});
   host.setNativeHostFlush(flush);
   host.updateNativeSlot("a", element, { ...props("local", false), target, scriptPart: part });
-  await Promise.resolve();
+  await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.props.front).toBe(false));
   expect(host.nativeHostSnapshot().lease?.props.scriptPart).toBe(part);
   expect(host.nativeHostSnapshot().epoch).toBe(epoch);
   host.updateNativeSlot("a", element, { ...props(), target, scriptPart: part });
@@ -160,4 +158,22 @@ it("keeps a refused part's reason to that part, and drops it once the part comes
   expect(host.nativeFailure("a")).toBe("document:bad body");
   host.reportNativeReady(epoch);
   expect(host.nativeFailure("a")).toBeNull();
+});
+
+it("keeps the page up when it already shows the next part as it was left", async () => {
+  vi.resetModules();
+  const host = await import("./nativeHostStore");
+  const scriptPart = {} as PluginViewFrameProps["scriptPart"];
+  host.updateNativeSlot("a", element, { ...props(), scriptPart });
+  host.reportNativeReady(host.nativeHostSnapshot().epoch);
+  const next = { ...props(), scriptPart };
+  for (const shows of [true, false]) {
+    const [owner, other] = shows ? ["b", "a"] : ["a", "b"];
+    const flush = vi.fn(async () => shows);
+    host.setNativeHostFlush(flush);
+    host.removeNativeSlot(other);
+    host.updateNativeSlot(owner, element, next);
+    await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.owner).toBe(owner));
+    expect(host.nativeSlotReady(owner)).toBe(shows);
+  }
 });

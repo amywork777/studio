@@ -233,6 +233,8 @@ describe("SolidCraft script projection", () => {
     const bytes = new TextEncoder().encode(JSON.stringify(structure));
     f.port.read = async () => ({ bytes, total: bytes.length });
     const part = (await ScriptPart.open("/demo/plate.py", f.port))!;
+    expect(await part.call("editor_mesh", {})).toEqual({ none: true });
+    await part.call("editor_state", {});
     expect(await part.call("editor_mesh", {})).toMatchObject({ version: "v1" });
     expect(await part.call("editor_mesh", { sourceFiles: { "plate.py": "80" } })).toEqual({
       none: true,
@@ -241,6 +243,19 @@ describe("SolidCraft script projection", () => {
     f.staleBuild();
     await part.call("editor_state", {});
     expect(await part.call("editor_mesh", {})).toEqual({ none: true });
+  });
+  it("opens from an earlier reading, and never makes a model of one the script moved past", async () => {
+    const f = fixture();
+    const known = await f.port.post("/state", {});
+    f.external(90);
+    const post = vi.spyOn(f.port, "post");
+    const part = (await ScriptPart.open("plate", f.port, known))!;
+    expect(post).not.toHaveBeenCalled();
+    expect(await part.call("editor_state", {})).toEqual({ unchanged: true, rebuilding: true });
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-90" });
+    await ScriptPart.open("plate", f.port, { ok: false, reason: "no-script" });
+    expect(post).toHaveBeenLastCalledWith("/api/v1/local/edit/state", { file: "plate" });
   });
   it("rejects stale values and reloads a script edit without attributing it to the human", async () => {
     const f = fixture();

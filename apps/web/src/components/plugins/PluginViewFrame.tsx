@@ -77,6 +77,7 @@ import { useOpenChatFile } from "../workbench/useOpenInWorkbench";
 import { useViewerControls } from "../workbench/viewerControls";
 import { ViewerFrameControls } from "../workbench/viewerFrame/ViewerFrameControls";
 import { withViewerFrame } from "../workbench/viewerFrame/viewerFrame";
+import { nativeScope } from "../workbench/solidcraft/nativeScope";
 
 /** What opens one plugin view: the tool whose result is the view, and where it runs. */
 
@@ -462,13 +463,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
           current.props.front !== false && current.props.onAddContext !== undefined,
         "studio/nativeLease": current.props.nativeLease,
         "studio/nativePresentation": current.props.nativePresentation,
-        "studio/nativeScope": JSON.stringify([
-          (current.props.contextTarget ?? current.props.target).environmentId,
-          (current.props.contextTarget ?? current.props.target).threadId,
-          (current.props.contextTarget ?? current.props.target).workspace,
-          (current.props.contextTarget ?? current.props.target).file,
-          (current.props.contextTarget ?? current.props.target).arguments,
-        ]),
+        "studio/nativeScope": nativeScope(current.props),
         "studio/focus": current.focus,
         "studio/select": current.select,
         "studio/working": current.working,

@@ -3,11 +3,15 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
+import type { LastPicture } from "../../../../apps/web/src/components/workbench/solidcraft/lastPicture";
 import type { PartMesh } from "../../../../apps/web/src/components/workbench/solidcraft/partMesh";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import { start, type SolidCraft } from "./runtime";
 import { studioNativeTheme } from "./studioTheme";
-import { NativeSessions } from "../../../../apps/web/src/components/workbench/solidcraft/nativeSessions";
+import {
+  NativeSessions,
+  sameSourceFiles,
+} from "../../../../apps/web/src/components/workbench/solidcraft/nativeSessions";
 import { persistentSnapshots } from "./nativeSnapshotPort";
 import {
   reconcileNative,
@@ -64,8 +68,36 @@ let coming: { name?: string; file?: string } | undefined;
 let arriving = false;
 /** Where each part was looked at from when the person left it. */
 const views = new Map<string, Record<string, unknown>>();
+/** How a part was looked at when Studio last closed, for its first look in this run. */
+let lastView: Promise<LastPicture["view"] | null> = Promise.resolve(null);
+let tellView: (view: LastPicture["view"] | null) => void = () => {};
+function askLastView() {
+  lastView = new Promise((resolve) => {
+    tellView = resolve;
+    setTimeout(resolve, 300, null);
+  });
+  window.parent.postMessage({ studioNativeAsksView: lease }, "*");
+}
+/** Where to look at a part from: as it was left, if the script is still that one, or all of it. */
+async function viewOf(files: Record<string, string> | undefined) {
+  const ownScope = scope;
+  if (!views.has(ownScope) && files) {
+    const last = await lastView;
+    if (last && ownScope === scope && sameSourceFiles(last.files, files))
+      views.set(ownScope, last.camera);
+  }
+  return views.get(ownScope) ?? { fit: true };
+}
 /** The page is out of sight, at a size that is not its own. */
 let parked = false;
+/** The lease whose page is on screen, at its own size. */
+let onScreen: number | undefined;
+/** Each open part's last frame, for its tab to show the moment it is picked again. */
+const lastFrames = new Map<string, { picture: HTMLCanvasElement; base: string }>();
+/** The last frame of the part being switched to, over the canvas until the part itself is drawn. */
+let curtain: HTMLCanvasElement | undefined;
+/** The tools stay as they are until the part being switched to is ready, and then change once. */
+let holding = false;
 let sessions: NativeSessions<ScriptSnapshot, ReturnType<Workspace["checkpoint"]>>;
 let scope = "";
 let baseline: Revision & { text: string };
@@ -725,6 +757,7 @@ function Editor() {
 }
 
 function render() {
+  if (holding) return;
   root.render(<Editor />);
 }
 /** Gives the tools their place, and SolidCraft the size that leaves it, before anything is framed. */
@@ -738,7 +771,9 @@ async function arrive() {
 
 /** Lets Studio show the page, with everything around the model already in its place. */
 function ready(epoch: number | undefined) {
+  holding = false;
   flushSync(render);
+  void raiseCurtain();
   window.parent.postMessage({ studioNativeReady: epoch }, "*");
 }
 let nativeTheme: ReturnType<typeof studioNativeTheme>;
@@ -789,7 +824,7 @@ async function load(next: ScriptSnapshot, force = false) {
   const camera =
     part?.path === next.path || built.shown
       ? await app.request<Record<string, unknown>>("ui.camera")
-      : { fit: true };
+      : await viewOf(next.sourceFiles);
   // A fresh sidecar CAS token is required even when the geometry source stayed unchanged.
   const design = await workspace.restore(next.design);
   const asked = part ? undefined : workspace.asked();
@@ -881,7 +916,7 @@ async function showBuilt(answer: Promise<unknown>, known?: ScriptSnapshot) {
       await applyPresentation();
       await hideNativeCube(app).catch(() => {});
       await arrive();
-      const view = views.get(scope) ?? { fit: true };
+      const view = await viewOf(mesh.sourceFiles);
       await app.request("ui.camera", view);
       notice = "";
       (window.__solidcraftLoad ??= {}).builtShown = performance.now();
@@ -1093,12 +1128,17 @@ function present(next: unknown) {
 // The host waits here before sending a turn so the agent reads acknowledged source.
 window.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== window.parent) return;
+  if (typeof event.data?.studioNativeLastView === "number") {
+    if (event.data.studioNativeLastView === lease) tellView(event.data.view);
+    return;
+  }
   if (
     typeof event.data?.studioNativeVisible === "number" &&
     event.data.studioNativeVisible === lease
   ) {
     app?.finishStartupFrames?.();
     parked = false;
+    onScreen = lease;
     const room = event.data.studioNativeBar;
     if (room && Object.values(room).every(Number.isFinite))
       for (const side of ["start", "end", "height"])
@@ -1119,6 +1159,8 @@ window.addEventListener("message", (event: MessageEvent) => {
     if (epoch !== lease || ownScope !== scope)
       throw new Error("The native document changed while preparing this turn.");
   };
+  const next: unknown = event.data.params?.leaving === true ? event.data.params.next : undefined;
+  const shows = typeof next === "string" && next !== ownScope && drawCurtain(next);
   void enqueue(async () => {
     try {
       requireOwnership();
@@ -1157,10 +1199,16 @@ window.addEventListener("message", (event: MessageEvent) => {
       if (event.data?.params?.leaving === true && part) {
         if (compactWorkspace !== "drawing")
           views.set(scope, await app.request<Record<string, unknown>>("ui.camera"));
+        for (const held of lastFrames.keys())
+          if (!sessions.candidate(held)) lastFrames.delete(held);
+        if (onScreen === lease && !previewing && !look && !away)
+          lastFrames.set(scope, { picture: await copyCanvas(), base: nativeTheme.base });
+        else lastFrames.delete(scope);
         parked = true;
       }
-      window.parent.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
+      window.parent.postMessage({ jsonrpc: "2.0", id, result: { shows } }, "*");
     } catch (e) {
+      if (shows) dropCurtain();
       if (event.data?.params?.leaving === true && epoch === lease) {
         leaving = true;
         render();
@@ -1219,11 +1267,48 @@ async function still() {
 
 let pictured = "";
 let viewed = "";
+/** Shows the part being switched to as it was left, at once. False when it was left at another size or theme. */
+function drawCurtain(next: string) {
+  const canvas = document.getElementById("solidcraft_canvas") as HTMLCanvasElement;
+  const frame = sessions.candidate(next) && lastFrames.get(next);
+  if (
+    !frame ||
+    frame.base !== nativeTheme.base ||
+    frame.picture.width !== canvas.width ||
+    frame.picture.height !== canvas.height
+  )
+    return false;
+  curtain?.remove();
+  curtain = frame.picture;
+  curtain.className = "still";
+  canvas.after(curtain);
+  document.body.inert = holding = true;
+  return true;
+}
+
+function dropCurtain() {
+  curtain?.remove();
+  curtain = undefined;
+  document.body.inert = holding = false;
+  render();
+}
+
+/** Takes the last frame away once the part under it is drawn. */
+async function raiseCurtain() {
+  const drawn = curtain;
+  if (!drawn) return;
+  await app.request("document.revision").catch(() => {});
+  await frame();
+  await frame();
+  if (curtain === drawn) dropCurtain();
+}
+
 /** Keeps a picture of the view once it is still, for Studio to show the next time this part opens. */
 async function keepPicture() {
+  if (parked || onScreen !== lease) return;
   if (hand.pressed || behind || away || previewing || look || document.hidden) return;
   const [camera, { revision }] = await Promise.all([
-    app.request("ui.camera"),
+    app.request<Record<string, unknown>>("ui.camera"),
     app.request<Revision>("document.revision"),
   ]);
   const view = JSON.stringify([
@@ -1256,6 +1341,8 @@ async function keepPicture() {
         theme: nativeTheme.base,
         page: { width: window.innerWidth, height: window.innerHeight },
         at: { left, top, width, height },
+        view:
+          part && compactWorkspace !== "drawing" ? { camera, files: part.sourceFiles } : undefined,
       },
       lease: taken,
     },
@@ -1594,6 +1681,7 @@ async function boot() {
   agentWorking = Boolean(context["studio/working"]);
   lease = context["studio/nativeLease"];
   scope = context["studio/nativeScope"] ?? "";
+  askLastView();
   present(context["studio/nativePresentation"]);
   bridge.onContext((next) => {
     present(next["studio/nativePresentation"]);
@@ -1651,6 +1739,9 @@ async function boot() {
       render();
       await clearBuilt();
       if (!sessions || (await comeBack())) return;
+      if (lease !== next["studio/nativeLease"]) return;
+      dropCurtain();
+      askLastView();
       await sessions.giveUpRoom();
       if (polling === undefined) return;
       clearTimeout(polling);

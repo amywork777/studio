@@ -6,6 +6,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { PluginViewFrame } from "../../plugins/PluginViewFrame";
+import { nativeScope } from "./nativeScope";
 import { ReadyViewChip } from "./ReadyViewChip";
 import { useTrafficLightsWidth } from "./trafficLights";
 import {
@@ -13,14 +14,15 @@ import {
   nativeHostSnapshot,
   reportNativeFailure,
   reportNativeReady,
+  reportNativeSettled,
+  nativeSettled,
   setNativeHostFlush,
   subscribeNativeHost,
 } from "./nativeHostStore";
 import { EditorModeButtons } from "./EditorModeButtons";
 import { resolveEditorMode, useEditorMode } from "./editorMode";
 import { takeWantedWorkspace } from "./wantedWorkspace";
-import { keepPicture, pictureKey, recentPicture, validPicture } from "./lastPicture";
-import { OpeningPart } from "./OpeningPart";
+import { keepPicture, pictureKey, readPicture, recentPicture, validPicture } from "./lastPicture";
 
 let flushRequest = 0;
 const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
@@ -28,8 +30,6 @@ const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
 export function NativeRuntimeHost() {
   const state = useSyncExternalStore(subscribeNativeHost, nativeHostSnapshot);
   const container = useRef<HTMLDivElement>(null);
-  /** The epoch whose document is laid out in its panel, so the picture over it can go. */
-  const [settled, setSettled] = useState<number>();
   const mode = useEditorMode((state) => state.mode);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for this iframe's import acknowledgment before revealing its leased document
   useEffect(() => {
@@ -39,8 +39,7 @@ export function NativeRuntimeHost() {
       if (typeof event.data?.studioNativeReady === "number")
         reportNativeReady(event.data.studioNativeReady);
       if (event.data?.studioNativeReleased === true) retryNativeSwitch();
-      if (typeof event.data?.studioNativeSettled === "number")
-        setSettled(event.data.studioNativeSettled);
+      if (typeof event.data?.studioNativeSettled === "number") reportNativeSettled();
       const { lease, epoch } = nativeHostSnapshot();
       const picture = event.data?.studioNativePicture;
       const key = pictureKey(lease?.props.contextTarget, lease?.props.projectFolder);
@@ -48,6 +47,13 @@ export function NativeRuntimeHost() {
         void keepPicture(key, picture).catch((error) =>
           console.warn("[SolidCraft] The last view could not be kept", error),
         );
+      const asked = event.data?.studioNativeAsksView;
+      if (typeof asked === "number")
+        void (key && asked === epoch ? readPicture(key) : Promise.resolve(null))
+          .catch(() => null)
+          .then((last) =>
+            native.postMessage({ studioNativeLastView: asked, view: last?.view ?? null }, "*"),
+          );
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")
         reportNativeFailure(failed, String(event.data.reason ?? ""), event.data.lease);
@@ -57,7 +63,9 @@ export function NativeRuntimeHost() {
   }, []);
   const [measured, setMeasured] = useState<{ element: HTMLElement; bounds: DOMRect } | null>(null);
   const bounds = measured?.element === state.lease?.element ? measured?.bounds : null;
-  const presentation = resolveEditorMode(mode, bounds?.width ?? 0);
+  /** Where the page was last on screen. It keeps that size out of sight, so nothing is framed again. */
+  const [place, setPlace] = useState<DOMRect>();
+  const presentation = resolveEditorMode(mode, bounds?.width || place?.width || 0);
   const trafficLights = useTrafficLightsWidth();
   const start = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
@@ -66,7 +74,11 @@ export function NativeRuntimeHost() {
   useLayoutEffect(() => {
     const slot = state.lease?.element;
     if (!slot) return;
-    const measure = () => setMeasured({ element: slot, bounds: slot.getBoundingClientRect() });
+    const measure = () => {
+      const bounds = slot.getBoundingClientRect();
+      setMeasured({ element: slot, bounds });
+      if (bounds.width && bounds.height) setPlace(bounds);
+    };
     measure();
     const stopResize = observeResize(slot, measure);
     window.addEventListener("resize", measure);
@@ -80,8 +92,8 @@ export function NativeRuntimeHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the native iframe flush transport used by the lease registry before a source switch
   useEffect(() => {
     setNativeHostFlush(
-      () =>
-        new Promise<void>((resolve, reject) => {
+      (next) =>
+        new Promise<boolean>((resolve, reject) => {
           const destination = container.current?.querySelector("iframe")?.contentWindow;
           if (!destination) {
             reject(new Error("Native editor is not ready to save."));
@@ -96,7 +108,7 @@ export function NativeRuntimeHost() {
             if (event.source !== destination || event.data?.id !== id) return;
             cleanup();
             if (event.data.error) reject(new Error(event.data.error.message));
-            else resolve();
+            else resolve(event.data.result?.shows === true);
           };
           const timer = window.setTimeout(() => {
             cleanup();
@@ -104,7 +116,12 @@ export function NativeRuntimeHost() {
           }, 90000);
           window.addEventListener("message", receive);
           destination.postMessage(
-            { jsonrpc: "2.0", id, method: "studio/flush-native", params: { leaving: true } },
+            {
+              jsonrpc: "2.0",
+              id,
+              method: "studio/flush-native",
+              params: { leaving: true, next: next && nativeScope(next) },
+            },
             "*",
           );
         }),
@@ -120,6 +137,10 @@ export function NativeRuntimeHost() {
     !!bounds?.height &&
     getComputedStyle(lease.element).visibility !== "hidden";
   const shown = placed && state.ready === state.epoch;
+  /** The tab shows how the part was left through the page, until the page has the part itself. */
+  const behindPicture =
+    !nativeSettled() &&
+    !!recentPicture(pictureKey(lease?.props.contextTarget, lease?.props.projectFolder));
   const shownFile = lease?.props.scriptPart?.script ?? lease?.props.contextTarget?.file;
   const expanded = shown && presentation === "full";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the controls drawn over the iframe's own bar so its pills stay clear of them
@@ -200,15 +221,15 @@ export function NativeRuntimeHost() {
         position: "fixed",
         zIndex: expanded ? 100 : 20,
         // In its place before it is shown, so a part is framed once, for the size it is seen at.
-        inset: placed && presentation === "full" ? 0 : undefined,
-        left: placed && presentation === "narrow" ? bounds!.left : 0,
-        top: placed && presentation === "narrow" ? bounds!.top : 0,
-        width: placed ? (presentation === "full" ? undefined : bounds!.width) : 640,
-        height: placed ? (presentation === "full" ? undefined : bounds!.height) : 480,
+        inset: place && presentation === "full" ? 0 : undefined,
+        left: place && presentation === "narrow" ? place.left : 0,
+        top: place && presentation === "narrow" ? place.top : 0,
+        width: place ? (presentation === "full" ? undefined : place.width) : 640,
+        height: place ? (presentation === "full" ? undefined : place.height) : 480,
         // Exactly zero makes Chromium throttle cross-origin frame work to 1 Hz, including
         // native import/activation. Below display precision keeps it running without a flash.
-        opacity: shown ? 1 : 0.001,
-        pointerEvents: shown ? "auto" : "none",
+        opacity: shown && !behindPicture ? 1 : 0.001,
+        pointerEvents: shown && !behindPicture ? "auto" : "none",
       }}
     >
       {shown && (
@@ -254,14 +275,6 @@ export function NativeRuntimeHost() {
         front={shown}
         onUnavailable={(reason) => reportNativeFailure("runtime", reason)}
       />
-      {shown &&
-        settled !== state.epoch &&
-        recentPicture(pictureKey(lease?.props.contextTarget, lease?.props.projectFolder)) && (
-          <OpeningPart
-            target={lease?.props.contextTarget}
-            projectFolder={lease?.props.projectFolder}
-          />
-        )}
     </div>,
     document.body,
   );

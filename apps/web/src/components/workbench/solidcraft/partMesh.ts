@@ -4,6 +4,8 @@ export interface PartMesh {
   /** The part's own name and its script, once the host has read them. */
   readonly name?: string;
   readonly file?: string;
+  /** The script it was built from. */
+  readonly sourceFiles?: Record<string, string>;
   readonly version: string;
   /** Each different part's mesh as the service sends it (XBM2), in base64. */
   readonly parts: readonly string[];

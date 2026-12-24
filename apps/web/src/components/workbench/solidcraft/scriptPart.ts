@@ -200,7 +200,10 @@ export class ScriptPart {
     return this.trace.script ?? this.trace.name;
   }
 
-  static async open(file: string, port: PartPort) {
+  /** `known` is an earlier reading of the part: `refresh` checks its files before a model is made from it. */
+  static async open(file: string, port: PartPort, known?: unknown) {
+    const early = known as Trace | null | undefined;
+    if (early?.ok && early.document && early.files) return new ScriptPart(file, port, early);
     const trace = (await port.post(`${route}state`, { file })) as Trace | null;
     if (trace === null) throw new Error("The CAD service did not answer.");
     if (!trace.ok && trace.reason === "no-script") return null;
@@ -297,7 +300,8 @@ export class ScriptPart {
   /** The built part's mesh, once the script it was built from is the one last read. */
   private async mesh({ sourceFiles, after }: Record<string, unknown>) {
     const { files, document } = this.trace;
-    if (!this.port.read || this.rebuilding) return null;
+    // Until the service was asked, the reading may be one the script has moved past.
+    if (!this.port.read || this.rebuilding || !this.asked) return null;
     if (sourceFiles && sameSourceFiles(sourceFiles as Record<string, string>, files)) return null;
     const mesh = await readPartMesh(
       this.port.read,
@@ -305,7 +309,12 @@ export class ScriptPart {
       typeof after === "string" ? after : undefined,
     );
     if (!mesh || this.rebuilding || this.trace.files !== files) return null;
-    return { ...mesh, name: this.trace.name, file: scriptFile(this.trace) };
+    return {
+      ...mesh,
+      name: this.trace.name,
+      file: scriptFile(this.trace),
+      sourceFiles: files,
+    };
   }
 
   private async nativeChange(args: Record<string, unknown>) {

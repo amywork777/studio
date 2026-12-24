@@ -13,6 +13,11 @@ export interface LastPicture {
     readonly width: number;
     readonly height: number;
   };
+  /** Where the model was looked at from, and the script it was built from then. */
+  readonly view?: {
+    readonly camera: Record<string, unknown>;
+    readonly files: Record<string, string>;
+  };
 }
 
 const KEPT = 40;

@@ -6,6 +6,18 @@ import { isScriptSource } from "./editorTarget";
 
 /** What was read ahead, once for each version of a part while the app runs. */
 const asked = new Set<string>();
+/** The last reading of each part, by its file. */
+const readings = new Map<string, unknown>();
+const KEPT = 40;
+const place = (environmentId: string, file: string) => JSON.stringify([environmentId, file]);
+
+/** A part as the Overview read it, once. Whoever opens it checks it against the files it was read from. */
+export function takeReading(environmentId: string, file: string) {
+  const key = place(environmentId, file);
+  const reading = readings.get(key);
+  readings.delete(key);
+  return reading;
+}
 /** One script at a time, so the machine stays free for what the person does meanwhile. */
 let reading: Promise<unknown> = Promise.resolve();
 /** The parts nearest the top of a page: the rest are read when they are opened. */
@@ -42,7 +54,13 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
         const key = JSON.stringify([environmentId, file, version]);
         if (!shown || asked.has(key)) return;
         asked.add(key);
-        await ask(file).catch(() => asked.delete(key));
+        try {
+          readings.set(place(environmentId, file), await ask(file));
+          const [oldest] = readings.keys();
+          if (readings.size > KEPT) readings.delete(oldest!);
+        } catch {
+          asked.delete(key);
+        }
       });
     return () => {
       shown = false;

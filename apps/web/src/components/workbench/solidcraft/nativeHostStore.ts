@@ -9,8 +9,17 @@ type Snapshot = {
   attempt: number;
   /** The epoch whose document is up, as the iframe reported it. */
   ready: number | null;
+  /** The attempt whose first document is laid out in its panel, so the picture over it can go. */
+  settled: number | null;
 };
-let snapshot: Snapshot = { target: null, lease: null, epoch: 0, attempt: 0, ready: null };
+let snapshot: Snapshot = {
+  target: null,
+  lease: null,
+  epoch: 0,
+  attempt: 0,
+  ready: null,
+  settled: null,
+};
 /** What Studio's own viewer shows instead: every part once the runtime failed, or single parts. */
 let runtimeFailed: string | null = null;
 const failedOwners = new Map<string, string>();
@@ -20,7 +29,9 @@ let restarts = 0;
 let restarting: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const slots = new Map<string, Slot>();
-let flush: (() => Promise<void>) | undefined;
+/** Saves the part on screen. True when the page already shows the next one just as it was left. */
+type Flush = (next: PluginViewFrameProps | undefined) => Promise<boolean | void>;
+let flush: Flush | undefined;
 let switching = false;
 const emit = () => {
   for (const listener of listeners) listener();
@@ -49,6 +60,12 @@ export function reportNativeReady(epoch: number) {
   snapshot = { ...snapshot, ready: epoch };
   emit();
 }
+export function reportNativeSettled() {
+  if (snapshot.settled === snapshot.attempt) return;
+  snapshot = { ...snapshot, settled: snapshot.attempt };
+  emit();
+}
+export const nativeSettled = () => snapshot.settled === snapshot.attempt;
 export const nativeSlotReady = (owner: string) =>
   snapshot.lease?.owner === owner && snapshot.ready === snapshot.epoch;
 export type NativeFailure = "runtime" | "document";
@@ -88,7 +105,7 @@ export function retryNative(owner: string) {
   restarts = 0;
   restart();
 }
-export function setNativeHostFlush(value: (() => Promise<void>) | undefined) {
+export function setNativeHostFlush(value: Flush | undefined) {
   flush = value;
 }
 function desired() {
@@ -106,26 +123,37 @@ async function reconcile() {
     return;
   }
   switching = true;
-  if (snapshot.lease) {
-    const updated = slots.get(snapshot.lease.owner);
+  const { lease } = snapshot;
+  /** Keeps the part being left, up in the next part's place or out of sight. */
+  const hold = (element?: HTMLElement) => {
+    if (!lease) return;
+    const slot = slots.get(lease.owner) ?? lease;
     snapshot = {
       ...snapshot,
-      lease: updated ?? { ...snapshot.lease, props: { ...snapshot.lease.props, front: false } },
+      lease: {
+        ...slot,
+        element: element ?? slot.element,
+        props: { ...slot.props, front: element !== undefined },
+      },
     };
     emit();
-  }
+  };
   try {
     // A part that never came up holds no edit to save, and its iframe may not be there to answer.
-    if (snapshot.lease?.props.scriptPart && snapshot.ready === snapshot.epoch) await flush?.();
+    let shown: string | undefined;
+    if (snapshot.lease?.props.scriptPart && snapshot.ready === snapshot.epoch) {
+      // The tab being left says so a moment before the one picked asks for the panel.
+      await Promise.resolve();
+      const coming = desired();
+      // The page stays up in the next part's place until that part takes over.
+      hold(coming?.element);
+      if ((await flush?.(coming?.props)) === true) shown = coming?.owner;
+    }
     const current = desired();
     if (!current && snapshot.lease) {
       // Overview and files borrow the panel, not the kernel. Keep this one document
       // loaded and hidden so returning to its tab preserves native undo and camera.
-      snapshot = {
-        ...snapshot,
-        lease: { ...snapshot.lease, props: { ...snapshot.lease.props, front: false } },
-      };
-      emit();
+      hold();
       return;
     }
     const target = current?.props.target;
@@ -137,10 +165,12 @@ async function reconcile() {
           : snapshot.target,
       lease: current,
       epoch: snapshot.epoch + 1,
+      ready: current && current.owner === shown ? snapshot.epoch + 1 : snapshot.ready,
     };
     emit();
   } catch (error) {
     // Keep ownership on the unsaved source; do not redirect a late native mutation into a new part.
+    hold();
     console.warn("[SolidCraft] Could not release native document", error);
   } finally {
     switching = false;

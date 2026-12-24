@@ -16,6 +16,7 @@ import { modelsChanged } from "../useFolderModels";
 import { notePartDocument } from "../partTabs";
 import { sameFile } from "../sameFile";
 import { initialScriptSource, isScriptSource, scriptOwner, showsParts } from "./editorTarget";
+import { takeReading } from "./useReadAhead";
 import { ScriptPart, ScriptProblem, type PartPort } from "./scriptPart";
 
 /** A service that does not answer (starting, restarting, busy) is asked again before giving up. */
@@ -153,7 +154,7 @@ export function useScriptPart(
     const asked = Date.now();
     const open = async (tries: number) => {
       try {
-        const part = await ScriptPart.open(file, port);
+        const part = await ScriptPart.open(file, port, takeReading(environmentId, file));
         if (cancelled) return;
         // One part, one tab: its STEP and its document are the same part to whatever opens it next.
         if (part) {

@@ -54,7 +54,7 @@ export class Preview {
       while (!asked.over) {
         const mesh = await ask().catch(() => ({ none: true as const }));
         if (!("none" in mesh)) return mesh;
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        await new Promise((resolve) => setTimeout(resolve, 75));
       }
       return undefined;
     };
