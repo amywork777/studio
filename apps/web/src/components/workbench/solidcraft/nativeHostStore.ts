@@ -11,6 +11,8 @@ type Snapshot = {
   ready: number | null;
   /** The attempt whose first document is laid out in its panel, so the picture over it can go. */
   settled: number | null;
+  /** Another view has the panel and everything is saved, so the page can stop drawing. */
+  resting: boolean;
 };
 let snapshot: Snapshot = {
   target: null,
@@ -19,6 +21,7 @@ let snapshot: Snapshot = {
   attempt: 0,
   ready: null,
   settled: null,
+  resting: false,
 };
 /** What Studio's own viewer shows instead: every part once the runtime failed, or single parts. */
 let runtimeFailed: string | null = null;
@@ -46,7 +49,7 @@ export const subscribeNativeHost = (listener: () => void) => {
 export function prewarmNativeHost(target: PluginViewTarget) {
   if (snapshot.target?.environmentId === target.environmentId) return;
   if (snapshot.lease) return;
-  snapshot = { ...snapshot, target, lease: null, epoch: snapshot.epoch + 1 };
+  snapshot = { ...snapshot, target, lease: null, epoch: snapshot.epoch + 1, resting: false };
   emit();
 }
 export function reportNativeReady(epoch: number) {
@@ -79,7 +82,7 @@ function restart() {
   clearTimeout(restarting);
   restarting = undefined;
   // The new iframe holds no part yet, so it stays hidden until it says it does.
-  snapshot = { ...snapshot, attempt: snapshot.attempt + 1, ready: null };
+  snapshot = { ...snapshot, attempt: snapshot.attempt + 1, ready: null, resting: false };
   emit();
 }
 /** A document failure counts only for the lease that reported it. */
@@ -117,19 +120,21 @@ async function reconcile() {
   if (!next && snapshot.lease?.props.front === false) return;
   if (next?.owner === snapshot.lease?.owner) {
     if (next !== snapshot.lease) {
-      snapshot = { ...snapshot, lease: next };
+      snapshot = { ...snapshot, lease: next, resting: false };
       emit();
     }
     return;
   }
   switching = true;
   const { lease } = snapshot;
+  const wasUp = lease?.props.front !== false;
   /** Keeps the part being left, up in the next part's place or out of sight. */
   const hold = (element?: HTMLElement) => {
     if (!lease) return;
     const slot = slots.get(lease.owner) ?? lease;
     snapshot = {
       ...snapshot,
+      resting: false,
       lease: {
         ...slot,
         element: element ?? slot.element,
@@ -145,8 +150,8 @@ async function reconcile() {
       // The tab being left says so a moment before the one picked asks for the panel.
       await Promise.resolve();
       const coming = desired();
-      // The page stays up in the next part's place until that part takes over.
-      hold(coming?.element);
+      // The page stays up in the next part's place until that part takes over, if it was up.
+      hold(wasUp ? coming?.element : undefined);
       if ((await flush?.(coming?.props)) === true) shown = coming?.owner;
     }
     const current = desired();
@@ -154,6 +159,8 @@ async function reconcile() {
       // Overview and files borrow the panel, not the kernel. Keep this one document
       // loaded and hidden so returning to its tab preserves native undo and camera.
       hold();
+      snapshot = { ...snapshot, resting: snapshot.ready === snapshot.epoch };
+      emit();
       return;
     }
     const target = current?.props.target;
@@ -164,6 +171,7 @@ async function reconcile() {
           ? target
           : snapshot.target,
       lease: current,
+      resting: false,
       epoch: snapshot.epoch + 1,
       ready: current && current.owner === shown ? snapshot.epoch + 1 : snapshot.ready,
     };

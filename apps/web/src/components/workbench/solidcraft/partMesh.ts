@@ -1,4 +1,6 @@
 // @effect-diagnostics extendsNativeError:off globalTimers:off - Reads the CAD service from the browser, outside the Effect runtime.
+import { documentApi } from "../partContext";
+
 /** The part as the CAD service meshed it when it built it, to show while SolidCraft works its design out. */
 export interface PartMesh {
   /** The part's own name and its script, once the host has read them. */
@@ -6,6 +8,8 @@ export interface PartMesh {
   readonly file?: string;
   /** The script it was built from. */
   readonly sourceFiles?: Record<string, string>;
+  /** It is the STEP file saved beside a script that has not been built here yet. */
+  readonly saved?: boolean;
   readonly version: string;
   /** Each different part's mesh as the service sends it (XBM2), in base64. */
   readonly parts: readonly string[];
@@ -63,10 +67,10 @@ const shade = (color: number[] | null | undefined) =>
 /** Null when the service has no such document yet, or one built at `after`, or it is see-through. */
 export async function readPartMesh(
   read: ReadService,
-  document: string,
+  document: { readonly kind: string; readonly id: string },
   after?: string,
 ): Promise<PartMesh | null> {
-  const url = `/api/v1/documents/model/${encodeURIComponent(document)}`;
+  const url = documentApi(document);
   const answer = await whole(read, `${url}/structure`, MAX_BYTES);
   if (!answer) return null;
   const { version, tessellation, prototypes, instances } = JSON.parse(

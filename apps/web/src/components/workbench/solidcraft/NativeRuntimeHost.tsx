@@ -228,7 +228,8 @@ export function NativeRuntimeHost() {
         height: place ? (presentation === "full" ? undefined : place.height) : 480,
         // Exactly zero makes Chromium throttle cross-origin frame work to 1 Hz, including
         // native import/activation. Below display precision keeps it running without a flash.
-        opacity: shown && !behindPicture ? 1 : 0.001,
+        // A page with nothing left to do rests at zero, which spares half a processor core.
+        opacity: shown && !behindPicture ? 1 : state.resting ? 0 : 0.001,
         pointerEvents: shown && !behindPicture ? "auto" : "none",
       }}
     >

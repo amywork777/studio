@@ -62,6 +62,8 @@ let part: ScriptSnapshot | undefined;
 let app: SolidCraft;
 /** The part as it was just built, on screen while SolidCraft works its design out. */
 const built = new Preview(() => app);
+/** The build that is on screen, while it stands in for the part. */
+let builtVersion: string | undefined;
 /** The part on its way, by the names its script gives it. */
 let coming: { name?: string; file?: string } | undefined;
 /** A part is about to be shown, so its tools have taken their place. */
@@ -893,9 +895,16 @@ async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
   const epoch = lease;
   const mesh = await built.wait(
     () =>
-      bridge.call<PartMesh | { none: true }>("editor_mesh", { sourceFiles: known?.sourceFiles }),
+      bridge.call<PartMesh | { none: true }>("editor_mesh", {
+        sourceFiles: known?.sourceFiles,
+        after: known ? undefined : builtVersion,
+      }),
     // A part this page or its cache still holds is up as soon as the mesh would be.
-    answer.then((next) => Boolean(known || next.unchanged || next === sessions.candidate(scope))),
+    answer.then((next) =>
+      next.unchanged
+        ? Boolean(known || built.shown || !next.rebuilding)
+        : Boolean(known) || next === sessions.candidate(scope),
+    ),
     // Most looks at the script find nothing new, and answer sooner than this.
     known && !behind ? 250 : 0,
   );
@@ -908,6 +917,13 @@ async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
       if (await built.show(mesh)) hand.picks = false;
     } else {
       if (part) return;
+      builtVersion = mesh.version;
+      if (built.shown) {
+        await built.show(mesh);
+        notice = "";
+        render();
+        return;
+      }
       compactWorkspace =
         left.get(scope)?.workspace ?? (mesh.bodies.length > 1 ? "assembly" : "part");
       if (!mayShowBuilt()) return;
@@ -921,7 +937,7 @@ async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
       await arrive();
       const view = await viewOf(mesh.sourceFiles);
       await app.request("ui.camera", view);
-      notice = "";
+      notice = mesh.saved ? "This is the saved STEP file. The script is still building" : "";
       (window.__solidcraftLoad ??= {}).builtShown = performance.now();
       ready(epoch);
     }
@@ -930,6 +946,7 @@ async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
 }
 
 async function clearBuilt() {
+  builtVersion = undefined;
   hand.picks = true;
   await built.clear();
 }
@@ -1200,6 +1217,8 @@ window.addEventListener("message", (event: MessageEvent) => {
         await sessions.acknowledge(part, baseline, workspace.checkpoint(), workspace.identity());
       requireOwnership();
       if (event.data?.params?.leaving === true && part) {
+        // It comes back as built, so that is how its tab shows it.
+        player.rest();
         if (compactWorkspace !== "drawing")
           views.set(scope, await app.request<Record<string, unknown>>("ui.camera"));
         for (const held of lastFrames.keys())

@@ -101,8 +101,9 @@ it("retains the native document while Overview borrows its slot", async () => {
   await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.props.front).toBe(false));
   expect(host.nativeHostSnapshot().lease?.props.scriptPart).toBe(part);
   expect(host.nativeHostSnapshot().epoch).toBe(epoch);
+  await vi.waitFor(() => expect(host.nativeHostSnapshot().resting).toBe(true));
   host.updateNativeSlot("a", element, { ...props(), target, scriptPart: part });
-  expect(host.nativeHostSnapshot().epoch).toBe(epoch);
+  expect(host.nativeHostSnapshot()).toMatchObject({ epoch, resting: false });
   expect(flush).toHaveBeenCalledTimes(1);
 });
 
@@ -176,4 +177,23 @@ it("keeps the page up when it already shows the next part as it was left", async
     await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.owner).toBe(owner));
     expect(host.nativeSlotReady(owner)).toBe(shows);
   }
+});
+
+it("never brings a hidden part back up under the tab of the next one", async () => {
+  vi.resetModules();
+  const host = await import("./nativeHostStore");
+  const scriptPart = {} as PluginViewFrameProps["scriptPart"];
+  const fronts: unknown[] = [];
+  host.updateNativeSlot("a", element, { ...props(), scriptPart });
+  host.reportNativeReady(host.nativeHostSnapshot().epoch);
+  host.setNativeHostFlush(async () => {});
+  host.updateNativeSlot("a", element, { ...props("local", false), scriptPart });
+  await vi.waitFor(() => expect(host.nativeHostSnapshot().resting).toBe(true));
+  host.subscribeNativeHost(() => {
+    const { lease } = host.nativeHostSnapshot();
+    if (lease?.owner === "a") fronts.push(lease.props.front);
+  });
+  host.updateNativeSlot("b", element, props());
+  await vi.waitFor(() => expect(host.nativeHostSnapshot().lease?.owner).toBe("b"));
+  expect(fronts).toEqual([false]);
 });

@@ -1,6 +1,7 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
 import { readPartMesh, type ReadService } from "./partMesh";
+import { readOpenedDocument } from "../partContext";
 import { nativeDelta, type NativeBindings } from "./projection";
 import { withScriptSolids } from "./solidText";
 import { sourceParameters } from "./sourceParameters";
@@ -172,6 +173,9 @@ export class ScriptPart {
   private rebuilding = false;
   /** The service was asked whether it holds this part's document. */
   private asked = false;
+  /** Its first build here is still running, so all there is to show is the STEP saved beside it. */
+  private firstBuild = false;
+  private savedStep: Promise<{ kind: string; id: string } | null> | undefined;
   private dirty = true;
   private nativeSynced = false;
   private exportWanted = 0;
@@ -301,11 +305,15 @@ export class ScriptPart {
   private async mesh({ sourceFiles, after }: Record<string, unknown>) {
     const { files, document } = this.trace;
     // Until the service was asked, the reading may be one the script has moved past.
-    if (!this.port.read || this.rebuilding || !this.asked) return null;
+    if (!this.port.read || !this.asked) return null;
+    if (this.rebuilding)
+      return this.firstBuild && !sourceFiles && after === undefined
+        ? this.savedMesh(this.port.read)
+        : null;
     if (sourceFiles && sameSourceFiles(sourceFiles as Record<string, string>, files)) return null;
     const mesh = await readPartMesh(
       this.port.read,
-      document,
+      { kind: "model", id: document },
       typeof after === "string" ? after : undefined,
     );
     if (!mesh || this.rebuilding || this.trace.files !== files) return null;
@@ -315,6 +323,16 @@ export class ScriptPart {
       file: scriptFile(this.trace),
       sourceFiles: files,
     };
+  }
+
+  private async savedMesh(read: ReadService) {
+    const file = this.trace.script?.replace(/\.py$/i, ".step");
+    if (!file) return null;
+    this.savedStep ??= this.port.post("/api/v1/documents", { path: file }).then(readOpenedDocument);
+    const step = await this.savedStep;
+    const mesh = step && (await readPartMesh(read, step));
+    if (!mesh || !this.rebuilding) return null;
+    return { ...mesh, name: this.trace.name, file: scriptFile(this.trace), saved: true };
   }
 
   private async nativeChange(args: Record<string, unknown>) {
@@ -537,7 +555,7 @@ export class ScriptPart {
       if (held.partBuilt === false && !this.rebuilding) {
         if (!held.partBuilding)
           build = (await edit(port, "change", { file, build: true })).building;
-        this.rebuilding = this.dirty = true;
+        this.rebuilding = this.dirty = this.firstBuild = true;
       }
       this.asked = true;
     }
@@ -549,7 +567,7 @@ export class ScriptPart {
     }
     if (this.rebuilding) {
       if (build?.error) throw new Error(build.error);
-      this.rebuilding = false;
+      this.rebuilding = this.firstBuild = false;
       // Agent edits and version restores already rebuilt the source document. Reuse
       // that completed build to refresh sibling files without delaying native import.
       this.exportWanted = this.exportCompleted = this.revision;

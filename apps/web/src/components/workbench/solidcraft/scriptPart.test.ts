@@ -244,6 +244,41 @@ describe("SolidCraft script projection", () => {
     await part.call("editor_state", {});
     expect(await part.call("editor_mesh", {})).toEqual({ none: true });
   });
+  it("offers the saved STEP's mesh, and says so, only until the first build here is done", async () => {
+    const f = fixture();
+    const { post } = f.port;
+    let built = false;
+    f.port.post = async (url, body) => {
+      if (body.probe) return { ok: true, partBuilt: built, partBuilding: !built };
+      if (url === "/api/v1/documents") return { kind: "step", id: String(body.path) };
+      const reply = await post(url, body);
+      return body.build || (reply as { unchanged?: boolean }).unchanged
+        ? reply
+        : { ...(reply as object), script: "/demo/plate.py" };
+    };
+    const asked: string[] = [];
+    f.port.read = async (url) => {
+      asked.push(url);
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({
+          version: "v1",
+          prototypes: [],
+          instances: [{ prototype: 0, matrix: Array.from({ length: 16 }, () => 0) }],
+        }),
+      );
+      return { bytes, total: bytes.length };
+    };
+    f.staleBuild();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    expect(await part.call("editor_state", {})).toEqual({ unchanged: true, rebuilding: true });
+    await part.call("editor_mesh", {});
+    expect(asked).toEqual(["/api/v1/documents/step/%2Fdemo%2Fplate.step/structure"]);
+    built = true;
+    f.done();
+    await part.call("editor_state", {});
+    await part.call("editor_mesh", {});
+    expect(asked.at(-1)).toBe("/api/v1/documents/model/plate/structure");
+  });
   it("opens from an earlier reading, and never makes a model of one the script moved past", async () => {
     const f = fixture();
     const known = await f.port.post("/state", {});
