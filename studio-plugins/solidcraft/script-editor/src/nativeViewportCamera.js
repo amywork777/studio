@@ -47,8 +47,25 @@ const passed = new WeakSet();
 export const hand = {
   pressed: false,
   /** A click picks something of the document's. */ picks: true,
+  /** Takes the clicks while SolidCraft has nothing of the document's to pick. */ click: undefined,
 };
 let mounted;
+let touched = -Infinity;
+window.addEventListener("wheel", () => (touched = performance.now()), {
+  capture: true,
+  passive: true,
+});
+
+const STILL_MS = 250;
+/**
+ * Waits for the person to let go of the view, for work that holds the page up. A page that is never
+ * let go of waits `most` ms.
+ */
+export async function stillHand(most = 2500) {
+  const last = performance.now() + most;
+  while (performance.now() < last && (hand.pressed || performance.now() - touched < STILL_MS))
+    await new Promise((resolve) => setTimeout(resolve, 30));
+}
 // Listened for before SolidCraft starts and notes every press for itself: it would take one that
 // turns the view for a press held still, and open Select Other.
 for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
@@ -56,6 +73,7 @@ for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
     type,
     (event) => {
       hand.pressed = event.buttons > 0;
+      if (hand.pressed) touched = performance.now();
       mounted?.[type](event);
     },
     { capture: true, passive: false },
@@ -313,7 +331,8 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
     if (gesture.pointers.size) return;
     const held = gesture;
     gesture = undefined;
-    if (click && hand.picks && !held.moved && canUse(event)) {
+    if (click && hand.click && !held.moved && canUse(event)) hand.click(event);
+    else if (click && hand.picks && !held.moved && canUse(event)) {
       // Deliver normal selection and context clicks to egui. Only a drag belongs to Studio.
       const synthetic = (type, source) =>
         new PointerEvent(type, {

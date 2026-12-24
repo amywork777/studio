@@ -52,7 +52,7 @@ export function NativeRuntimeHost() {
         void (key && asked === epoch ? readPicture(key) : Promise.resolve(null))
           .catch(() => null)
           .then((last) =>
-            native.postMessage({ studioNativeLastView: asked, view: last?.view ?? null }, "*"),
+            native.postMessage({ studioNativeLastView: asked, last: last ?? null }, "*"),
           );
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")

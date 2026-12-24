@@ -1,6 +1,6 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
-import { readPartMesh, type ReadService } from "./partMesh";
+import { readElementFacts, readPartMesh, type ReadService } from "./partMesh";
 import { readOpenedDocument } from "../partContext";
 import { nativeDelta, type NativeBindings } from "./projection";
 import { withScriptSolids } from "./solidText";
@@ -176,6 +176,8 @@ export class ScriptPart {
   /** Its first build here is still running, so all there is to show is the STEP saved beside it. */
   private firstBuild = false;
   private savedStep: Promise<{ kind: string; id: string } | null> | undefined;
+  /** The document the last mesh handed over is of. */
+  private meshed: { kind: string; id: string; version: string } | null = null;
   private dirty = true;
   private nativeSynced = false;
   private exportWanted = 0;
@@ -227,6 +229,12 @@ export class ScriptPart {
       );
     // Asked for while the design is being worked out, which is what it stands in for.
     if (name === "editor_mesh") return (await this.mesh(args)) ?? { none: true };
+    if (name === "editor_facts")
+      return (
+        (this.port.read && this.meshed && args.version === this.meshed.version
+          ? await readElementFacts(this.port.read, this.meshed, args)
+          : null) ?? { none: true }
+      );
     if (this.loading) {
       if (name === "editor_state") return { unchanged: true, rebuilding: this.rebuilding };
       throw new Error("The part is updating. Try again.");
@@ -317,6 +325,7 @@ export class ScriptPart {
       typeof after === "string" ? after : undefined,
     );
     if (!mesh || this.rebuilding || this.trace.files !== files) return null;
+    this.meshed = { kind: "model", id: document, version: mesh.version };
     return {
       ...mesh,
       name: this.trace.name,
@@ -331,7 +340,8 @@ export class ScriptPart {
     this.savedStep ??= this.port.post("/api/v1/documents", { path: file }).then(readOpenedDocument);
     const step = await this.savedStep;
     const mesh = step && (await readPartMesh(read, step));
-    if (!mesh || !this.rebuilding) return null;
+    if (!step || !mesh || !this.rebuilding) return null;
+    this.meshed = { ...step, version: mesh.version };
     return { ...mesh, name: this.trace.name, file: scriptFile(this.trace), saved: true };
   }
 

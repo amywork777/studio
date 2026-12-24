@@ -13,6 +13,8 @@ export interface LastPicture {
     readonly width: number;
     readonly height: number;
   };
+  /** The room SolidCraft's own panels take of the picture: its tree, and the ribbon and History. */
+  readonly panels?: { readonly tree: readonly [number, number] | null; readonly full: boolean };
   /** Where the model was looked at from, and the script it was built from then. */
   readonly view?: {
     readonly camera: Record<string, unknown>;

@@ -45,6 +45,7 @@ function ToolIcon({
     context.putImageData(new ImageData(new Uint8ClampedArray(rgba), size, size), 0, 0);
     return canvas.toDataURL();
   }, [app, name, dark, size]);
+  if (app.starting) return <span className="compact-icon" />;
   return src ? (
     <img src={src} alt="" className="compact-icon" data-native-icon={name} />
   ) : (

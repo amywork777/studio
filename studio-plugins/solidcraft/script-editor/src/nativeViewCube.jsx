@@ -43,6 +43,7 @@ export function NativeViewCube({
   app,
   path,
   held,
+  starting,
   scheme,
   drop,
   ribbon,
@@ -80,7 +81,7 @@ export function NativeViewCube({
           camera: input.runtime.camera,
           target: input.runtime.controls.target,
         };
-      onCamera?.();
+      onCamera?.(lens.current);
     });
     controller.current = input;
     const setCompass = (view, on) => compass(app, view, on);
@@ -155,7 +156,7 @@ export function NativeViewCube({
                 right,
                 rendering: Boolean(status.render?.active),
                 command:
-                  status.dialog?.title === "MEASURE"
+                  status.measuring || status.dialog?.title === "MEASURE"
                     ? MEASURE
                     : status.dialog?.title || status.tool,
                 browser: status.ui.showBrowser,
@@ -261,6 +262,7 @@ export function NativeViewCube({
           app={app}
           path={path}
           held={held}
+          starting={starting}
           view={shown}
           toggleProjection={() => controller.current?.toggleProjection()}
         />

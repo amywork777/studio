@@ -40,7 +40,7 @@ interface MappedItem {
   center?: number[];
 }
 
-function pickLabel(item: MappedItem, component?: string) {
+export function pickLabel(item: MappedItem, component?: string) {
   const edge = item.selector.startsWith("e");
   const name = shapeNames[item.type ?? ""] ?? (edge ? "Curved edge" : "Curved face");
   const size = edge && item.size !== undefined ? ` ${Number(item.size.toFixed(2))} mm` : "";

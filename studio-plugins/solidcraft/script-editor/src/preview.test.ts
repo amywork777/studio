@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { Preview } from "./preview";
 
-const mesh = { version: "v1", parts: [], bodies: [] };
+const mesh = { version: "v1", parts: [], keys: [], bodies: [] };
 
 it("asks once more when the design came first, and not when it made the mesh needless", async () => {
   for (const needless of [false, true]) {

@@ -349,7 +349,7 @@ function SheetZoom({ app, view }) {
  * How the picture is drawn, at the middle of the view's right edge: Style, Projection and Clip. A
  * drawing has its zoom in the corner instead.
  */
-export function ViewColumn({ app, path, held, view, toggleProjection }) {
+export function ViewColumn({ app, path, held, starting, view, toggleProjection }) {
   if (view.kind === "sheet") return <SheetZoom app={app} view={view} />;
   const Projection = view.perspective ? PerspectiveProjectionIcon : OrthographicProjectionIcon;
   const projection = view.perspective ? "Perspective" : "Orthographic";
@@ -376,7 +376,7 @@ export function ViewColumn({ app, path, held, view, toggleProjection }) {
       >
         <Projection aria-hidden="true" />
       </button>
-      <Clip app={app} path={path} held={held} />
+      <Clip app={app} path={path} held={held || starting} />
     </div>
   );
 }

@@ -13,6 +13,8 @@ export interface PartMesh {
   readonly version: string;
   /** Each different part's mesh as the service sends it (XBM2), in base64. */
   readonly parts: readonly string[];
+  /** The service's own name for each of `parts`. */
+  readonly keys: readonly string[];
   /** Where each one stands: a column-major matrix, and its colour from 0 to 1. */
   readonly bodies: readonly {
     readonly part: number;
@@ -101,5 +103,22 @@ export async function readPartMesh(
       return base64(mesh);
     }),
   );
-  return parts.every((part) => part !== null) ? { version, parts, bodies } : null;
+  if (!parts.every((part) => part !== null)) return null;
+  return { version, parts, keys: prototypes.map(({ key }) => String(key)), bodies };
+}
+
+/** The exact sizes of a face or an edge of a part `readPartMesh` read, from the CAD service. */
+export async function readElementFacts(
+  read: ReadService,
+  document: { readonly kind: string; readonly id: string },
+  { key, kind, ordinal }: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  if (typeof key !== "string" || (kind !== "face" && kind !== "edge")) return null;
+  if (!Number.isSafeInteger(ordinal) || Number(ordinal) < 1) return null;
+  const answer = await whole(
+    read,
+    `${documentApi(document)}/parts/${encodeURIComponent(key)}/${kind}s/${Number(ordinal)}`,
+    MAX_BYTES,
+  );
+  return answer && (JSON.parse(new TextDecoder().decode(answer)) as Record<string, unknown>);
 }

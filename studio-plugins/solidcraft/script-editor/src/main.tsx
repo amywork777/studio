@@ -33,13 +33,16 @@ import {
   type MarkupHandle,
 } from "./nativeViewCube.jsx";
 import { explodeMoves, type PlacedBody } from "./explode.js";
-import { hand } from "./nativeViewportCamera.js";
+import { hand, stillHand } from "./nativeViewportCamera.js";
 import { ChangeBar } from "./ChangeBar";
 import { PlayBar } from "./PlayBar.jsx";
 import { Player } from "./player";
 import { QuickEdit, type QuickEditHandle } from "./QuickEdit";
 import type { Chip } from "./overlay";
 import { Requirements, type RequirementsHandle } from "./Requirements";
+import { pageView } from "./capture";
+import { Early } from "./early";
+import { EarlyMeasure } from "./EarlyMeasure";
 import { Preview } from "./preview";
 import { StudioContext, type Picks } from "./studioContext";
 import { geometryEdit } from "../../../../apps/web/src/components/workbench/solidcraft/solidText";
@@ -62,6 +65,13 @@ let part: ScriptSnapshot | undefined;
 let app: SolidCraft;
 /** The part as it was just built, on screen while SolidCraft works its design out. */
 const built = new Preview(() => app);
+/** What a person does with that part, and all of it while SolidCraft itself is still starting. */
+const early = new Early(
+  () => app,
+  bridge,
+  () => render(),
+);
+pageView.picture = () => early.picture();
 /** The build that is on screen, while it stands in for the part. */
 let builtVersion: string | undefined;
 /** The part on its way, by the names its script gives it. */
@@ -72,10 +82,14 @@ let arriving = false;
 const views = new Map<string, Record<string, unknown>>();
 /** How a part was looked at when Studio last closed, for its first look in this run. */
 let lastView: Promise<LastPicture["view"] | null> = Promise.resolve(null);
-let tellView: (view: LastPicture["view"] | null) => void = () => {};
+let tellView: (last: LastPicture | null) => void = () => {};
 function askLastView() {
+  early.last = undefined;
   lastView = new Promise((resolve) => {
-    tellView = resolve;
+    tellView = (last) => {
+      early.last = last?.theme === nativeTheme.base ? last : undefined;
+      resolve(last?.view ?? null);
+    };
     setTimeout(resolve, 300, null);
   });
   window.parent.postMessage({ studioNativeAsksView: lease }, "*");
@@ -113,6 +127,8 @@ let parameterReconciliation: ParameterReconciliation | undefined;
 let lease: number | undefined;
 let canQueue = false;
 let picks: Picks | undefined;
+/** Until when what was picked ahead stays named, for SolidCraft to name it itself. */
+let carried = 0;
 /** Picks the person took off the message without unselecting them. */
 let dropped = new Set<string>();
 /** Tolerances the person picked to talk about. */
@@ -133,7 +149,8 @@ const player = new Player(
   },
 );
 const markup: { current: MarkupHandle | null } = { current: null };
-const followCamera = () => {
+const followCamera = (lens?: Parameters<Early["follow"]>[0]) => {
+  early.follow(lens);
   tolerances.current?.follow();
   sizes.current?.follow();
   markup.current?.follow();
@@ -455,7 +472,10 @@ async function applyPanels() {
 }
 
 const chips = (): Chip[] => [
-  ...(picks?.references.filter(({ reference }) => !dropped.has(reference)) ?? []),
+  ...(early.picks.length
+    ? early.chips(part?.file ?? coming?.file ?? "")
+    : (picks?.references ?? [])
+  ).filter(({ reference }) => !dropped.has(reference)),
   ...askedAbout,
 ];
 
@@ -463,7 +483,10 @@ async function clearChips() {
   askedAbout = [];
   dropped = new Set();
   picks = undefined;
+  carried = 0;
+  early.unpick();
   render();
+  if (!app) return;
   await app.request("engine.execute", { command: "select.set", params: { items: [] } });
 }
 
@@ -562,15 +585,16 @@ function Editor() {
       />
       {showCompact && (
         <CompactTools
-          app={app}
-          held={busy && !built.shown}
+          app={app ?? early.desk}
+          held={busy && !early.shown}
           dark={nativeTheme.base === "dark"}
           workspace={compactWorkspace}
           paletteVersion={appliedTheme}
           start={async (command) => {
-            if (built.shown) {
+            if (early.shown || built.shown) {
               notice = "Getting its tools ready";
               render();
+              await early.overWith();
               await built.over();
               notice = "";
               render();
@@ -595,7 +619,7 @@ function Editor() {
       )}
       <main>
         <section
-          inert={(busy || !part) && !built.shown}
+          inert={(busy || !part) && !built.shown && !early.shown}
           aria-busy={busy}
           style={{ visibility: error && !part ? "hidden" : "visible" }}
         >
@@ -607,12 +631,13 @@ function Editor() {
           !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
             <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
           )}
-        {(part || built.shown) && (
+        {(part || built.shown || early.shown) && (
           <NativeViewCube
             key={lease}
-            app={app}
+            app={early.desk}
             path={part?.path ?? ""}
-            held={busy && !built.shown}
+            held={busy && !built.shown && !early.shown}
+            starting={early.alone}
             scheme={nativeTheme.base}
             drop={narrow ? 32 : 0}
             ribbon={!narrow && !toolsHidden}
@@ -667,30 +692,37 @@ function Editor() {
           />
         )}
         {overModel && <PlayBar player={player} raised={failedNativeRevision !== undefined} />}
-        {(part || (built.shown && coming?.file)) && (compactWorkspace !== "rendering" || look) && (
-          <ChangeBar
-            beside={narrow && treeShown && hasTree()}
-            covered={covered}
-            key={`change:${lease}`}
-            path={part?.file ?? coming!.file!}
-            chips={chips()}
-            bridge={bridge}
-            canQueue={canQueue}
-            unsaved={failedNativeRevision !== undefined}
-            held={leaving && part ? part.name.replaceAll("_", " ") : undefined}
-            owns={() => lease === owner}
-            drop={dropChip}
-            clear={() => void clearChips()}
-            inked={inked}
-            ink={() => markup.current?.canvas() ?? undefined}
-            dropInk={() => markup.current?.clear()}
-            undo={() =>
-              void enqueue(async () => {
-                await app.request("engine.execute", { command: "edit.undo", params: {} });
-              })
-            }
+        {early.measuring && (
+          <EarlyMeasure
+            sizes={early.measured()!}
+            close={() => void early.desk.request("ui.key", { key: "Escape" })}
           />
         )}
+        {(part || ((built.shown || early.shown) && coming?.file)) &&
+          (compactWorkspace !== "rendering" || look) && (
+            <ChangeBar
+              beside={narrow && treeShown && hasTree()}
+              covered={covered}
+              key={`change:${lease}`}
+              path={part?.file ?? coming!.file!}
+              chips={chips()}
+              bridge={bridge}
+              canQueue={canQueue}
+              unsaved={failedNativeRevision !== undefined}
+              held={leaving && part ? part.name.replaceAll("_", " ") : undefined}
+              owns={() => lease === owner}
+              drop={dropChip}
+              clear={() => void clearChips()}
+              inked={inked}
+              ink={() => markup.current?.canvas() ?? undefined}
+              dropInk={() => markup.current?.clear()}
+              undo={() =>
+                void enqueue(async () => {
+                  await app.request("engine.execute", { command: "edit.undo", params: {} });
+                })
+              }
+            />
+          )}
         {behind && !busy && !error && !offer && (
           <div className="ready-chip updating" role="status">
             {waiting
@@ -804,6 +836,8 @@ function theme(context: HostContext) {
     "--text": colors.text,
     "--muted": colors.text_dim,
     "--border": colors.border,
+    "--view-top": colors.viewport_top,
+    "--view-bottom": colors.viewport_bottom,
   }))
     document.documentElement.style.setProperty(key, value);
 }
@@ -825,8 +859,9 @@ async function load(next: ScriptSnapshot, force = false) {
   const epoch = lease;
   const ownScope = scope;
   if (!next.design) throw new Error("No SolidCraft design was returned.");
-  const camera =
-    part?.path === next.path || built.shown
+  const camera = early.alone
+    ? early.stands()
+    : part?.path === next.path || built.shown
       ? await app.request<Record<string, unknown>>("ui.camera")
       : await viewOf(next.sourceFiles);
   // A fresh sidecar CAS token is required even when the geometry source stayed unchanged.
@@ -891,35 +926,46 @@ async function load(next: ScriptSnapshot, force = false) {
 const mayShowBuilt = () => compactWorkspace !== "drawing" && compactWorkspace !== "rendering";
 
 /** Shows the part as it was just built, for as long as SolidCraft's own document of it takes. */
-async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
+async function showBuilt(
+  answer: Promise<State>,
+  known?: ScriptSnapshot,
+  first?: Promise<PartMesh | undefined>,
+) {
   const epoch = lease;
-  const mesh = await built.wait(
-    () =>
-      bridge.call<PartMesh | { none: true }>("editor_mesh", {
-        sourceFiles: known?.sourceFiles,
-        after: known ? undefined : builtVersion,
-      }),
-    // A part this page or its cache still holds is up as soon as the mesh would be.
-    answer.then((next) =>
-      next.unchanged
-        ? Boolean(known || built.shown || !next.rebuilding)
-        : Boolean(known) || next === sessions.candidate(scope),
-    ),
-    // Most looks at the script find nothing new, and answer sooner than this.
-    known && !behind ? 250 : 0,
-  );
+  const asked = first && (await first);
+  const mesh =
+    asked ??
+    (await built.wait(
+      () =>
+        bridge.call<PartMesh | { none: true }>("editor_mesh", {
+          sourceFiles: known?.sourceFiles,
+          after: known ? undefined : builtVersion,
+        }),
+      // A part this page or its cache still holds is up as soon as the mesh would be.
+      answer.then((next) =>
+        next.unchanged
+          ? Boolean(known || built.shown || !next.rebuilding)
+          : Boolean(known) || next === sessions.candidate(scope),
+      ),
+      // Most looks at the script find nothing new, and answer sooner than this.
+      known && !behind ? 250 : 0,
+    ));
   if (!mesh || epoch !== lease) return;
   await enqueue(async () => {
     if (known) {
       if (part !== known || hand.pressed || away || look || !mayShowBuilt()) return;
       if ((await inspectNativeTools()) || (await editInProgress()) || (await unsyncedEdit()))
         return;
-      if (await built.show(mesh)) hand.picks = false;
+      if (await built.show(mesh)) {
+        hand.picks = false;
+        early.show(mesh, nativeTheme.colors);
+      }
     } else {
       if (part) return;
       builtVersion = mesh.version;
       if (built.shown) {
         await built.show(mesh);
+        early.show(mesh, nativeTheme.colors);
         notice = "";
         render();
         return;
@@ -931,12 +977,13 @@ async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
       await sessions.makeRoom(mesh.name);
       if (!(await built.show(mesh))) return;
       hand.picks = false;
+      if (!early.alone) early.show(mesh, nativeTheme.colors);
       await openWorkspace({ workspace: compactWorkspace });
       await applyPresentation();
       await hideNativeCube(app).catch(() => {});
       await arrive();
-      const view = await viewOf(mesh.sourceFiles);
-      await app.request("ui.camera", view);
+      if (early.alone) await early.handOver();
+      else await app.request("ui.camera", await viewOf(mesh.sourceFiles));
       notice = mesh.saved ? "This is the saved STEP file. The script is still building" : "";
       (window.__solidcraftLoad ??= {}).builtShown = performance.now();
       ready(epoch);
@@ -945,10 +992,87 @@ async function showBuilt(answer: Promise<State>, known?: ScriptSnapshot) {
   });
 }
 
+/** The part asked for while SolidCraft was still starting. */
+let ahead:
+  | { lease: number | undefined; answer: Promise<State>; mesh: Promise<PartMesh | undefined> }
+  | undefined;
+function lookAhead(answer: Promise<State>) {
+  const mesh = built.wait(
+    () => bridge.call<PartMesh | { none: true }>("editor_mesh", {}),
+    answer.then((next) => next.unchanged === true && !next.rebuilding),
+  );
+  const own = (ahead = { lease, answer, mesh });
+  void mesh.then(standIn);
+  // The app may still be handing the part over, and says so by having nothing new.
+  void answer.then(async (next) => {
+    if (!next.unchanged || (await mesh)) return;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    if (app || ahead !== own || lease === undefined) return;
+    lookAhead(bridge.call<State>("editor_state", {}).catch(() => ({ unchanged: true as const })));
+  });
+}
+
+/** Shows the part before SolidCraft has started, drawn by the page itself. */
+async function standIn(mesh: PartMesh | undefined) {
+  const epoch = lease;
+  if (!mesh || epoch === undefined || app) return;
+  const view = await viewOf(mesh.sourceFiles);
+  if (app || part || epoch !== lease) return;
+  compactWorkspace = mesh.bodies.length > 1 ? "assembly" : "part";
+  coming = mesh;
+  compactAvailable = arriving = true;
+  notice = "";
+  flushSync(render);
+  early.show(mesh, nativeTheme.colors, true);
+  if (!early.shown) return;
+  early.start(view);
+  (window.__solidcraftLoad ??= {}).standInShown = performance.now();
+  ready(epoch);
+}
+
+/** Selects in SolidCraft what was picked on the part before it had it. */
+async function selectAhead(picked: Early["picks"]) {
+  const { bodies } = await app.request<{
+    bodies: { name: string; bbox?: { min: number[]; max: number[] } }[];
+  }>("document.inspect", { measure: true, sketches: false });
+  const around = (point: number[]) => (body: (typeof bodies)[number]) =>
+    body.bbox !== undefined &&
+    point.every((v, axis) => v > body.bbox!.min[axis]! - 0.01 && v < body.bbox!.max[axis]! + 0.01);
+  const items = picked.flatMap(({ kind, point, body }) => {
+    const own = bodies[body];
+    const inside = around(point);
+    const of = own && inside(own) ? own : bodies.find(inside);
+    return of ? { type: kind, body: of.name, point } : [];
+  });
+  await app.request("engine.execute", { command: "select.set", params: { items } });
+}
+
 async function clearBuilt() {
   builtVersion = undefined;
-  hand.picks = true;
+  const { picks: picked, measuring } = early;
   await built.clear();
+  if (!part) {
+    hand.picks = true;
+    early.clear();
+    return;
+  }
+  // What was picked or measured ahead goes on in SolidCraft.
+  if (picked.length)
+    await selectAhead(picked).catch((e) =>
+      console.warn("[SolidCraft] What was picked ahead could not be selected", e),
+    );
+  if (measuring) await app.request("ui.start", { command: "inspect.measure" }).catch(() => {});
+  if (picked.length) {
+    await app.request("document.revision");
+    await frame();
+    await frame();
+    if (!measuring) {
+      picks = { key: "", references: early.chips(part.file) };
+      carried = performance.now() + 4000;
+    }
+  }
+  hand.picks = true;
+  early.clear();
 }
 
 /** Works a part's design out beside the page, which stays in use. */
@@ -1137,6 +1261,7 @@ async function checkNative(current: ScriptSnapshot) {
 function present(next: unknown) {
   if ((next !== "narrow" && next !== "full") || next === presentation) return;
   presentation = next;
+  early.full = next === "full";
   if (!app) return;
   void enqueue(async () => {
     if (part || built.shown) await applyPresentation();
@@ -1149,7 +1274,7 @@ function present(next: unknown) {
 window.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== window.parent) return;
   if (typeof event.data?.studioNativeLastView === "number") {
-    if (event.data.studioNativeLastView === lease) tellView(event.data.view);
+    if (event.data.studioNativeLastView === lease) tellView(event.data.last);
     return;
   }
   if (
@@ -1244,6 +1369,12 @@ const frame = () => new Promise(requestAnimationFrame);
 /** The first part is laid out for its place on screen behind a cover, not in front of the person. */
 async function uncover() {
   if (!("covered" in document.documentElement.dataset)) return;
+  if (early.alone) {
+    await frame();
+    await frame();
+    delete document.documentElement.dataset.covered;
+    return;
+  }
   await Promise.race([
     (built.shown ? Promise.resolve() : enqueue(async () => {})).then(() =>
       app.request("ui.inspect"),
@@ -1363,6 +1494,7 @@ async function keepPicture() {
         theme: nativeTheme.base,
         page: { width: window.innerWidth, height: window.innerHeight },
         at: { left, top, width, height },
+        panels: { tree: await treeSize(), full: presentation === "full" },
         view:
           part && compactWorkspace !== "drawing" ? { camera, files: part.sourceFiles } : undefined,
       },
@@ -1370,6 +1502,15 @@ async function keepPicture() {
     },
     "*",
   );
+}
+
+/** How much of the view the tree covers: its rows are 26 high, and end 13 under the last one's middle. */
+async function treeSize(): Promise<readonly [number, number] | null> {
+  const { showBrowser } = await panelVisibility(app);
+  if (!showBrowser) return null;
+  const { rows } = await app.request<{ rows: { y: number }[] }>("ui.browser");
+  const last = rows.at(-1);
+  return last ? [250, last.y + 14] : null;
 }
 
 /** Puts a rebuilt part where the last one was: same view, same sheet, same picks, and no blank frame. */
@@ -1589,12 +1730,12 @@ async function followScript() {
 }
 
 /** Reads and opens the part. The page takes other work while it waits. */
-async function openPart(answer = readPart()) {
+async function openPart(answer = readPart(), first?: Promise<PartMesh | undefined>) {
   const epoch = lease;
   const ownScope = scope;
   const owns = () => epoch === lease && ownScope === scope;
   answer.catch(() => {});
-  await showBuilt(answer);
+  await showBuilt(answer, undefined, first);
   const next = await answer.catch(() => undefined);
   building = Boolean(next?.unchanged && next.rebuilding);
   if (!owns()) return;
@@ -1606,6 +1747,8 @@ async function openPart(answer = readPart()) {
     const next = await answer;
     if (part) return;
     if (!next.unchanged) {
+      if (early.shown) await stillHand();
+      if (!owns()) return;
       busy = true;
       render();
       const picture = built.shown ? await still() : undefined;
@@ -1657,6 +1800,8 @@ async function followModel() {
     release();
   try {
     await studio.sync(app, current, editing || away, (next) => {
+      if (!next && picks && performance.now() < carried) return;
+      carried = 0;
       if (JSON.stringify(next) === JSON.stringify(picks)) return;
       if (next?.key !== picks?.key) dropped = new Set();
       picks = next;
@@ -1739,6 +1884,7 @@ async function boot() {
     lease = next["studio/nativeLease"];
     leaving = false;
     picks = undefined;
+    early.moved = false;
     askedAbout = [];
     dropped = new Set();
     inked = false;
@@ -1762,7 +1908,14 @@ async function boot() {
       error = notice = "";
       render();
       await clearBuilt();
-      if (!sessions || (await comeBack())) return;
+      if (!sessions) {
+        askLastView();
+        lookAhead(
+          bridge.call<State>("editor_state", {}).catch(() => ({ unchanged: true as const })),
+        );
+        return;
+      }
+      if (await comeBack()) return;
       if (lease !== next["studio/nativeLease"]) return;
       dropCurtain();
       askLastView();
@@ -1786,7 +1939,9 @@ async function boot() {
       timing.prepareEnd = performance.now();
       return state;
     });
+  lookAhead(initial);
   app = await start(bridge);
+  if (onScreen === lease) app.finishStartupFrames?.();
   if (app.toolbarIcon) {
     // Older installed runtimes have no way to suppress their own ribbon.
     // Keep the native controls available without adding a second toolbar.
@@ -1819,13 +1974,13 @@ async function boot() {
     fit = window.setTimeout(() => {
       if ((part && !busy) || built.shown)
         void enqueue(async () => {
-          if (parked || views.has(scope)) return;
+          if (parked || views.has(scope) || early.moved) return;
           modelNeedsFit = compactWorkspace === "drawing";
           await app.request("ui.camera", { fit: true });
         });
     }, 120);
   }).observe(canvas);
-  if (context["studio/nativeLease"] === lease && !part) await openPart(initial);
+  if (ahead && ahead.lease === lease && !part) await openPart(ahead.answer, ahead.mesh);
   await poll();
 }
 

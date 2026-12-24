@@ -3,10 +3,13 @@ import { raceStartupFrames } from "../../../../apps/web/src/components/workbench
 import { editorLaunchUrl } from "../../../../apps/web/src/components/workbench/solidcraft/runtimeLaunch";
 import type { Bridge } from "../../editor/src/bridge";
 import { evaluator } from "./evaluator";
+import { stillHand } from "./nativeViewportCamera.js";
 
 export interface SolidCraft {
   /** Works a design out away from the page's thread. Older installed runtimes have no such call. */
   evaluate?: ReturnType<typeof evaluator>;
+  /** It has not started, so it has no icons to give yet. */
+  readonly starting?: boolean;
   toolbarIcon?(name: string, dark: boolean, size: number): Uint8Array;
   finishStartupFrames?(): void;
   beginNativeLoad?(): void;
@@ -118,6 +121,8 @@ export async function start(bridge: Bridge): Promise<SolidCraft> {
     const compiled = await WebAssembly.compileStreaming(response);
     timing.wasmCompileEnd = performance.now();
     if (studio_evaluate) evaluate = evaluator(await glue.text(), compiled);
+    // SolidCraft holds the page up while it starts, and the part may already be on screen and in use.
+    await stillHand();
     stopFrameRace = raceStartupFrames(window);
     try {
       await init({ module_or_path: compiled });

@@ -1,4 +1,5 @@
 import type { ReactElement, Ref } from "react";
+import type { Lens } from "./quickView.js";
 import type { SolidCraft } from "./runtime";
 
 export interface MarkupHandle {
@@ -17,12 +18,14 @@ export function NativeViewCube(props: {
   path: string;
   /** The part is being rebuilt: the last view stays up, and nothing is asked of SolidCraft. */
   held: boolean;
+  /** SolidCraft itself is still starting, so it cannot cut the part yet. */
+  starting?: boolean;
   scheme: "light" | "dark";
   /** Pixels below SolidCraft's own corner, where Studio's other views have theirs. */
   drop: number;
   ribbon: boolean;
   /** The view moved. */
-  onCamera?: () => void;
+  onCamera?: (lens?: Lens) => void;
   markup: Ref<MarkupHandle>;
   /** Whether there is a drawing on the view shown. */
   onInked: (inked: boolean) => void;
