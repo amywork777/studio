@@ -21,11 +21,15 @@ const recent = new Map<string, LastPicture>();
 
 /** A file is named within its project, so another project's part of the same name is another part. */
 export function pictureKey(
-  target: Pick<PluginViewTarget, "environmentId" | "threadId" | "file"> | undefined,
+  target: Pick<PluginViewTarget, "environmentId" | "threadId" | "file" | "arguments"> | undefined,
   projectFolder: string | null | undefined,
 ) {
   const project = projectFolder || target?.threadId;
-  return target?.file && project ? [target.environmentId, project, target.file].join("\n") : null;
+  // A tab the CAD tools opened names its part among their arguments.
+  const part = target?.file || target?.arguments?.source;
+  return target && typeof part === "string" && part && project
+    ? [target.environmentId, project, part].join("\n")
+    : null;
 }
 
 const size = (value: unknown): value is number =>

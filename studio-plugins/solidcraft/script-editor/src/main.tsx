@@ -1,7 +1,9 @@
 // @effect-diagnostics globalTimers:off globalConsole:off - The standalone plugin runs in a browser without an Effect runtime.
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { X } from "lucide-react";
 import { createBridge, type HostContext } from "../../editor/src/bridge";
+import type { PartMesh } from "../../../../apps/web/src/components/workbench/solidcraft/partMesh";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import { start, type SolidCraft } from "./runtime";
 import { studioNativeTheme } from "./studioTheme";
@@ -26,6 +28,7 @@ import {
   setNativeViewerControls,
   type MarkupHandle,
 } from "./nativeViewCube.jsx";
+import { explodeMoves, type PlacedBody } from "./explode.js";
 import { hand } from "./nativeViewportCamera.js";
 import { ChangeBar } from "./ChangeBar";
 import { PlayBar } from "./PlayBar.jsx";
@@ -33,6 +36,7 @@ import { Player } from "./player";
 import { QuickEdit, type QuickEditHandle } from "./QuickEdit";
 import type { Chip } from "./overlay";
 import { Requirements, type RequirementsHandle } from "./Requirements";
+import { Preview } from "./preview";
 import { StudioContext, type Picks } from "./studioContext";
 import { geometryEdit } from "../../../../apps/web/src/components/workbench/solidcraft/solidText";
 import { CompactTools, panelVisibility } from "./CompactTools";
@@ -52,6 +56,16 @@ type State = ScriptSnapshot | { unchanged: true; rebuilding?: boolean; revision?
 type Revision = { document_id: string; revision: number };
 let part: ScriptSnapshot | undefined;
 let app: SolidCraft;
+/** The part as it was just built, on screen while SolidCraft works its design out. */
+const built = new Preview(() => app);
+/** The part on its way, by the names its script gives it. */
+let coming: { name?: string; file?: string } | undefined;
+/** A part is about to be shown, so its tools have taken their place. */
+let arriving = false;
+/** Where each part was looked at from when the person left it. */
+const views = new Map<string, Record<string, unknown>>();
+/** The page is out of sight, at a size that is not its own. */
+let parked = false;
 let sessions: NativeSessions<ScriptSnapshot, ReturnType<Workspace["checkpoint"]>>;
 let scope = "";
 let baseline: Revision & { text: string };
@@ -146,22 +160,22 @@ function renderPreview(on: boolean) {
 }
 
 /** How the model was drawn before Render's opening picture; set while that picture is up. */
-let look: { visualStyle: number; showGrid: boolean } | undefined;
+let look: { visualStyle: number; showGrid: boolean; perspective: boolean } | undefined;
 
-/** SolidCraft's own Render view has no shadows, so Render opens on its shaded view without edges. */
+/** Render opens on the picture Studio's Preview makes. SolidCraft's final render is a tool there. */
 async function showLook(on: boolean) {
   if (on === Boolean(look)) return;
   if (on) {
-    const { ui } = await app.request<{ ui: { visualStyle: number; showGrid: boolean } }>(
-      "ui.inspect",
-    );
-    look = { visualStyle: ui.visualStyle, showGrid: ui.showGrid };
-    await app.request("ui.set", { visualStyle: 1, showGrid: false });
+    const { ui } = await app.request<{ ui: NonNullable<typeof look> }>("ui.inspect");
+    look = { visualStyle: ui.visualStyle, showGrid: ui.showGrid, perspective: ui.perspective };
+    await app.request("ui.set", { visualStyle: 1, showGrid: false, perspective: true });
   } else {
     const before = look;
     look = undefined;
     await app.request("ui.set", { ...before });
   }
+  if (hostContext) theme(hostContext);
+  await applyNativeTheme();
 }
 
 async function openRenderTools() {
@@ -169,6 +183,15 @@ async function openRenderTools() {
   await app.request("ui.workspace", { workspace: "render" });
   await app.request("ui.set", { tab: compactWorkspaces.rendering.tab });
   render();
+}
+
+/** An assembly comes apart the way Studio's own viewer takes it apart. */
+async function waysApart(command: string) {
+  if (command !== "explode.create") return {};
+  // A SolidCraft installed before this has only its own way.
+  const placed = await app.request<PlacedBody[]>("ui.studioPlaced").catch(() => []);
+  const moves = explodeMoves(placed);
+  return moves.length ? { params: { moves } } : {};
 }
 
 async function updateNarrowRender() {
@@ -476,10 +499,11 @@ function Editor() {
   const message = error || notice;
   const owner = lease;
   const requirements = part?.native?.requirements ?? [];
-  const overModel = !busy && part && compactWorkspace !== "drawing";
+  const overModel = !busy && !built.shown && part && compactWorkspace !== "drawing";
   const narrow = compactAvailable && presentation === "narrow";
   const covered = panelOpen || menuOpen || previewing;
-  const showCompact = part && narrow && !nativeSketchRibbon && !toolsHidden && !previewing;
+  const showCompact =
+    (part || arriving) && narrow && !nativeSketchRibbon && !toolsHidden && !previewing;
   return (
     <>
       <WorkspaceBar
@@ -497,23 +521,31 @@ function Editor() {
               }
             : undefined
         }
-        disabled={busy || !part}
+        disabled={busy || !part || built.shown}
         choose={choose}
       />
       {showCompact && (
         <CompactTools
           app={app}
-          held={busy}
+          held={busy && !built.shown}
           dark={nativeTheme.base === "dark"}
           workspace={compactWorkspace}
           paletteVersion={appliedTheme}
           start={async (command) => {
+            if (built.shown) {
+              notice = "Getting its tools ready";
+              render();
+              await built.over();
+              notice = "";
+              render();
+              if (!part || lease !== owner) return;
+            }
             document.getElementById("solidcraft_canvas")?.focus({ preventScroll: true });
             if (look && command !== "ui.palette") await openRenderTools();
             else if (narrowRender && command !== "render.start") await renderPreview(false);
             return command === "ui.palette"
               ? app.request("ui.palette")
-              : app.request("ui.start", { command });
+              : app.request("ui.start", { command, ...(await waysApart(command)) });
           }}
           showHistory={async () => {
             const { showTimeline } = await panelVisibility(app);
@@ -527,7 +559,7 @@ function Editor() {
       )}
       <main>
         <section
-          inert={busy || !part}
+          inert={(busy || !part) && !built.shown}
           aria-busy={busy}
           style={{ visibility: error && !part ? "hidden" : "visible" }}
         >
@@ -539,12 +571,12 @@ function Editor() {
           !document.documentElement.hasAttribute("data-studio-font-rasterizer") && (
             <RibbonTypeface key={lease} app={app} palette={nativeTheme.colors} font={ribbonFont} />
           )}
-        {part && (
+        {(part || built.shown) && (
           <NativeViewCube
             key={lease}
             app={app}
-            path={part.path}
-            held={busy}
+            path={part?.path ?? ""}
+            held={busy && !built.shown}
             scheme={nativeTheme.base}
             drop={narrow ? 32 : 0}
             ribbon={!narrow && !toolsHidden}
@@ -599,17 +631,17 @@ function Editor() {
           />
         )}
         {overModel && <PlayBar player={player} raised={failedNativeRevision !== undefined} />}
-        {part && (compactWorkspace !== "rendering" || look) && (
+        {(part || (built.shown && coming?.file)) && (compactWorkspace !== "rendering" || look) && (
           <ChangeBar
             beside={narrow && treeShown && hasTree()}
             covered={covered}
             key={`change:${lease}`}
-            path={part.file}
+            path={part?.file ?? coming!.file!}
             chips={chips()}
             bridge={bridge}
             canQueue={canQueue}
             unsaved={failedNativeRevision !== undefined}
-            held={leaving ? part.name.replaceAll("_", " ") : undefined}
+            held={leaving && part ? part.name.replaceAll("_", " ") : undefined}
             owns={() => lease === owner}
             drop={dropChip}
             clear={() => void clearChips()}
@@ -625,7 +657,11 @@ function Editor() {
         )}
         {behind && !busy && !error && !offer && (
           <div className="ready-chip updating" role="status">
-            {waiting ? "Updated part ready. Finish this edit to see it" : "Updating"}
+            {waiting
+              ? "Updated part ready. Finish this edit to see it"
+              : built.shown
+                ? "Getting its tools ready"
+                : "Updating"}
           </div>
         )}
         {offer && !busy && (
@@ -691,12 +727,28 @@ function Editor() {
 function render() {
   root.render(<Editor />);
 }
+/** Gives the tools their place, and SolidCraft the size that leaves it, before anything is framed. */
+async function arrive() {
+  if (part || arriving) return;
+  arriving = true;
+  flushSync(render);
+  await frame();
+  await frame();
+}
+
+/** Lets Studio show the page, with everything around the model already in its place. */
+function ready(epoch: number | undefined) {
+  flushSync(render);
+  window.parent.postMessage({ studioNativeReady: epoch }, "*");
+}
 let nativeTheme: ReturnType<typeof studioNativeTheme>;
+let hostContext: HostContext | undefined;
 let appliedTheme = "";
 let ribbonFont = "system-ui, sans-serif";
 
 function theme(context: HostContext) {
-  nativeTheme = studioNativeTheme(context);
+  hostContext = context;
+  nativeTheme = studioNativeTheme(context, look !== undefined);
   ribbonFont = context.styles?.variables?.["--font-sans"]?.trim() || "system-ui, sans-serif";
   document.documentElement.dataset.theme = context.theme ?? "dark";
   const { colors, base } = nativeTheme;
@@ -735,7 +787,7 @@ async function load(next: ScriptSnapshot, force = false) {
   const ownScope = scope;
   if (!next.design) throw new Error("No SolidCraft design was returned.");
   const camera =
-    part?.path === next.path
+    part?.path === next.path || built.shown
       ? await app.request<Record<string, unknown>>("ui.camera")
       : { fit: true };
   // A fresh sidecar CAS token is required even when the geometry source stayed unchanged.
@@ -774,6 +826,7 @@ async function load(next: ScriptSnapshot, force = false) {
     because = openedBecause(context);
   }
   await applyPresentation();
+  await arrive();
   // The tree and ribbon have just taken their room, so the first fit was for another view.
   if (!loaded.hit && camera.fit && compactWorkspace !== "drawing")
     await app.request("ui.camera", { fit: true });
@@ -790,8 +843,99 @@ async function load(next: ScriptSnapshot, force = false) {
   timing.nativeSnapshotHits = sessions.persistentHits;
   timing.nativeSessionActivations = (timing.nativeSessionActivations ?? 0) + (loaded.hit ? 1 : 0);
   timing.nativeSessionImports = (timing.nativeSessionImports ?? 0) + (loaded.hit ? 0 : 1);
-  window.parent.postMessage({ studioNativeReady: epoch }, "*");
+  if (!built.shown) busy = false;
+  error = notice = "";
+  ready(epoch);
   if (!loaded.hit) sessions.flushSnapshot(() => epoch === lease && ownScope === scope);
+}
+
+const mayShowBuilt = () => compactWorkspace !== "drawing" && compactWorkspace !== "rendering";
+
+/** Shows the part as it was just built, for as long as SolidCraft's own document of it takes. */
+async function showBuilt(answer: Promise<unknown>, known?: ScriptSnapshot) {
+  const epoch = lease;
+  const mesh = await built.wait(
+    () =>
+      bridge.call<PartMesh | { none: true }>("editor_mesh", { sourceFiles: known?.sourceFiles }),
+    answer,
+    // Most looks at the script find nothing new, and answer sooner than this.
+    known && !behind ? 250 : 0,
+  );
+  if (!mesh || epoch !== lease) return;
+  await enqueue(async () => {
+    if (known) {
+      if (part !== known || hand.pressed || away || look || !mayShowBuilt()) return;
+      if ((await inspectNativeTools()) || (await editInProgress()) || (await unsyncedEdit()))
+        return;
+      if (await built.show(mesh)) hand.picks = false;
+    } else {
+      if (part) return;
+      compactWorkspace =
+        left.get(scope)?.workspace ?? (mesh.bodies.length > 1 ? "assembly" : "part");
+      if (!mayShowBuilt()) return;
+      coming = mesh;
+      await sessions.makeRoom(mesh.name);
+      if (!(await built.show(mesh))) return;
+      hand.picks = false;
+      await openWorkspace({ workspace: compactWorkspace });
+      await applyPresentation();
+      await hideNativeCube(app).catch(() => {});
+      await arrive();
+      const view = views.get(scope) ?? { fit: true };
+      await app.request("ui.camera", view);
+      notice = "";
+      (window.__solidcraftLoad ??= {}).builtShown = performance.now();
+      ready(epoch);
+    }
+    render();
+  });
+}
+
+async function clearBuilt() {
+  hand.picks = true;
+  await built.clear();
+}
+
+/** Works a part's design out beside the page, which stays in use. */
+async function workOut(next: ScriptSnapshot, owns: () => boolean) {
+  const ownScope = scope;
+  const before = workspace.checkpoint();
+  const design = await workspace.restore(next.design!);
+  const identity = workspace.identity();
+  workspace.resume(before);
+  if (owns()) await sessions.prepare(ownScope, { ...next, design }, identity);
+}
+
+/** Shows a part this page still holds just as it was left; `followScript` then checks its source. */
+async function comeBack() {
+  const epoch = lease;
+  const held = sessions && (await sessions.resume(scope));
+  if (!held || epoch !== lease) return false;
+  workspace.resume(held.workspace);
+  baseline = held.baseline;
+  const timing = (window.__solidcraftLoad ??= {});
+  timing.nativeSessionHit = 1;
+  timing.nativeSessionActivations = (timing.nativeSessionActivations ?? 0) + 1;
+  modelNeedsFit = false;
+  await openWorkspace(left.get(scope) ?? { workspace: contextWorkspace(held.snapshot.native) });
+  await applyPresentation();
+  await hideNativeCube(app).catch(() => {});
+  const view = views.get(scope);
+  if (view && compactWorkspace !== "drawing") await app.request("ui.camera", view);
+  if (epoch !== lease) return false;
+  part = held.snapshot;
+  player.load(part.native?.motions ?? []);
+  busy = false;
+  ready(epoch);
+  // Sheets an agent made meanwhile are in the project, not in the copy held here.
+  void enqueue(async () => {
+    const seen = workspace.identity();
+    const current = part;
+    if (!current?.design) return;
+    await workspace.restore(current.design);
+    if (workspace.identity() !== seen && !(await unsyncedEdit())) await replace(current, true);
+  });
+  return true;
 }
 
 async function readPart() {
@@ -935,6 +1079,17 @@ async function checkNative(current: ScriptSnapshot) {
   }
 }
 
+function present(next: unknown) {
+  if ((next !== "narrow" && next !== "full") || next === presentation) return;
+  presentation = next;
+  if (!app) return;
+  void enqueue(async () => {
+    if (part || built.shown) await applyPresentation();
+    if (!part && built.shown) await app.request("ui.camera", views.get(scope) ?? { fit: true });
+    render();
+  });
+}
+
 // The host waits here before sending a turn so the agent reads acknowledged source.
 window.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== window.parent) return;
@@ -943,18 +1098,12 @@ window.addEventListener("message", (event: MessageEvent) => {
     event.data.studioNativeVisible === lease
   ) {
     app?.finishStartupFrames?.();
+    parked = false;
     const room = event.data.studioNativeBar;
     if (room && Object.values(room).every(Number.isFinite))
       for (const side of ["start", "end", "height"])
         document.documentElement.style.setProperty(`--bar-${side}`, `${room[side]}px`);
-    const next = event.data.studioNativePresentation;
-    if ((next === "narrow" || next === "full") && next !== presentation) {
-      presentation = next;
-      void enqueue(async () => {
-        if (part) await applyPresentation();
-        render();
-      });
-    }
+    present(event.data.studioNativePresentation);
     const shown = lease;
     void uncover().then(() => window.parent.postMessage({ studioNativeSettled: shown }, "*"));
     const wanted: unknown = event.data.studioNativeWorkspace;
@@ -1005,6 +1154,11 @@ window.addEventListener("message", (event: MessageEvent) => {
       if (part)
         await sessions.acknowledge(part, baseline, workspace.checkpoint(), workspace.identity());
       requireOwnership();
+      if (event.data?.params?.leaving === true && part) {
+        if (compactWorkspace !== "drawing")
+          views.set(scope, await app.request<Record<string, unknown>>("ui.camera"));
+        parked = true;
+      }
       window.parent.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
     } catch (e) {
       if (event.data?.params?.leaving === true && epoch === lease) {
@@ -1021,7 +1175,9 @@ const frame = () => new Promise(requestAnimationFrame);
 async function uncover() {
   if (!("covered" in document.documentElement.dataset)) return;
   await Promise.race([
-    enqueue(async () => {}).then(() => app.request("ui.inspect")),
+    (built.shown ? Promise.resolve() : enqueue(async () => {})).then(() =>
+      app.request("ui.inspect"),
+    ),
     new Promise((resolve) => setTimeout(resolve, 1000)),
   ]).catch(() => {});
   await frame();
@@ -1031,8 +1187,21 @@ async function uncover() {
   await new Promise((resolve) => setTimeout(resolve, 250));
 }
 
-/** Only in an animation frame: the canvas keeps nothing between frames. */
-function copyCanvas() {
+/** The canvas keeps nothing between frames, so it is copied in one SolidCraft has just drawn. */
+async function copyCanvas() {
+  let picture!: HTMLCanvasElement;
+  for (let tries = 0; tries < 8; tries++) {
+    // Any request has SolidCraft draw its next frame.
+    void app.request("document.revision").catch(() => {});
+    await frame();
+    picture = drawnCanvas();
+    const { width, height } = picture;
+    if (picture.getContext("2d")!.getImageData(width >> 1, height >> 1, 1, 1).data[3]) break;
+  }
+  return picture;
+}
+
+function drawnCanvas() {
   const canvas = document.getElementById("solidcraft_canvas") as HTMLCanvasElement;
   const picture = document.createElement("canvas");
   picture.width = canvas.width;
@@ -1041,15 +1210,12 @@ function copyCanvas() {
   return picture;
 }
 
-const still = () =>
-  new Promise<HTMLCanvasElement>((resolve) =>
-    requestAnimationFrame(() => {
-      const picture = copyCanvas();
-      picture.className = "still";
-      document.getElementById("solidcraft_canvas")!.after(picture);
-      resolve(picture);
-    }),
-  );
+async function still() {
+  const picture = await copyCanvas();
+  picture.className = "still";
+  document.getElementById("solidcraft_canvas")!.after(picture);
+  return picture;
+}
 
 let pictured = "";
 let viewed = "";
@@ -1078,8 +1244,9 @@ async function keepPicture() {
   const { left, top, width, height } = document
     .getElementById("solidcraft_canvas")!
     .getBoundingClientRect();
+  const picture = await copyCanvas();
   const image = await new Promise<Blob | null>((resolve) =>
-    requestAnimationFrame(() => copyCanvas().toBlob(resolve, "image/webp", 0.9)),
+    picture.toBlob(resolve, "image/webp", 0.9),
   );
   if (!image || taken !== lease) return;
   window.parent.postMessage(
@@ -1109,6 +1276,7 @@ async function replace(next: ScriptSnapshot, force: boolean) {
       await app
         .request("engine.execute", { command: "select.set", params: { items } })
         .catch(() => {});
+    await clearBuilt();
     await app.request("document.revision");
     await frame();
     await frame();
@@ -1211,7 +1379,10 @@ async function takeUpdate() {
   // Without an edit of the person's to keep, the copy worked out in the worker is quicker to show.
   const inPlace = edited || !changesModel(next.design);
   const merge = mergeNative(baseline.text, mine, next.design, inPlace);
-  if (merge.kind === "conflict") return holdUpdate(next, edit);
+  if (merge.kind === "conflict") {
+    await clearBuilt();
+    return holdUpdate(next, edit);
+  }
   try {
     if (merge.kind !== "sizes" || !(await resize(next, live, merge, mine))) {
       const fitted =
@@ -1233,8 +1404,10 @@ async function takeUpdate() {
       return;
     }
     blocked = { part: next, edit };
+    await clearBuilt();
     throw problem;
   }
+  await clearBuilt();
   settle();
   await checkNative(part);
 }
@@ -1252,9 +1425,11 @@ async function followScript() {
       sourceFiles: current.sourceFiles,
     });
     reading = answer;
+    await showBuilt(answer, current);
     next = await answer;
   } catch (problem) {
     if (!owns()) return;
+    await clearBuilt();
     behind = true;
     error = `The script didn’t build, so this is the last model that did. ${whyNotBuilt(problem)}`;
     render();
@@ -1276,12 +1451,7 @@ async function followScript() {
     render();
     if (next.design && changesModel(next.design)) {
       try {
-        const before = workspace.checkpoint();
-        const design = await workspace.restore(next.design);
-        const identity = workspace.identity();
-        workspace.resume(before);
-        if (!owns()) return;
-        await sessions.prepare(ownScope, { ...next, design }, identity);
+        await workOut(next, owns);
       } catch (e) {
         if (movedOn(e)) return;
         console.warn("[SolidCraft] The update is worked out on the page instead", e);
@@ -1309,25 +1479,48 @@ async function followScript() {
   });
 }
 
-async function openPart() {
+/** Reads and opens the part. The page takes other work while it waits. */
+async function openPart(answer = readPart()) {
   const epoch = lease;
   const ownScope = scope;
-  const next = await readPart();
-  if (epoch !== lease || ownScope !== scope) return;
-  if (!next.unchanged) {
-    busy = true;
-    render();
-    await load(next);
-    if (epoch !== lease || ownScope !== scope) return;
-    busy = false;
-    error = notice = "";
-    render();
-    (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
-  } else if (next.rebuilding) {
-    busy = true;
-    notice = "Rebuilding from script…";
-    render();
-  }
+  const owns = () => epoch === lease && ownScope === scope;
+  answer.catch(() => {});
+  await showBuilt(answer);
+  const next = await answer.catch(() => undefined);
+  if (!owns()) return;
+  if (built.shown && next && !next.unchanged && next.design && app.evaluate)
+    await workOut(next, owns).catch((e) =>
+      console.warn("[SolidCraft] The part is worked out on the page instead", e),
+    );
+  await enqueue(async () => {
+    const next = await answer;
+    if (part) return;
+    if (!next.unchanged) {
+      busy = true;
+      render();
+      const picture = built.shown ? await still() : undefined;
+      try {
+        await load(next);
+        if (!owns()) return;
+        await clearBuilt();
+        busy = false;
+        error = notice = "";
+        render();
+        if (picture) {
+          await app.request("document.revision");
+          await frame();
+          await frame();
+        }
+      } finally {
+        picture?.remove();
+      }
+      (window.__solidcraftLoad ??= {}).interactive ??= performance.now();
+    } else if (next.rebuilding && !built.shown) {
+      busy = true;
+      notice = "Rebuilding from script…";
+      render();
+    }
+  });
 }
 
 async function followModel() {
@@ -1366,14 +1559,26 @@ async function followModel() {
 }
 
 async function poll() {
+  polling = undefined;
   if (part && !busy) {
     await enqueue(followModel);
     if (part && !busy) await followScript();
-  } else await enqueue(openPart);
+  } else await openPart();
   // A part that would not open is asked again, so one the agent then fixes comes up by itself.
-  const dragging = incoming && hand.pressed;
-  setTimeout(poll, dragging ? 100 : part || !error ? 650 : 5000);
+  const soon = (incoming && hand.pressed) || (behind && !error && !waiting) || (!part && !error);
+  polling = setTimeout(poll, soon ? 150 : part || !error ? 650 : 5000);
 }
+/** An empty document shows its origin; a part's own hides it. */
+async function hideOrigin() {
+  await app.request("engine.execute", {
+    command: "browser.visibility",
+    params: { folder: "origin", visible: false },
+  });
+  const { revision } = await app.request<Revision>("document.revision");
+  await app.request("document.saved", { revision });
+}
+
+let polling: ReturnType<typeof setTimeout> | undefined;
 
 async function boot() {
   document.documentElement.dataset.covered = "";
@@ -1389,7 +1594,9 @@ async function boot() {
   agentWorking = Boolean(context["studio/working"]);
   lease = context["studio/nativeLease"];
   scope = context["studio/nativeScope"] ?? "";
+  present(context["studio/nativePresentation"]);
   bridge.onContext((next) => {
+    present(next["studio/nativePresentation"]);
     const previousFont = ribbonFont;
     theme(next);
     const queueing = next["studio/canAddContext"] === true;
@@ -1430,6 +1637,7 @@ async function boot() {
     render();
     void enqueue(async () => {
       part = undefined;
+      arriving = false;
       opening.reset();
       parameterReconciliation = undefined;
       failedNativeRevision = undefined;
@@ -1441,34 +1649,29 @@ async function boot() {
       busy = true;
       error = notice = "";
       render();
-      if (sessions) {
-        const next = await readPart();
-        if (!next.unchanged) {
-          await load(next);
-          busy = false;
-          render();
-        }
-      }
+      await clearBuilt();
+      if (!sessions || (await comeBack())) return;
+      await sessions.giveUpRoom();
+      if (polling === undefined) return;
+      clearTimeout(polling);
+      void poll();
     });
   });
   const timing = (window.__solidcraftLoad ??= {});
   timing.prepareStart = performance.now();
-  const [runtime, initial] = await Promise.all([
-    start(bridge),
-    bridge
-      .call<State>("editor_state", {})
-      .catch((e) => {
-        if (context["studio/nativeLease"] !== lease)
-          return { unchanged: true as const, rebuilding: true };
-        console.warn("[SolidCraft] The part is not open yet", e);
-        return { unchanged: true as const };
-      })
-      .then((state) => {
-        timing.prepareEnd = performance.now();
-        return state;
-      }),
-  ]);
-  app = runtime;
+  const initial = bridge
+    .call<State>("editor_state", {})
+    .catch((e) => {
+      if (context["studio/nativeLease"] !== lease)
+        return { unchanged: true as const, rebuilding: true };
+      console.warn("[SolidCraft] The part is not open yet", e);
+      return { unchanged: true as const };
+    })
+    .then((state) => {
+      timing.prepareEnd = performance.now();
+      return state;
+    });
+  app = await start(bridge);
   if (app.toolbarIcon) {
     // Older installed runtimes have no way to suppress their own ribbon.
     // Keep the native controls available without adding a second toolbar.
@@ -1485,36 +1688,29 @@ async function boot() {
         // Each new document starts with SolidCraft's own cube over Studio's.
         if (params?.command === "file.new" || method.endsWith(".import"))
           await hideNativeCube(app).catch(() => {});
+        if (params?.command === "file.new") await hideOrigin().catch(() => {});
         return answer;
       },
     },
-    3,
+    undefined,
     persistentSnapshots(() => lease),
     app.evaluate,
   );
-  if (!initial.unchanged && context["studio/nativeLease"] === lease) {
-    await enqueue(async () => {
-      await load(initial);
-      busy = false;
-      notice = "";
-      render();
-      timing.interactive = performance.now();
-    });
-  }
   // SolidCraft fits on import. Fit again when the Studio side panel takes or releases space.
   const canvas = document.getElementById("solidcraft_canvas")!;
   let fit: number;
   new ResizeObserver(() => {
     clearTimeout(fit);
     fit = window.setTimeout(() => {
-      if (part && !busy)
+      if ((part && !busy) || built.shown)
         void enqueue(async () => {
-          if (window.__solidcraftLoad?.nativeSessionHit) return;
+          if (parked || views.has(scope)) return;
           modelNeedsFit = compactWorkspace === "drawing";
           await app.request("ui.camera", { fit: true });
         });
     }, 120);
   }).observe(canvas);
+  if (context["studio/nativeLease"] === lease && !part) await openPart(initial);
   await poll();
 }
 

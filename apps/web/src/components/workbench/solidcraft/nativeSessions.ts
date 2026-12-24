@@ -34,15 +34,17 @@ export function sameSourceFiles(left: Record<string, string>, right: Record<stri
   return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
 }
 
-/** One iframe/runtime version owns at most three hydrated sessions. No pointers survive reload. */
+/** One iframe/runtime version owns a few hydrated sessions. No pointers survive reload. */
 export class NativeSessions<S extends NativeSessionSnapshot, W> {
   private entries = new Map<string, Entry<S, W>>();
   private active: string | undefined;
   private prepared: { key: string; snapshot: EvaluatedSnapshot } | undefined;
+  /** An empty document opened ahead for the part that is on its way. */
+  private blank: { id: string; previous: string } | undefined;
   persistentHits = 0;
   constructor(
     private port: NativeSessionPort,
-    private limit = 3,
+    private limit = 5,
     private persistent?: PersistentSnapshots,
     /** Works a design out without holding the window up. */
     private evaluate?: (design: {
@@ -74,6 +76,49 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       command: "document.activate",
       params: { document_id: id },
     });
+  }
+  private async newTab(name?: string) {
+    const { document_id: previous } = await this.port.request<{ document_id: string }>(
+      "document.revision",
+    );
+    await this.port.request("engine.execute", {
+      command: "file.new",
+      params: { new_tab: true, ...(name ? { name } : {}) },
+    });
+    const { document_id: id } = await this.port.request<{ document_id: string }>(
+      "document.revision",
+    );
+    return { id, previous };
+  }
+  /** Leaves the last part's document for an empty one, which `load` then fills. */
+  async makeRoom(name?: string) {
+    if (this.blank) return;
+    if (this.entries.size) this.blank = await this.newTab(name);
+    // Nothing is held yet, so the document SolidCraft started with is the room.
+    else await this.port.request("engine.execute", { command: "file.new", params: { name } });
+  }
+  /** Gives up the room made for a part that is no longer wanted. */
+  async giveUpRoom() {
+    const room = this.blank;
+    this.blank = undefined;
+    if (room) await this.close(room.id, room.previous).catch(() => {});
+  }
+  /** Shows a held part again as it was left. Its source is for the caller to check afterwards. */
+  async resume(scope: string) {
+    const found = [...this.entries].reverse().find(([, entry]) => entry.scope === scope);
+    if (!found) return;
+    const [key, entry] = found;
+    await this.giveUpRoom();
+    await this.activate(entry.baseline.document_id);
+    const now = await this.port.request<{ document_id: string; revision: number }>(
+      "document.revision",
+    );
+    this.active = key;
+    if (now.document_id !== entry.baseline.document_id || now.revision !== entry.baseline.revision)
+      return;
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry;
   }
   private async close(id: string, returnTo?: string, discard = false) {
     await this.activate(id);
@@ -146,7 +191,10 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
     assertCurrent();
     const key = this.key(scope, snapshot);
     const cached = this.entries.get(key);
-    const previous = await this.port.request<{ document_id: string }>("document.revision");
+    const room = this.blank;
+    const previous = room
+      ? { document_id: room.previous }
+      : await this.port.request<{ document_id: string }>("document.revision");
     assertCurrent();
     if (
       !force &&
@@ -154,6 +202,7 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
       sameSourceFiles(snapshot.sourceFiles, cached.snapshot.sourceFiles) &&
       cached.workspaceKey === workspaceKey
     ) {
+      await this.giveUpRoom();
       await this.activate(cached.baseline.document_id);
       assertCurrent();
       const revision = await this.port.request<{ document_id: string; revision: number }>(
@@ -175,21 +224,15 @@ export class NativeSessions<S extends NativeSessionSnapshot, W> {
     if (!cached && this.entries.size >= this.limit) {
       const victim = [...this.entries.entries()].find(([entryKey]) => entryKey !== this.active);
       if (!victim) throw new Error("No acknowledged background document can be evicted.");
-      await this.close(victim[1].baseline.document_id, previous.document_id);
+      await this.close(victim[1].baseline.document_id, room?.id ?? previous.document_id);
       this.entries.delete(victim[0]);
       assertCurrent();
     }
-    let opened: string | undefined;
+    let opened: string | undefined = room?.id;
+    this.blank = undefined;
     try {
       // Import replaces its current tab. Give it a blank tab so the previous evaluated session survives.
-      if (this.entries.size) {
-        await this.port.request("engine.execute", {
-          command: "file.new",
-          params: { new_tab: true },
-        });
-        opened = (await this.port.request<{ document_id: string }>("document.revision"))
-          .document_id;
-      }
+      if (this.entries.size && !room) opened = (await this.newTab()).id;
       assertCurrent();
       let imported: { errors: number } | undefined;
       let kept = false;

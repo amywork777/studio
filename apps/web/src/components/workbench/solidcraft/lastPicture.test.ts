@@ -11,11 +11,18 @@ const picture = {
 
 it("never takes another project's part of the same name for this one", () => {
   const environmentId = EnvironmentId.make("one");
-  const target = { environmentId, threadId: ThreadId.make("chat"), file: "parts/a.step" };
+  const target = {
+    environmentId,
+    threadId: ThreadId.make("chat"),
+    file: "parts/a.step",
+    arguments: {},
+  };
   expect(pictureKey(target, "/x")).not.toBe(pictureKey(target, "/y"));
   expect(pictureKey(target, undefined)).toBe("one\nchat\nparts/a.step");
   expect(pictureKey({ ...target, threadId: null }, undefined)).toBeNull();
-  expect(pictureKey({ environmentId, threadId: null }, "/x")).toBeNull();
+  expect(pictureKey({ environmentId, threadId: null, arguments: {} }, "/x")).toBeNull();
+  const opened = { environmentId, threadId: null, arguments: { source: "parts/a.step" } };
+  expect(pictureKey(opened, "/x")).toBe(pictureKey(target, "/x"));
 });
 
 it.each([

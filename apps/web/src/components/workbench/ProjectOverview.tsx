@@ -80,6 +80,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { deliverablesPlan, exportCounts } from "./deliverables";
 import { ProjectExportMenu } from "./ProjectExportMenu";
 import { useDeliverables } from "./useDeliverables";
+import { useReadAhead } from "./solidcraft/useReadAhead";
 import { useProjectModels } from "./useFolderModels";
 import { projectChats } from "./workspaceTitle";
 import { waitingChats } from "./allChats";
@@ -633,6 +634,7 @@ export function ProjectOverview(props: {
   const { folded, toggle } = useFoldedModules(props.folders[0] ?? "");
   const partCount = byFolder.reduce((total, folder) => total + folder.parts.length, 0);
   const engineering = useEngineeringInterface();
+  useReadAhead(props.threadRef, engineering ? versioned : []);
   const chatsRef = useRef<HTMLDivElement>(null);
   const issuesPanel = (
     <OpenIssues

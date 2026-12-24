@@ -14,6 +14,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import importlib.util
 from zipfile import ZipFile
 
@@ -521,6 +522,38 @@ def runtime_resource(uri):
     return {"contents": [{"uri": uri, "blob": base64.b64encode(data).decode(), "mimeType": "application/octet-stream"}]}
 
 
+_WARMING = None
+
+
+def _warm():
+    """What the first part would otherwise wait for: the CAD library, SolidCraft's own check and the runtime's identity."""
+    started = time.perf_counter()
+    try:
+        import build123d  # noqa: F401
+        from cad.edit import service, tracer  # noqa: F401
+        from cad.engine import ids  # noqa: F401
+        for name in ("studio_solidcraft_native", "studio_solidcraft_built", "studio_solidcraft_changes"):
+            local_module(name)
+        _design_key(None, None, None, None, cli())
+    except Exception as error:  # The part that needs it says what is wrong.
+        print(f"SolidCraft could not get ready ahead: {error}", file=sys.stderr)
+    _timing("warm", started)
+
+
+def warm():
+    """Only for the editor's page: an agent's own copy of this server may never open a part."""
+    global _WARMING
+    if _WARMING is None:
+        _WARMING = threading.Thread(target=_warm, daemon=True)
+        _WARMING.start()
+
+
+def warmed():
+    # Tracing a script evicts modules, so no part is read while they are still loading.
+    if _WARMING is not None:
+        _WARMING.join()
+
+
 @lru_cache(maxsize=1)
 def check_runs():
     # Kept apart from `local_module`, which loads its helpers again after a trace: the runs would be lost.
@@ -553,6 +586,7 @@ def answer(method, params):
                           tool("check_state", {"run": {"type": "string"}}), tool("check_stop", {"run": {"type": "string"}}),
                           tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL, WORKSPACE_TOOL, SHOW_TOOL]}
     if method == "resources/read" and params["uri"] == URI:
+        warm()
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")
         return {"contents": [{"uri": URI, "mimeType": MIME, "text": html, "_meta": RESOURCE_META}]}
     if method == "resources/read":
@@ -562,6 +596,7 @@ def answer(method, params):
         args = params.get("arguments", {})
         if name == "script_editor":
             return {"content": [], "structuredContent": {"script": True}}
+        warmed()
         if name == "part_design":
             data = run(args["values"], document=args["document"], labels=args["labels"], trace=args["trace"])
         elif name == "part_native_change":

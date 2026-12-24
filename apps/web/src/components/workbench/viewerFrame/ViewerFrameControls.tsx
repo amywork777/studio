@@ -35,6 +35,7 @@ export function ViewerFrameControls({
   openPart,
   target,
   folder,
+  reopen,
 }: {
   box: RefObject<HTMLDivElement | null>;
   frame: RefObject<HTMLIFrameElement | null>;
@@ -43,8 +44,9 @@ export function ViewerFrameControls({
   openPart: ((path: string) => void) | undefined;
   target: PluginViewTarget;
   folder: string | undefined;
+  reopen: () => void;
 }) {
-  const canRun = useCheckRun(frame, target, folder, part);
+  const canRun = useCheckRun(frame, target, folder, part, reopen);
   const [drawn, setDrawn] = useState(false);
   const [width, setWidth] = useState(0);
   const mode = useEditorMode((state) => state.mode);

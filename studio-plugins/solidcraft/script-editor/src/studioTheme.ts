@@ -7,7 +7,13 @@ function lightness(hex: string) {
   return (54 * (rgb >> 16) + 183 * ((rgb >> 8) & 255) + 19 * (rgb & 255)) / 256;
 }
 
-export function studioNativeTheme(context: HostContext) {
+/** Studio's Preview: a part with no colour of its own near white, on a pale backdrop. */
+const picture = {
+  light: { viewport_top: "#dee6e9", viewport_bottom: "#e4ecef", body: "#eef0f2" },
+  dark: { viewport_top: "#2b2e31", viewport_bottom: "#1d1f21", body: "#d5d8db" },
+};
+
+export function studioNativeTheme(context: HostContext, asPicture = false) {
   const base: "dark" | "light" = context.theme === "light" ? "light" : "dark";
   const vars = context.styles?.variables;
   const color = (token: string, light: string, dark: string, darkMinimum = 24) => {
@@ -82,6 +88,7 @@ export function studioNativeTheme(context: HostContext) {
       nav_tip_ink: text,
       nav_tip_key_border: border,
       ...studioViewport(base),
+      ...(asPicture ? picture[base] : {}),
     },
     radii: {
       radius_lg: corner,

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect } from "react";
 import { useEnvironment } from "~/state/environments";
 import { pluginEnvironment } from "~/state/plugins";
@@ -7,11 +7,7 @@ import { TEXT_TO_CAD } from "../library/skillAvailability";
 import { prewarmNativeHost } from "./nativeHostStore";
 
 /** Initialize the real iframe/kernel on connection, before a thread or part tab exists. */
-export function useNativeRuntimePrewarm(
-  environmentId: EnvironmentId,
-  threadId: ThreadId | null,
-  enabled: boolean,
-) {
+export function useNativeRuntimePrewarm(environmentId: EnvironmentId, enabled: boolean) {
   const phase = useEnvironment(environmentId)?.connection.phase;
   const plugins = useEnvironmentQuery(pluginEnvironment.list({ environmentId, input: {} })).data
     ?.plugins;
@@ -21,7 +17,7 @@ export function useNativeRuntimePrewarm(
     if (!enabled || !available || (phase !== undefined && phase !== "connected")) return;
     prewarmNativeHost({
       environmentId,
-      threadId,
+      threadId: null,
       pluginId: TEXT_TO_CAD,
       server: "solidcraft",
       tool: "script_editor",
@@ -29,5 +25,5 @@ export function useNativeRuntimePrewarm(
       resourceUri: "ui://studio/solidcraft",
       arguments: {},
     });
-  }, [available, enabled, environmentId, phase, threadId]);
+  }, [available, enabled, environmentId, phase]);
 }

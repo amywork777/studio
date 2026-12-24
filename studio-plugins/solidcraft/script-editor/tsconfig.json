@@ -9,6 +9,7 @@
     "paths": {
       "react": ["../../../apps/web/node_modules/@types/react"],
       "react/*": ["../../../apps/web/node_modules/@types/react/*"],
+      "react-dom": ["../../../apps/web/node_modules/@types/react-dom"],
       "react-dom/*": ["../../../apps/web/node_modules/@types/react-dom/*"],
       "lucide-react": ["../../../apps/web/node_modules/lucide-react"],
       "three": ["../../../text-to-cad/node_modules/@types/three"]

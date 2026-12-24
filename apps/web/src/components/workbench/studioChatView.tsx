@@ -190,7 +190,7 @@ export function useStudioChatView(input: {
     composerRef,
     rightPanelOpen,
   } = input;
-  useNativeRuntimePrewarm(environmentId, activeThread?.id ?? null, engineeringSurfaces);
+  useNativeRuntimePrewarm(environmentId, engineeringSurfaces);
   const [handEditNotes, setHandEditNotes] = useState<{
     readonly threadKey: string | null;
     readonly notes: ReadonlyArray<string>;

@@ -261,3 +261,28 @@ it("replaces a deserialized snapshot with evaluation errors using the source des
   expect(kernel.imports).toBe(2);
   expect(cache.persistentHits).toBe(0);
 });
+it("shows a held part again as it was left, giving up the room made for another", async () => {
+  const { kernel, cache } = setup();
+  const a = await cache.load("a", source("a"), workspace, "w", () => true);
+  await cache.load("b", source("b"), workspace, "w", () => true);
+  await cache.makeRoom();
+  expect(kernel.docs.size).toBe(3);
+  expect((await cache.resume("a"))?.baseline).toBe(a.baseline);
+  expect(kernel.active).toBe(a.baseline.document_id);
+  expect(kernel.docs.size).toBe(2);
+  expect(await cache.resume("c")).toBeUndefined();
+});
+it("never resumes a document that changed after it was last read", async () => {
+  const { kernel, cache } = setup();
+  await cache.load("a", source("a"), workspace, "w", () => true);
+  kernel.docs.get(kernel.active)!.revision++;
+  expect(await cache.resume("a")).toBeUndefined();
+});
+it("fills the room made ahead and leaves the last part held", async () => {
+  const { kernel, cache } = setup(2);
+  const a = await cache.load("a", source("a"), workspace, "w", () => true);
+  await cache.makeRoom();
+  await cache.load("b", source("b"), workspace, "w", () => true);
+  expect([...kernel.docs.keys()]).toContain(a.baseline.document_id);
+  expect(kernel.docs.size).toBe(2);
+});

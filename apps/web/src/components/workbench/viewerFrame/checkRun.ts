@@ -5,6 +5,7 @@ import { pluginEnvironment } from "~/state/plugins";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { PluginViewTarget } from "../../plugins/PluginViewFrame";
 import { modelsChanged } from "../useFolderModels";
+import { checksChanged } from "../useProjectChecks";
 
 const kinds = { study: "Solving", job: "Recalculating" };
 
@@ -37,6 +38,8 @@ export function useCheckRun(
   target: PluginViewTarget,
   folder: string | undefined,
   part: string | null,
+  /** Opens the view again on what the run wrote: updated in place, a result loses colours. */
+  reopen: () => void,
 ): boolean {
   const request = useStableCallback(
     useAtomCommand(pluginEnvironment.request, { reportFailure: false }),
@@ -49,7 +52,7 @@ export function useCheckRun(
       const reply = await request({
         environmentId: target.environmentId,
         input: {
-          threadId: target.threadId,
+          threadId: null,
           pluginId: target.pluginId,
           server: "solidcraft",
           method: "tools/call",
@@ -100,7 +103,8 @@ export function useCheckRun(
         run.current = null;
         if (now.error) return say({ running: false, text: now.error, failed: true });
         modelsChanged();
-        say({ running: false, text: `Done in ${now.seconds} s` });
+        checksChanged(target.environmentId);
+        reopen();
       }
     } catch (error) {
       run.current = null;

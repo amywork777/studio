@@ -1,5 +1,6 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
+import { readPartMesh, type ReadService } from "./partMesh";
 import { nativeDelta, type NativeBindings } from "./projection";
 import { withScriptSolids } from "./solidText";
 import { sourceParameters } from "./sourceParameters";
@@ -72,6 +73,7 @@ export interface PartPort {
     token?: string;
     unchanged?: boolean;
   }>;
+  read?: ReadService;
   note: (text: string) => void;
   built: () => void;
   exports?: (document: string, files: Record<string, string>) => Promise<void>;
@@ -139,7 +141,7 @@ function snapshot(
     name: trace.name,
     path: trace.document,
     /** The script as the project names it, for a person or an agent to read. */
-    file: Object.keys(trace.files).find((file) => trace.script?.endsWith(`/${file}`)) ?? trace.name,
+    file: scriptFile(trace),
     sourceFiles: trace.files,
     units: trace.units,
     timeline,
@@ -153,6 +155,10 @@ function snapshot(
 }
 
 export type ScriptSnapshot = ReturnType<typeof snapshot>;
+
+function scriptFile(trace: Trace) {
+  return Object.keys(trace.files).find((file) => trace.script?.endsWith(`/${file}`)) ?? trace.name;
+}
 
 // A frame owns one projection. Only Text2CAD ever writes the project, using the hashes read with the value.
 export class ScriptPart {
@@ -212,6 +218,8 @@ export class ScriptPart {
         name === "editor_selection" ? "part_native_selection" : "part_source_selection",
         { ...args, document: this.shown.document, trace: this.shown },
       );
+    // Asked for while the design is being worked out, which is what it stands in for.
+    if (name === "editor_mesh") return (await this.mesh(args)) ?? { none: true };
     if (this.loading) {
       if (name === "editor_state") return { unchanged: true, rebuilding: this.rebuilding };
       throw new Error("The part is updating. Try again.");
@@ -284,6 +292,20 @@ export class ScriptPart {
     } finally {
       this.loading = false;
     }
+  }
+
+  /** The built part's mesh, once the script it was built from is the one last read. */
+  private async mesh({ sourceFiles, after }: Record<string, unknown>) {
+    const { files, document } = this.trace;
+    if (!this.port.read || this.rebuilding) return null;
+    if (sourceFiles && sameSourceFiles(sourceFiles as Record<string, string>, files)) return null;
+    const mesh = await readPartMesh(
+      this.port.read,
+      document,
+      typeof after === "string" ? after : undefined,
+    );
+    if (!mesh || this.rebuilding || this.trace.files !== files) return null;
+    return { ...mesh, name: this.trace.name, file: scriptFile(this.trace) };
   }
 
   private async nativeChange(args: Record<string, unknown>) {

@@ -6,7 +6,12 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { reportPluginViewCall } from "../../plugins/pluginViewCalls";
 import type { PluginViewTarget } from "../../plugins/PluginViewFrame";
 import { TEXT_TO_CAD } from "../library/skillAvailability";
-import { cadHttpArguments, readTunnelJson } from "../partContext";
+import {
+  cadHttpArguments,
+  cadRangeArguments,
+  readTunnelJson,
+  readTunnelRange,
+} from "../partContext";
 import { modelsChanged } from "../useFolderModels";
 import { notePartDocument } from "../partTabs";
 import { sameFile } from "../sameFile";
@@ -70,7 +75,9 @@ export function useScriptPart(
       const reply = await request({
         environmentId,
         input: {
-          threadId,
+          // SolidCraft's service reads a part by its document, whichever chat it is open in. One of
+          // them for the app is ready before a part is; one for each chat would start cold.
+          threadId: host === "solidcraft" ? null : threadId,
           pluginId,
           server: host,
           method: "tools/call",
@@ -83,6 +90,8 @@ export function useScriptPart(
     const port: PartPort = {
       post: async (url, body) =>
         readTunnelJson(await call(server, "cad_http", cadHttpArguments(url, body))),
+      read: async (url, from) =>
+        readTunnelRange(await call(server, "cad_http", cadRangeArguments(url, from))),
       solid: async (name, args) => {
         const reply = (await call("solidcraft", name, args)) as {
           isError?: boolean;

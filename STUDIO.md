@@ -929,7 +929,9 @@ as they were.
   `libocct_capi.dylib` and its matching OCCT libraries in `lib/` beside it.
   Record the SolidCraft commit in `revision` beside the CLI. The editor's own look (Studio's font,
   the Browser's colour and blur, the menu icons) is the `studio-look` branch of
-  `amywork777/solidcraft`, which adds only that to `occt-naming-fix`. Check it out beside Studio and
+  `amywork777/solidcraft`. It adds that to `occt-naming-fix`, and three calls Studio makes: one
+  draws a part from the CAD service's mesh while its design is worked out, one says where each
+  part of an assembly stands, and one takes the assembly apart the way Studio does. Check it out beside Studio and
   run `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-studio-look` with the Rust target
   `wasm32-unknown-unknown` and the wasm-bindgen CLI version in SolidCraft's Cargo.lock
   (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts

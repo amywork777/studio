@@ -112,14 +112,14 @@ export function NativeRuntimeHost() {
     return () => setNativeHostFlush(undefined);
   }, []);
   const lease = state.lease;
-  const shown =
-    state.ready === state.epoch &&
+  const placed =
     !!lease &&
     lease.props.front !== false &&
     lease.element.isConnected &&
     !!bounds?.width &&
     !!bounds?.height &&
     getComputedStyle(lease.element).visibility !== "hidden";
+  const shown = placed && state.ready === state.epoch;
   const shownFile = lease?.props.scriptPart?.script ?? lease?.props.contextTarget?.file;
   const expanded = shown && presentation === "full";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the controls drawn over the iframe's own bar so its pills stay clear of them
@@ -199,11 +199,12 @@ export function NativeRuntimeHost() {
         flexDirection: "column",
         position: "fixed",
         zIndex: expanded ? 100 : 20,
-        inset: shown && presentation === "full" ? 0 : undefined,
-        left: shown && presentation === "narrow" ? bounds!.left : 0,
-        top: shown && presentation === "narrow" ? bounds!.top : 0,
-        width: shown ? (presentation === "full" ? undefined : bounds!.width) : 640,
-        height: shown ? (presentation === "full" ? undefined : bounds!.height) : 480,
+        // In its place before it is shown, so a part is framed once, for the size it is seen at.
+        inset: placed && presentation === "full" ? 0 : undefined,
+        left: placed && presentation === "narrow" ? bounds!.left : 0,
+        top: placed && presentation === "narrow" ? bounds!.top : 0,
+        width: placed ? (presentation === "full" ? undefined : bounds!.width) : 640,
+        height: placed ? (presentation === "full" ? undefined : bounds!.height) : 480,
         // Exactly zero makes Chromium throttle cross-origin frame work to 1 Hz, including
         // native import/activation. Below display precision keeps it running without a flash.
         opacity: shown ? 1 : 0.001,
@@ -248,6 +249,7 @@ export function NativeRuntimeHost() {
         target={state.target}
         nativeEditor
         nativeLease={state.epoch}
+        nativePresentation={placed ? presentation : undefined}
         contextTarget={source}
         front={shown}
         onUnavailable={(reason) => reportNativeFailure("runtime", reason)}

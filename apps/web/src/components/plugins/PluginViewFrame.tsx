@@ -147,6 +147,8 @@ export interface PluginViewFrameProps {
   readonly scriptPart?: ScriptPart | undefined;
   readonly nativeEditor?: boolean;
   readonly nativeLease?: number;
+  /** How SolidCraft is laid out, once it has its place on the page. */
+  readonly nativePresentation?: "narrow" | "full" | undefined;
   /** The native editor itself did not open. */
   readonly onUnavailable?: (reason: string) => void;
   readonly contextTarget?: PluginViewTarget | undefined;
@@ -459,6 +461,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
         "studio/canAddContext":
           current.props.front !== false && current.props.onAddContext !== undefined,
         "studio/nativeLease": current.props.nativeLease,
+        "studio/nativePresentation": current.props.nativePresentation,
         "studio/nativeScope": JSON.stringify([
           (current.props.contextTarget ?? current.props.target).environmentId,
           (current.props.contextTarget ?? current.props.target).threadId,
@@ -750,6 +753,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     working,
     viewerControls,
     props.nativeLease,
+    props.nativePresentation,
     props.front,
   ]);
 
@@ -842,6 +846,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
               openPart={props.onOpenFile}
               target={target}
               folder={props.projectFolder}
+              reopen={reload}
             />
           )}
         </div>

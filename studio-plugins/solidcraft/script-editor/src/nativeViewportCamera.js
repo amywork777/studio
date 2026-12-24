@@ -44,7 +44,10 @@ const position = (event) => [event.clientX, event.clientY];
 const passed = new WeakSet();
 
 /** The person's hand on the page. */
-export const hand = { pressed: false };
+export const hand = {
+  pressed: false,
+  /** A click picks something of the document's. */ picks: true,
+};
 let mounted;
 // Listened for before SolidCraft starts and notes every press for itself: it would take one that
 // turns the view for a press held still, and open Select Other.
@@ -310,7 +313,7 @@ export function mountNativeViewportCamera(app, canvas, onCamera) {
     if (gesture.pointers.size) return;
     const held = gesture;
     gesture = undefined;
-    if (click && !held.moved && canUse(event)) {
+    if (click && hand.picks && !held.moved && canUse(event)) {
       // Deliver normal selection and context clicks to egui. Only a drag belongs to Studio.
       const synthetic = (type, source) =>
         new PointerEvent(type, {

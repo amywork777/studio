@@ -223,6 +223,25 @@ describe("SolidCraft script projection", () => {
       return expect(reading).resolves.toMatchObject({ design: "design-102" });
     });
   });
+  it("offers the built part's mesh only when it is of the script last read", async () => {
+    const f = fixture();
+    const structure = {
+      version: "v1",
+      prototypes: [{ key: "a" }],
+      instances: [{ prototype: 0, matrix: Array.from({ length: 16 }, () => 0) }],
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(structure));
+    f.port.read = async () => ({ bytes, total: bytes.length });
+    const part = (await ScriptPart.open("/demo/plate.py", f.port))!;
+    expect(await part.call("editor_mesh", {})).toMatchObject({ version: "v1" });
+    expect(await part.call("editor_mesh", { sourceFiles: { "plate.py": "80" } })).toEqual({
+      none: true,
+    });
+    f.external(90);
+    f.staleBuild();
+    await part.call("editor_state", {});
+    expect(await part.call("editor_mesh", {})).toEqual({ none: true });
+  });
   it("rejects stale values and reloads a script edit without attributing it to the human", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;

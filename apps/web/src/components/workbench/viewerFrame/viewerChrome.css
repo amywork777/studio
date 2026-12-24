@@ -955,6 +955,10 @@
   border-radius: 10px;
   transform: translateX(-50%);
 }
+/* Above a strength check's colour scale, which is what the message is about. */
+body:has([data-fea-field]) #studio-notice {
+  bottom: 104px;
+}
 :is(#studio-busy, #studio-notice)[hidden] {
   display: none;
 }
