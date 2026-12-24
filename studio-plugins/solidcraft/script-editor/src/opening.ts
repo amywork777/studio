@@ -32,3 +32,11 @@ export function whyNotBuilt(problem: unknown) {
   const at = line && /File ".*?([^/\\"]+)", line (\d+)/.exec(line);
   return at ? `${at[1]}, line ${at[2]}: ${reason}` : reason;
 }
+
+/** What stands above a model the script has moved past: the script's own fault only where it is one. */
+export function behindNote(problem: unknown) {
+  const why = whyNotBuilt(problem);
+  return /CAD service did not answer|server is not running|could not reach/i.test(why)
+    ? "Studio’s CAD service isn’t answering, so this is the last model it built."
+    : `The script didn’t build, so this is the last model that did. ${why}`;
+}

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { openingWatch, Unopenable, whyNotBuilt } from "./opening";
+import { behindNote, openingWatch, Unopenable, whyNotBuilt } from "./opening";
 
 it("gives up on a part only when SolidCraft refuses it twice or Studio stays silent", () => {
   const watch = openingWatch();
@@ -23,4 +23,14 @@ SyntaxError: '(' was never closed
 `;
   expect(whyNotBuilt(new Error(trail))).toBe("plate.py, line 5: SyntaxError: '(' was never closed");
   expect(whyNotBuilt(new Error("plate.py: the build failed"))).toBe("plate.py: the build failed");
+});
+
+it("blames the script only for what the script did", () => {
+  expect(behindNote(new Error("plate.py: the build failed"))).toBe(
+    "The script didn’t build, so this is the last model that did. plate.py: the build failed",
+  );
+  for (const silent of ["The CAD service did not answer.", "the cad server is not running: run it"])
+    expect(behindNote(new Error(silent))).toBe(
+      "Studio’s CAD service isn’t answering, so this is the last model it built.",
+    );
 });

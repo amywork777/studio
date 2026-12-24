@@ -88,8 +88,9 @@ export class ScriptProblem extends Error {}
 const route = "/api/v1/local/edit/";
 async function edit(port: PartPort, action: string, body: Record<string, unknown>) {
   const result = (await port.post(route + action, body)) as Trace | null;
-  if (!result?.ok)
-    throw new Error(result?.error || "Could not read this size. Check the part script.");
+  if (!result) throw new Error("The CAD service did not answer.");
+  if (!result.ok)
+    throw new Error(result.error || "Could not read this size. Check the part script.");
   return result;
 }
 

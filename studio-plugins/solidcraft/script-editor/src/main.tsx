@@ -23,7 +23,7 @@ import {
   sameModel,
   scriptBaseline,
 } from "../../../../apps/web/src/components/workbench/solidcraft/mergeNative";
-import { openingWatch, Unopenable, whyNotBuilt } from "./opening";
+import { behindNote, openingWatch, Unopenable } from "./opening";
 import { Workspace } from "./workspace";
 import { RibbonTypeface } from "./RibbonTypeface";
 import {
@@ -1688,7 +1688,7 @@ async function followScript() {
     if (!owns()) return;
     await clearBuilt();
     behind = true;
-    error = `The script didn’t build, so this is the last model that did. ${whyNotBuilt(problem)}`;
+    error = behindNote(problem);
     render();
     return;
   }
