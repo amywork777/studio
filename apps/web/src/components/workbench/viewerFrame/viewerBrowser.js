@@ -259,7 +259,7 @@
     const rows = folders.map(({ id, label, on }) =>
       row(
         1,
-        "tree",
+        "folder",
         label,
         () => (on ? flip("studioFolderShut") : open(id)),
         on ? folderShut : true,

@@ -203,10 +203,13 @@
 :is(.studio-tool, .studio-tool-menu button):is(:hover, [aria-pressed="true"]) {
   background: var(--studio-raised, var(--muted));
 }
+details:has(> .studio-tool-menu) {
+  position: relative;
+}
 .studio-tool-menu {
   position: absolute;
   top: 100%;
-  right: 6px;
+  left: 0;
   min-width: max-content;
   padding: 3px;
   background: var(--card);
