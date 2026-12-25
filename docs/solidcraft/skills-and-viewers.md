@@ -36,6 +36,8 @@ Before changing this, know that the editor frame is shared and prewarmed: per-ta
 
 ## Skill × workspace
 
+The agent has text-to-cad's skills and Studio's job skills. The five workspace skills (`surfacing`, `weldments`, `plastic`, `forms`, `sheet-metal-part`), the notes on SolidCraft in `engineering-drawing` and `render`, and the tools `create_native_drawing`, `create_workspace_part` and `show_workspace` are added only with `STUDIO_SOLIDCRAFT=1`.
+
 This is an output-routing inventory. **Native** means the skill can produce an artifact the listed workspace opens as native data, within supported history. **Source** means the workspace can work with the supported source part or assembly, while the skill’s report, media, or manufacturing output stays in its own viewer. **Separate** means the skill’s output stays in Studio’s existing viewer, files, or chat. Workspaces absent from a row have no direct semantic mapping. Geometry shown in another workspace does not establish that its feature or document type round-trips there.
 
 Columns are **Design**, **Assemble**, **Motion**, **Drawing**, **Render**, **Surfacing**, **Sheet Metal**, **Weldments**, **Plastic**, and **Forms**. N = Native, S = Source, and — = no direct mapping. Skills with the same routing share a row.

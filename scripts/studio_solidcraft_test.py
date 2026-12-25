@@ -50,6 +50,29 @@ class EditorRuntime(unittest.TestCase):
             listed = (scripts / shipped).read_text()
             self.assertEqual([name for name in sorted(helpers) if f"{name}.py" not in listed], [], shipped)
 
+    def test_agent_skills_are_text_to_cads_until_solidcraft_is_turned_on(self):
+        import studio_cad_plugin
+        own = {path.parent.name for path in Path(editor.__file__).parents[1].glob("studio-workspace-skills/*/SKILL.md")}
+        self.assertTrue(own)
+        for turned_on in ("", "1"):
+            with self.subTest(turned_on=turned_on), tempfile.TemporaryDirectory() as folder, \
+                    patch.dict(os.environ, {"STUDIO_SOLIDCRAFT": turned_on}), \
+                    patch.object(studio_cad_plugin.subprocess, "run"):
+                checkout, plugin = Path(folder) / "checkout", Path(folder) / "plugin"
+                for name in ("cad", "render"):
+                    (checkout / "skills" / name).mkdir(parents=True)
+                    (checkout / "skills" / name / "SKILL.md").write_text("Theirs.\n")
+                (checkout / ".codex-plugin").mkdir()
+                (checkout / ".codex-plugin" / "plugin.json").write_text('{"name": "text-to-cad"}')
+                studio_cad_plugin.lay_out(checkout, plugin, "1", "python3")
+                skills = {path.parent.name: path.read_text() for path in plugin.glob("skills/*/SKILL.md")}
+                self.assertEqual(set(skills), {"cad", "render"} | (own if turned_on else set()))
+                self.assertEqual(skills["render"] == "Theirs.\n", not turned_on)
+                config = json.loads((plugin / "codex.mcp.json").read_text())["mcpServers"]["solidcraft"]
+                self.assertEqual(config["env"].get("STUDIO_SOLIDCRAFT", ""), turned_on)
+                shown = [each for each in editor.answer("tools/list", {})["tools"] if "_meta" not in each]
+                self.assertEqual(len(shown), 3 if turned_on else 0)
+
     def test_helpers_reload_after_tracer_evicts_module_registry(self):
         import sys
         first = editor.local_module('studio_solidcraft_changes')

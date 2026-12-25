@@ -1,4 +1,4 @@
-// What the other files here build with: elements, SolidCraft's icons and its menus, and the way in
+// What the other files here build with: elements, Studio's icons and SolidCraft's menus, and the way in
 // to the viewer's own tools, which the viewer keeps in its React props rather than on the page.
 (() => {
   const frame = window.studioFrame;

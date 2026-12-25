@@ -1,6 +1,5 @@
 import css from "./viewerChrome.css?raw";
 import icons from "./viewerIcons.js?raw";
-import studioIcons from "./viewerStudioIcons.js?raw";
 import parts from "./viewerParts.js?raw";
 import browser from "./viewerBrowser.js?raw";
 import view from "./viewerView.js?raw";
@@ -15,7 +14,7 @@ const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('
  * outside, on the regions it marks. `file` names what is open, which its mode comes from.
  */
 export function withViewerFrame(html: string, file: string | undefined): string {
-  const scripts = [icons, studioIcons, parts, browser, view, search, chrome]
+  const scripts = [icons, parts, browser, view, search, chrome]
     .map((script) => `<script data-file="${attribute(file ?? "")}">${script}</script>`)
     .join("");
   return html.replace(

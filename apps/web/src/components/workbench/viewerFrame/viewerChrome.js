@@ -341,7 +341,7 @@
   });
   // The folder beside the viewer's own rows is a picture, so it takes its colours here.
   function drawFolder() {
-    const art = icon("tree").firstElementChild;
+    const art = icon("folder").firstElementChild;
     const probe = make("i", { className: "studio-icon" }, art);
     document.body?.append(probe);
     for (const path of art.children) {

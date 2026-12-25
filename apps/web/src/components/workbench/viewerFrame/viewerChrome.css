@@ -22,8 +22,8 @@
   width: 100%;
   height: 100%;
 }
-/* SolidCraft's artwork is drawn in its own colours; its toolbar gives them the theme's
-   (`studioNativeTheme`), light and dark. */
+/* Studio's icons (`viewerIcons.js`) are drawn in fixed colours; these are the theme's, light and
+   dark, as SolidCraft's toolbar has them (`studioNativeTheme`). */
 .studio-icon svg {
   --line: var(--ring);
   --lit: #e2e8ef;
@@ -62,10 +62,16 @@
 .studio-icon [fill="#8e9faf"] {
   fill: var(--deep);
 }
+.studio-icon [stroke="#e2e8ef"] {
+  stroke: var(--lit);
+}
+.studio-icon [stroke="#b8c3cf"] {
+  stroke: var(--side);
+}
 .studio-icon [stroke="#8e9faf"] {
   stroke: var(--deep);
 }
-/* Studio's own: a panel with lines on it, and its quieter lines. */
+/* A panel with lines on it, and its quieter lines. */
 .studio-icon [fill="#eef2f6"] {
   fill: var(--paper);
 }

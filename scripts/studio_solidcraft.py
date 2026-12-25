@@ -610,6 +610,11 @@ WORKSPACE_TOOL = {
 }
 
 
+def agent_tools():
+    """The tools an agent sees, once SolidCraft is turned on (`studio_cad_plugin.solidcraft_skills`)."""
+    return [DRAWING_TOOL, WORKSPACE_TOOL, SHOW_TOOL] if os.environ.get("STUDIO_SOLIDCRAFT") == "1" else []
+
+
 def tool(name, properties, **ui):
     return {"name": name, "description": "Studio part editor", "_meta": {"ui": {"visibility": ["app"], **ui}},
             "inputSchema": {"type": "object", "properties": properties, "required": list(properties)}}
@@ -700,7 +705,7 @@ def answer(method, params):
                           tool("part_workspace_save", {"document": {"type": "string"}, "files": {"type": "object"}, "revision": {}, "workspace": {"type": "object"}}),
                           tool("check_start", {name: {"type": "string"} for name in ("kind", "project", "result", "part")}),
                           tool("check_state", {"run": {"type": "string"}}), tool("check_stop", {"run": {"type": "string"}}),
-                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), DRAWING_TOOL, WORKSPACE_TOOL, SHOW_TOOL]}
+                          tool("part_dimension", {**sizes, "change": {"type": "object"}}), *agent_tools()]}
     if method == "resources/read" and params["uri"] == URI:
         warm()
         html = Path(__file__).with_name("editor.html").read_text(encoding="utf-8")

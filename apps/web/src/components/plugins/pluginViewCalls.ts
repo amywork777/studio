@@ -7,7 +7,7 @@ export interface PluginViewCall {
   readonly pluginId: string;
   readonly server: string;
   readonly name: string;
-  /** False for a kept view behind the selected tab. */
+  /** False when the polling view is behind another tab. */
   readonly front?: boolean | undefined;
   readonly arguments: Record<string, unknown> | undefined;
   readonly result: unknown;

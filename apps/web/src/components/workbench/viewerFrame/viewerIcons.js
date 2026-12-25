@@ -1,60 +1,233 @@
-// SolidCraft's own icons (crates/look/icons/design/svg, revision 93aed07f0f), so a tool looks the same in
-// Studio's viewer and in SolidCraft. Copyright (c) 2026 SolidCraft contributors. The
-// artwork is under SolidCraft's Brand Licence (LICENSE-BRAND), not its code's MIT OR Apache-2.0. Drawn on a 64 grid; `viewerChrome.css` gives them the
-// theme's colours, as SolidCraft's toolbar does.
+// Studio's icons, all drawn for Studio: a 64 grid, one outline weight with a heavier accent, round
+// corners and one palette (`viewerChrome.css` gives them the theme's colours).
 (() => {
+  const round = 'stroke-linejoin="round" stroke-linecap="round"';
+  const path = (d, fill, stroke, width, more = round) =>
+    `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}" ${more}/>`;
+  const dark = "#34465b";
+  const blue = "#236ead";
+  const [paper, lit, side, deep] = ["#eef2f6", "#e2e8ef", "#b8c3cf", "#8e9faf"];
+  /** An outlined shape, a line of its outline, the accent, an arrow's head, a pin, and a plain line. */
+  const shape = (d, fill) => path(d, fill, dark, 2.55);
+  const line = (d) => path(d, "none", dark, 2.55);
+  const accent = (d, width = 4.25) => path(d, "none", blue, width);
+  const head = (d) => path(d, blue, blue, 2);
+  const pin = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${blue}"/>`;
+  const disc = (x, y, r, fill) =>
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${dark}" stroke-width="2.55"/>`;
+  const bare = (d, width = 5) => path(d, "none", "currentColor", width);
+  const solid = (d) => `<path d="${d}" fill="currentColor"/>`;
+  const lens = `<circle cx="28" cy="28" r="19" fill="none" stroke="currentColor" stroke-width="5"/>${bare("M42 42L56 56")}`;
+  const pane = bare(
+    "M12 11L52 11Q57 11 57 16L57 48Q57 53 52 53L12 53Q7 53 7 48L7 16Q7 11 12 11Z",
+    4,
+  );
+
   window.studioFrame = {};
   window.studioFrame.art = {
-    tree: '<path d="M5 17Q5 12 10 12L24 12L30 18L54 18Q59 18 59 23L59 50Q59 55 54 55L10 55Q5 55 5 50Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 31Q5 26 10 26L54 26Q59 26 59 31L59 50Q59 55 54 55L10 55Q5 55 5 50Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
-    more: '<circle cx="12" cy="16" r="4" fill="#236ead"/><path d="M23 16L54 16" fill="none" stroke="#8e9faf" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="32" r="4" fill="#236ead"/><path d="M23 32L54 32" fill="none" stroke="#8e9faf" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="48" r="4" fill="#236ead"/><path d="M23 48L54 48" fill="none" stroke="#8e9faf" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>',
-    file: '<path d="M24.82 27.86L39.18 36.14L39.18 52.71L24.82 44.43Z" fill="#328bd3"/><path d="M53.53 27.86L39.18 36.14L39.18 52.71L53.53 44.43Z" fill="#236ead"/><path d="M39.18 19.57L53.53 27.86L39.18 36.14L24.82 27.86Z" fill="#b9ddf8"/><path d="M39.18 19.57L53.53 27.86L53.53 44.43L39.18 52.71L24.82 44.43L24.82 27.86Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M24.82 27.86L39.18 36.14L53.53 27.86" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M39.18 36.14L39.18 52.71" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M24.82 11.29L39.18 19.57L39.18 36.14L24.82 27.86Z" fill="#b8c3cf"/><path d="M53.53 11.29L39.18 19.57L39.18 36.14L53.53 27.86Z" fill="#8e9faf"/><path d="M39.18 3L53.53 11.29L39.18 19.57L24.82 11.29Z" fill="#e2e8ef"/><path d="M39.18 3L53.53 11.29L53.53 27.86L39.18 36.14L24.82 27.86L24.82 11.29Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M24.82 11.29L39.18 19.57L53.53 11.29" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M39.18 19.57L39.18 36.14" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M10.47 36.14L24.82 44.43L24.82 61L10.47 52.71Z" fill="#b8c3cf"/><path d="M39.18 36.14L24.82 44.43L24.82 61L39.18 52.71Z" fill="#8e9faf"/><path d="M24.82 27.86L39.18 36.14L24.82 44.43L10.47 36.14Z" fill="#e2e8ef"/><path d="M24.82 27.86L39.18 36.14L39.18 52.71L24.82 61L10.47 52.71L10.47 36.14Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M10.47 36.14L24.82 44.43L39.18 36.14" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M24.82 44.43L24.82 61" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+    // One thing branching into two.
+    tree:
+      path("M17 21L17 51L33 51M17 32L33 32", "none", "#8e9fb0", 2.55) +
+      shape("M7 6L31 6L31 21L7 21Z", side) +
+      shape("M33 25L57 25L57 39L33 39Z", paper) +
+      shape("M33 44L57 44L57 58L33 58Z", paper) +
+      accent("M14 13.5L24 13.5"),
+    // A folder with a label.
+    folder:
+      shape("M7 50L7 15Q7 11 11 11L24 11L30 18L53 18Q57 18 57 22L57 50Z", side) +
+      shape("M7 27L57 27L57 49Q57 53 53 53L11 53Q7 53 7 49Z", lit) +
+      accent("M16 41L30 41"),
+    // Three tools and room for another.
+    more:
+      shape("M8 8L28 8L28 28L8 28Z", side) +
+      shape("M36 8L56 8L56 28L36 28Z", lit) +
+      shape("M8 36L28 36L28 56L8 56Z", lit) +
+      accent("M46 37L46 55M37 46L55 46"),
+    // A block with a hole in it.
+    file:
+      shape("M8 20L32 32L32 58L8 46Z", side) +
+      shape("M56 20L32 32L32 58L56 46Z", deep) +
+      shape("M32 8L56 20L32 32L8 20Z", lit) +
+      `<ellipse cx="32" cy="20" rx="9" ry="4.5" fill="${blue}"/>`,
+    // A width called out over a block.
     measure:
-      '<path d="M9 43.63L45 7.63L58 20.63L22 56.63Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 41.63L21 47.63" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M24 32.63L28 36.63" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M33 23.63L39 29.63" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M42 14.63L46 18.63" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M6 40.63L42 4.63" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="0.1 5.1"/>',
-    play: '<circle cx="32" cy="32" r="24" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M26.5 20L44 32L26.5 44Z" fill="#ffffff" stroke="#ffffff" stroke-width="6.8" stroke-linejoin="round" stroke-linecap="round"/><path d="M26.5 20L44 32L26.5 44Z" fill="#328bd3" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+      shape("M9 37L55 37L55 56L9 56Z", side) +
+      line("M9 30L9 8M55 30L55 8") +
+      accent("M22 18L42 18") +
+      head("M23 11.5L23 24.5L13 18Z") +
+      head("M41 11.5L41 24.5L51 18Z"),
+    play: disc(32, 32, 25, paper) + head("M26 20.5L45 32L26 43.5Z"),
+    // An eye.
     preview:
-      '<path d="M10.16 30.74L24.12 38.8L24.12 54.92L10.16 46.86Z" fill="#b8c3cf"/><path d="M38.08 30.74L24.12 38.8L24.12 54.92L38.08 46.86Z" fill="#8e9faf"/><path d="M24.12 22.68L38.08 30.74L24.12 38.8L10.16 30.74Z" fill="#e2e8ef"/><path d="M24.12 22.68L38.08 30.74L38.08 46.86L24.12 54.92L10.16 46.86L10.16 30.74Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M10.16 30.74L24.12 38.8L38.08 30.74" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M24.12 38.8L24.12 54.92" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M45.12 7.8Q46.32 16.6 55.12 17.8Q46.32 19 45.12 27.8Q43.92 19 35.12 17.8Q43.92 16.6 45.12 7.8Z" fill="#236ead"/>',
+      shape("M5 32Q18 12 32 12T59 32Q46 52 32 52T5 32Z", paper) +
+      pin(32, 32, 11) +
+      '<circle cx="36" cy="28" r="3.4" fill="#ffffff"/>',
+    // x =
     params:
-      '<path d="M5.23 55.4C10.18 60.35 16.13 58.37 17.61 49.45L23.06 13.77C24.55 4.86 30.5 3.86 34.96 8.82" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M13.15 23.68L27.03 23.68" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M35.95 25.67C29.01 28.64 25.05 35.58 25.05 41.52C25.05 49.45 30 55.4 35.95 57.38" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M47.84 25.67C54.78 28.64 58.74 35.58 58.74 41.52C58.74 49.45 53.79 55.4 47.84 57.38" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M35.95 37.56L46.85 48.46M46.85 37.56L35.95 48.46" fill="none" stroke="#236ead" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>',
+      shape("M11 11L53 11Q58 11 58 16L58 48Q58 53 53 53L11 53Q6 53 6 48L6 16Q6 11 11 11Z", paper) +
+      accent("M15 24L30 40M30 24L15 40") +
+      path("M38 27.5L50 27.5M38 37L50 37", "none", dark, 4.25),
+    // A ball in its socket.
     joints:
-      '<path d="M25.9 14.39L38.1 21.44L38.1 35.52L25.9 28.48Z" fill="#328bd3"/><path d="M50.3 14.39L38.1 21.44L38.1 35.52L50.3 28.48Z" fill="#236ead"/><path d="M38.1 7.35L50.3 14.39L38.1 21.44L25.9 14.39Z" fill="#b9ddf8"/><path d="M38.1 7.35L50.3 14.39L50.3 28.48L38.1 35.52L25.9 28.48L25.9 14.39Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M25.9 14.39L38.1 21.44L50.3 14.39" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M38.1 21.44L38.1 35.52" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M13.7 35.52L25.9 42.56L25.9 56.65L13.7 49.61Z" fill="#b8c3cf"/><path d="M38.1 35.52L25.9 42.56L25.9 56.65L38.1 49.61Z" fill="#8e9faf"/><path d="M25.9 28.48L38.1 35.52L25.9 42.56L13.7 35.52Z" fill="#e2e8ef"/><path d="M25.9 28.48L38.1 35.52L38.1 49.61L25.9 56.65L13.7 49.61L13.7 35.52Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M13.7 35.52L25.9 42.56L38.1 35.52" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M25.9 42.56L25.9 56.65" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M25.9 28.48L38.1 35.52" fill="none" stroke="#ffffff" stroke-width="7.3" stroke-linejoin="round" stroke-linecap="round"/><path d="M25.9 28.48L38.1 35.52" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>',
+      path("M32 32L48 11", "none", dark, 13) +
+      path("M32 32L48 11", "none", lit, 7.9) +
+      shape("M9 33L19 33Q20 46 32 46T45 33L55 33Q54 57 32 57T9 33Z", side) +
+      disc(32, 32, 10.5, lit) +
+      pin(32, 32, 3.6),
+    // Bars of stock.
     material:
-      '<path d="M16 58A16 3.6 0 1 0 48 58A16 3.6 0 1 0 16 58Z" fill="#b8c3cf"/><path d="M8 31A24 24 0 1 0 56 31A24 24 0 1 0 8 31Z" fill="#328bd3"/><path d="M8 31A24 24 0 1 0 56 31A24 24 0 1 0 8 31Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><circle cx="23" cy="22" r="6" fill="#b9ddf8"/>',
+      shape("M5 55L10 36L25 36L30 55Z", side) +
+      shape("M34 55L39 36L54 36L59 55Z", side) +
+      shape("M19.5 30L24.5 11L39.5 11L44.5 30Z", blue),
+    // Round again to an answer.
     again:
-      '<path d="M14.78 23.97A19 19 0 0 1 49.22 23.97" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M51.5 28.86L43.17 22.82L52.23 18.59Z" fill="#236ead"/><path d="M49.22 40.03A19 19 0 0 1 14.78 40.03" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M12.5 35.14L20.83 41.18L11.77 45.41Z" fill="#236ead"/>',
+      accent("M52.6 37.6A21 21 0 1 1 45.5 17.9") +
+      head("M50.6 11.8L54.5 25.2L40.4 24Z") +
+      line("M25 30L39 30M25 38L39 38"),
+    // A pointer over a picked area.
     select:
-      '<path d="M18 7L18 50L28.5 40.5L35.5 56L43 52.5L36 37.5L50 37.5Z" fill="currentColor" stroke="currentColor" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
-    draw: '<path d="M10.08 53.92L23.52 50.38L53.92 19.98L44.02 10.08L13.62 40.48Z" fill="#328bd3"/><path d="M18.57 45.43L48.97 15.03L44.02 10.08L13.62 40.48Z" fill="#b9ddf8"/><path d="M10.08 53.92L23.52 50.38L13.62 40.48Z" fill="#b8c3cf"/><path d="M10.08 53.92L15.67 52.44L11.56 48.33Z" fill="#34465b"/><path d="M47.56 26.34L53.92 19.98L44.02 10.08L37.66 16.44Z" fill="#8e9faf"/><path d="M10.08 53.92L23.52 50.38L53.92 19.98L44.02 10.08L13.62 40.48Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M23.52 50.38L13.62 40.48" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M47.56 26.34L37.66 16.44" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
-    clip: '<path d="M32 59.12L56.25 45.12L56.25 19.12L32 33.12Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M7.75 19.12L32 33.12L56.25 19.12L32 5.12Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M7.75 45.12L32 59.12L32 33.12L7.75 19.12ZM26.11 42.72L26.08 42L25.99 41.25L25.84 40.47L25.64 39.69L25.37 38.9L25.06 38.11L24.69 37.34L24.28 36.57L23.83 35.84L23.34 35.13L22.81 34.47L22.26 33.85L21.68 33.28L21.09 32.76L20.49 32.31L19.87 31.92L19.26 31.6L18.66 31.36L18.06 31.18L17.49 31.09L16.93 31.07L16.41 31.13L15.92 31.27L15.47 31.48L15.05 31.77L14.69 32.13L14.38 32.55L14.11 33.04L13.91 33.59L13.76 34.18L13.67 34.83L13.64 35.52L13.67 36.24L13.76 36.99L13.91 37.77L14.11 38.55L14.38 39.34L14.69 40.13L15.05 40.9L15.47 41.67L15.92 42.4L16.41 43.11L16.93 43.77L17.49 44.39L18.06 44.96L18.66 45.48L19.26 45.93L19.87 46.32L20.49 46.64L21.09 46.88L21.68 47.05L22.26 47.15L22.81 47.17L23.34 47.11L23.83 46.97L24.28 46.76L24.69 46.47L25.06 46.11L25.37 45.69L25.64 45.2L25.84 44.65L25.99 44.06L26.08 43.41L26.11 42.72Z" fill="#b9ddf8" fill-rule="evenodd"/><defs><clipPath id="section-cut"><path d="M7.75 45.12L32 59.12L32 33.12L7.75 19.12ZM26.11 42.72L26.08 42L25.99 41.25L25.84 40.47L25.64 39.69L25.37 38.9L25.06 38.11L24.69 37.34L24.28 36.57L23.83 35.84L23.34 35.13L22.81 34.47L22.26 33.85L21.68 33.28L21.09 32.76L20.49 32.31L19.87 31.92L19.26 31.6L18.66 31.36L18.06 31.18L17.49 31.09L16.93 31.07L16.41 31.13L15.92 31.27L15.47 31.48L15.05 31.77L14.69 32.13L14.38 32.55L14.11 33.04L13.91 33.59L13.76 34.18L13.67 34.83L13.64 35.52L13.67 36.24L13.76 36.99L13.91 37.77L14.11 38.55L14.38 39.34L14.69 40.13L15.05 40.9L15.47 41.67L15.92 42.4L16.41 43.11L16.93 43.77L17.49 44.39L18.06 44.96L18.66 45.48L19.26 45.93L19.87 46.32L20.49 46.64L21.09 46.88L21.68 47.05L22.26 47.15L22.81 47.17L23.34 47.11L23.83 46.97L24.28 46.76L24.69 46.47L25.06 46.11L25.37 45.69L25.64 45.2L25.84 44.65L25.99 44.06L26.08 43.41L26.11 42.72Z" fill="none" fill-rule="evenodd" clip-rule="evenodd"/></clipPath></defs><g clip-path="url(#section-cut)"><path d="M12.95 48.12L-9.57 9.12" fill="none" stroke="#328bd3" stroke-width="1.53" stroke-linejoin="round" stroke-linecap="round"/><path d="M20.74 52.62L-1.78 13.62" fill="none" stroke="#328bd3" stroke-width="1.53" stroke-linejoin="round" stroke-linecap="round"/><path d="M28.53 57.12L6.02 18.12" fill="none" stroke="#328bd3" stroke-width="1.53" stroke-linejoin="round" stroke-linecap="round"/><path d="M36.33 61.62L13.81 22.62" fill="none" stroke="#328bd3" stroke-width="1.53" stroke-linejoin="round" stroke-linecap="round"/><path d="M44.12 66.12L21.61 27.12" fill="none" stroke="#328bd3" stroke-width="1.53" stroke-linejoin="round" stroke-linecap="round"/><path d="M51.92 70.62L29.4 31.62" fill="none" stroke="#328bd3" stroke-width="1.53" stroke-linejoin="round" stroke-linecap="round"/></g><path d="M7.75 45.12L32 59.12L32 33.12L7.75 19.12ZM26.11 42.72L26.08 42L25.99 41.25L25.84 40.47L25.64 39.69L25.37 38.9L25.06 38.11L24.69 37.34L24.28 36.57L23.83 35.84L23.34 35.13L22.81 34.47L22.26 33.85L21.68 33.28L21.09 32.76L20.49 32.31L19.87 31.92L19.26 31.6L18.66 31.36L18.06 31.18L17.49 31.09L16.93 31.07L16.41 31.13L15.92 31.27L15.47 31.48L15.05 31.77L14.69 32.13L14.38 32.55L14.11 33.04L13.91 33.59L13.76 34.18L13.67 34.83L13.64 35.52L13.67 36.24L13.76 36.99L13.91 37.77L14.11 38.55L14.38 39.34L14.69 40.13L15.05 40.9L15.47 41.67L15.92 42.4L16.41 43.11L16.93 43.77L17.49 44.39L18.06 44.96L18.66 45.48L19.26 45.93L19.87 46.32L20.49 46.64L21.09 46.88L21.68 47.05L22.26 47.15L22.81 47.17L23.34 47.11L23.83 46.97L24.28 46.76L24.69 46.47L25.06 46.11L25.37 45.69L25.64 45.2L25.84 44.65L25.99 44.06L26.08 43.41L26.11 42.72Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round" fill-rule="evenodd"/>',
+      path(
+        "M7 7L43 7L43 39L7 39Z",
+        "none",
+        blue,
+        2.55,
+        'stroke-linecap="round" stroke-dasharray="4.5 5.5"',
+      ) + shape("M24 20L24 55L32.5 47.5L38.5 59.5L45.5 56L39.5 44.5L51 43.5Z", paper),
+    // A pencil and its line.
+    draw:
+      shape("M20 32L43 9Q46 6 49 9L53 13Q56 16 53 19L30 42Z", lit) +
+      shape("M20 32L15.5 46.5L30 42Z", side) +
+      line("M38 14L48 24") +
+      accent("M8 56Q17 49 26 55T44 55L54 55"),
+    // A block cut open, its cut face hatched.
+    clip:
+      shape("M8 23L22 9L56 9L42 23Z", lit) +
+      shape("M42 23L56 9L56 42L42 56Z", deep) +
+      shape("M8 23L42 23L42 56L8 56Z", paper) +
+      accent("M13 38L23 28M13 51L36 28M27 51L37 41", 2.55),
     dots: '<circle cx="13" cy="32" r="5" fill="currentColor"/><circle cx="32" cy="32" r="5" fill="currentColor"/><circle cx="51" cy="32" r="5" fill="currentColor"/>',
+    // Round a ball.
     orbit:
-      '<path d="M49 18.37A22 22 0 1 0 50 45.37" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M54 7.37L56 25.37L39 20.37Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="32" cy="32.37" r="4" fill="currentColor"/>',
-    pan: '<path d="M32 5L42 18L36 18L36 28L46 28L46 22L59 32L46 42L46 36L36 36L36 46L42 46L32 59L22 46L28 46L28 36L18 36L18 42L5 32L18 22L18 28L28 28L28 18L22 18Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>',
-    zoom: '<path d="M38.5 38.5L52 52" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="27" cy="27" r="15" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>',
-    fit: '<path d="M10 24L10 10L24 10M40 10L54 10L54 24M54 40L54 54L40 54M24 54L10 54L10 40" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M26 24L38 24A2 2 0 0 1 40 26L40 38A2 2 0 0 1 38 40L26 40A2 2 0 0 1 24 38L24 26A2 2 0 0 1 26 24Z" fill="currentColor"/>',
+      disc(32, 32, 13, side) +
+      accent("M20 22.4Q6 27 6 33Q6 43 32 43Q47 43 53.5 38.5") +
+      head("M49.5 32.5L59.5 32.5L57 43Z"),
+    // Every way across.
+    pan:
+      accent("M32 17L32 47M17 32L47 32") +
+      head("M25.5 16L38.5 16L32 6Z") +
+      head("M25.5 48L38.5 48L32 58Z") +
+      head("M16 25.5L16 38.5L6 32Z") +
+      head("M48 25.5L48 38.5L58 32Z"),
+    zoom: lens,
+    // The part filling its corners.
+    fit:
+      accent("M7 19L7 7L19 7M45 7L57 7L57 19M57 45L57 57L45 57M19 57L7 57L7 45") +
+      shape("M20 20L44 20L44 44L20 44Z", side),
+    // An eye square on to a face.
     lookat:
-      '<defs><mask id="look-at-rear" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128"><path d="M-34 -32.5L94 -32.5L94 95.5L-34 95.5Z" fill="white"/><path d="M23 31.5L37 22.5L37 40.5Z" fill="black" stroke="black" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><path d="M37 31.5L56 31.5" fill="none" stroke="black" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/></mask></defs><path d="M11 12.5L36 12.5A3 3 0 0 1 39 15.5L39 48.5A3 3 0 0 1 36 51.5L11 51.5A3 3 0 0 1 8 48.5L8 15.5A3 3 0 0 1 11 12.5Z" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round" mask="url(#look-at-rear)"/><path d="M37 31.5L56 31.5" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M23 31.5L37 22.5L37 40.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>',
-    home: '<defs><mask id="home3-door" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128"><path d="M-32 -33.5L96 -33.5L96 94.5L-32 94.5Z" fill="white"/><path d="M30.5 35.5L33.5 35.5A4 4 0 0 1 37.5 39.5L37.5 53.5A4 4 0 0 1 33.5 57.5L30.5 57.5A4 4 0 0 1 26.5 53.5L26.5 39.5A4 4 0 0 1 30.5 35.5Z" fill="black"/></mask></defs><path d="M13 29.5L32 13.5L51 29.5L51 46Q51 50.5 46.5 50.5L17.5 50.5Q13 50.5 13 46Z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" mask="url(#home3-door)"/>',
+      shape("M44 12L58 19L58 52L44 45Z", side) +
+      shape("M4 32Q15 20 26 32Q15 44 4 32Z", paper) +
+      pin(15, 32, 4) +
+      accent("M31 32L38 32") +
+      head("M36 26.5L36 37.5L43 32Z"),
+    home:
+      shape("M13 27L32 11L51 27L51 56L13 56Z", lit) +
+      shape("M26 56L26 40L38 40L38 56Z", side) +
+      accent("M6 32L32 9.5L58 32"),
+    // One face and one edge of a block.
     select_faces_edges:
-      '<path d="M32 6 L55 19 L32 32 L9 19Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 6 L55 19 L55 45 L32 58 L9 45 L9 19Z" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 32L9 19M32 32L55 19M32 32L32 58" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="32" cy="32" r="6.4" fill="#ffffff"/><circle cx="32" cy="32" r="4.2" fill="currentColor"/>',
+      shape("M8 20L32 32L32 58L8 46Z", paper) +
+      shape("M56 20L32 32L32 58L56 46Z", paper) +
+      shape("M32 8L56 20L32 32L8 20Z", blue) +
+      accent("M32 32L32 58"),
+    // A shaded cylinder, and its lines alone.
     style:
-      '<path d="M32 6L55 19L55 45L32 58L9 45L9 19Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 31L32 50M15 22L32 31L49 22" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>',
+      shape("M11 17L11 47Q11 57 32 57T53 47L53 17Z", side) +
+      `<path d="M37 24L37 55.5Q52 54 52 47L52 18.5Q50 23 37 24Z" fill="${deep}"/>` +
+      line("M11 17L11 47Q11 57 32 57T53 47L53 17") +
+      `<ellipse cx="32" cy="17" rx="21" ry="9" fill="${lit}" stroke="${dark}" stroke-width="2.55"/>`,
     style_wireframe:
-      '<path d="M32 6 L55 19 L55 45 L32 58 L9 45 L9 19Z" fill="none" stroke="currentColor" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 32L32 6M32 32L55 19M32 32L55 45M32 32L32 58M32 32L9 45M32 32L9 19" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>',
-    chevron:
-      '<path d="M16 24L32 40L48 24" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>',
-    chevron_right:
-      '<path d="M24 16L40 32L24 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>',
-    close:
-      '<path d="M19 19L45 45M45 19L19 45" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>',
-    panel_float:
-      '<path d="M10 9L54 9Q59 9 59 14L59 50Q59 55 54 55L10 55Q5 55 5 50L5 14Q5 9 10 9ZM22 18L42 18Q45 18 45 21L45 43Q45 46 42 46L22 46Q19 46 19 43L19 21Q19 18 22 18Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linecap="round" stroke-linejoin="round"/>',
-    panel_dock_left:
-      '<path d="M10 9L54 9Q59 9 59 14L59 50Q59 55 54 55L10 55Q5 55 5 50L5 14Q5 9 10 9ZM16 18L27 18Q30 18 30 21L30 43Q30 46 27 46L16 46Q13 46 13 43L13 21Q13 18 16 18Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M35 32L44 26L44 38Z" fill="currentColor"/>',
-    panel_dock_right:
-      '<path d="M10 9L54 9Q59 9 59 14L59 50Q59 55 54 55L10 55Q5 55 5 50L5 14Q5 9 10 9ZM37 18L48 18Q51 18 51 21L51 43Q51 46 48 46L37 46Q34 46 34 43L34 21Q34 18 37 18Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 32L20 26L20 38Z" fill="currentColor"/>',
+      path(
+        "M11 47Q11 38 32 38T53 47",
+        "none",
+        "#8e9fb0",
+        2.55,
+        'stroke-linecap="round" stroke-dasharray="4 5"',
+      ) +
+      line("M11 17L11 47Q11 57 32 57T53 47L53 17") +
+      `<ellipse cx="32" cy="17" rx="21" ry="9" fill="none" stroke="${blue}" stroke-width="2.55"/>`,
+    chevron: bare("M15 24L32 41L49 24"),
+    chevron_right: bare("M24 15L41 32L24 49"),
+    close: bare("M15 15L49 49M49 15L15 49"),
+    // A window, and where its panel sits.
+    panel_float: pane + solid("M26 23L46 23L46 42L26 42Z"),
+    panel_dock_left: pane + solid("M9 13L25 13L25 51L9 51Z"),
+    panel_dock_right: pane + solid("M39 13L55 13L55 51L39 51Z"),
+    // A floor running to the distance.
     perspective:
-      '<path d="M10 17L54 7L54 57L10 47Z" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M22 26L43 21L43 43L22 39Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>',
+      shape("M23 13L41 13L60 53L4 53Z", paper) +
+      accent("M29 14L23 52M35 14L41 52M18.5 23L45.5 23M12.5 35L51.5 35", 2.55),
     sliders:
-      '<path d="M10 22L54 22M10 42L54 42" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="24" cy="22" r="10.5" fill="#ffffff"/><circle cx="42" cy="42" r="10.5" fill="#ffffff"/><circle cx="24" cy="22" r="6.4" fill="currentColor"/><circle cx="42" cy="42" r="6.4" fill="currentColor"/>',
+      bare("M7 16L57 16M7 32L57 32M7 48L57 48", 4) +
+      '<circle cx="42" cy="16" r="6.5" fill="currentColor"/><circle cx="21" cy="32" r="6.5" fill="currentColor"/><circle cx="37" cy="48" r="6.5" fill="currentColor"/>',
+
+    // A part held on the ground hatch.
+    supports:
+      '<path d="M32 9L49 39L15 39Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><circle cx="32" cy="27" r="4.2" fill="#236ead"/><path d="M7 43L57 43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 46L9 56M28 46L21 56M40 46L33 56M52 46L45 56" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+    // Arrows pushing on a surface.
+    loads:
+      '<path d="M7 42L57 42L57 55L7 55Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M7 42L57 42" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M14 8L14 26M32 8L32 26M50 8L50 26" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 26L20 26L14 35Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/><path d="M26 26L38 26L32 35Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/><path d="M44 26L56 26L50 35Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/>',
+    // The meshed part, and play.
+    solve:
+      '<path d="M7 8L45 8L45 46L7 46Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M19.7 8L19.7 46M32.3 8L32.3 46M7 20.7L45 20.7M7 33.3L45 33.3M7 20.7L19.7 8M7 33.3L32.3 8M7 46L45 8M19.7 46L45 20.7" fill="none" stroke="#8e9fb0" stroke-width="2.55" stroke-linecap="round"/><path d="M7 8L45 8L45 46L7 46Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M37 31L58 44L37 57Z" fill="#ffffff" stroke="#ffffff" stroke-width="9" stroke-linejoin="round"/><path d="M37 31L58 44L37 57Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/>',
+    // Stress bands round a peak, and their scale.
+    results:
+      '<path d="M6 11L43 11L43 53L6 53Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><ellipse cx="24.5" cy="32" rx="14" ry="16" fill="#b8c3cf"/><ellipse cx="24.5" cy="32" rx="6.5" ry="8" fill="#236ead"/><path d="M6 11L43 11L43 53L6 53Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M50 11H58V25H50Z" fill="#236ead"/><path d="M50 25H58V39H50Z" fill="#b8c3cf"/><path d="M50 39H58V53H50Z" fill="#eef2f6"/><path d="M50 11L58 11L58 53L50 53Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+    // A beam bending under a load.
+    study:
+      '<path d="M6 26Q32 46 58 26L58 35Q32 55 6 35Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 5L32 20" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M25 20L39 20L32 30Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/><path d="M10 41L17 54L3 54Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M54 41L61 54L47 54Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+    // A clipboard of cuts.
+    job: '<path d="M14 11L50 11Q53 11 53 14L53 56Q53 59 50 59L14 59Q11 59 11 56L11 14Q11 11 14 11Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M23 5L41 5L41 16L23 16Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M19 27L22.5 30.5L28 24M19 42L22.5 45.5L28 39" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M34 28L45 28M34 43L45 43" fill="none" stroke="#8e9fb0" stroke-width="4.25" stroke-linecap="round"/>',
+    // An end mill.
+    tools:
+      '<path d="M24 5L40 5L40 26L24 26Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M21 26L43 26L43 58L21 58Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M22.5 37L41.5 28.5M22.5 47.5L41.5 38.5M22.5 57L41.5 48.5" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M21 26L43 26L43 58L21 58Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+    // The lines the cutter follows.
+    toolpaths:
+      '<path d="M4 5L60 5L60 59L4 59Z" fill="#eef2f6" stroke="#8e9fb0" stroke-width="2.55" stroke-linejoin="round"/><circle cx="13" cy="15" r="4.6" fill="#236ead"/><path d="M13 15L44 15Q52 15 52 23.5T44 32L20 32Q12 32 12 40.5T20 49L42 49" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M42 42L42 56L53 49Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/>',
+    // A fast lift, across and down.
+    rapids:
+      '<path d="M5 48L59 48L59 57L5 57Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M13 42L13 12L51 12L51 29" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6.5 7.5"/><path d="M44 31L58 31L51 42Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/>',
+    // Pads joined by a trace.
+    nets: '<path d="M13 14L27 14L45 32M13 50L27 50L45 32L52 32" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="14" r="7.4" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="14" r="2.6" fill="#236ead"/><circle cx="12" cy="50" r="7.4" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="50" r="2.6" fill="#236ead"/><circle cx="52" cy="32" r="7.4" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><circle cx="52" cy="32" r="2.6" fill="#236ead"/>',
+    // A stack of layers.
+    layers:
+      '<path d="M32 32L58 45L32 58L6 45Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 19L58 32L32 45L6 32Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 6L58 19L32 32L6 19Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>',
+    // A stack of sheets.
+    pages:
+      '<path d="M22 5L55 5L55 47L22 47Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M10 15L33 15L45 27L45 59L10 59Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M33 15L33 27L45 27" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M18 38L37 38M18 48L32 48" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>',
+    // One sheet.
+    page: '<path d="M13 6L37 6L51 20L51 58L13 58Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M37 6L37 20L51 20" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M21 33L43 33M21 45L36 45" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>',
+    // A chip on its legs.
+    parts:
+      '<path d="M6 20L16 20M6 32L16 32M6 44L16 44M48 20L58 20M48 32L58 32M48 44L58 44" fill="none" stroke="#34465b" stroke-width="4.25" stroke-linecap="round"/><path d="M16 9L48 9L48 55L16 55Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><circle cx="25" cy="18" r="3.6" fill="#236ead"/><path d="M26 32L38 32M26 42L38 42" fill="none" stroke="#8e9fb0" stroke-width="4.25" stroke-linecap="round"/>',
+    // Two bars on pins.
+    links:
+      '<path d="M13 47L33 17" fill="none" stroke="#34465b" stroke-width="17" stroke-linecap="round"/><path d="M13 47L33 17" fill="none" stroke="#b8c3cf" stroke-width="11.9" stroke-linecap="round"/><path d="M33 17L52 47" fill="none" stroke="#34465b" stroke-width="17" stroke-linecap="round"/><path d="M33 17L52 47" fill="none" stroke="#e2e8ef" stroke-width="11.9" stroke-linecap="round"/><circle cx="13" cy="47" r="3.6" fill="#236ead"/><circle cx="33" cy="17" r="3.6" fill="#236ead"/><circle cx="52" cy="47" r="3.6" fill="#236ead"/>',
+    // A bar turning on its pin.
+    position:
+      '<path d="M15 48L15 14" fill="none" stroke="#8e9faf" stroke-width="2.55" stroke-linecap="round" stroke-dasharray="5 5"/><path d="M15 48L51 48" fill="none" stroke="#34465b" stroke-width="17" stroke-linecap="round"/><path d="M15 48L51 48" fill="none" stroke="#e2e8ef" stroke-width="11.9" stroke-linecap="round"/><circle cx="15" cy="48" r="3.6" fill="#236ead"/><path d="M22 14Q40 16 46 28" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/><path d="M39.5 29.5L53 25.5L49.5 37Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round"/>',
+    // A screen and its sliders.
+    display:
+      '<path d="M8 7L56 7Q59 7 59 10L59 43Q59 46 56 46L8 46Q5 46 5 43L5 10Q5 7 8 7Z" fill="#eef2f6" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 46L32 56M20 57L44 57" fill="none" stroke="#34465b" stroke-width="4.25" stroke-linecap="round"/><path d="M14 19L50 19M14 34L50 34" fill="none" stroke="#8e9fb0" stroke-width="4.25" stroke-linecap="round"/><circle cx="24" cy="19" r="5.2" fill="#236ead"/><circle cx="41" cy="34" r="5.2" fill="#236ead"/>',
+    // Magnifier, plus.
+    zoom_in: lens + bare("M21 28L35 28M28 21L28 35", 4.6),
+    // Magnifier, minus.
+    zoom_out: lens + bare("M21 28L35 28", 4.6),
+    // Arrows opening.
+    expand_all:
+      '<path d="M18 22L32 8L46 22M18 42L32 56L46 42M12 32L52 32" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>',
+    // Arrows closing.
+    collapse_all:
+      '<path d="M18 7L32 21L46 7M18 57L32 43L46 57M12 32L52 32" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>',
   };
 })();
