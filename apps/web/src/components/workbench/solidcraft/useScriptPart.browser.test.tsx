@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   opened: vi.fn((): void => {}),
 }));
 vi.mock("./scriptPart", () => ({
+  designRequest: () => ({}),
   ScriptProblem: class extends Error {},
   ScriptPart: {
     open: async () => {
