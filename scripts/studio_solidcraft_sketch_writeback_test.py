@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from studio_solidcraft_sketch_writeback import insertion, proposal, source_block
 
 SOURCE = '''import build123d as bd
@@ -15,6 +17,7 @@ SKETCH = {'id': 10, 'type': 'sketch', 'name': 'Cable hole', 'plane': {'type': 'o
 EXTRUDE = {'id': 11, 'type': 'extrude', 'sketch': 10, 'operation': 'cut', 'profiles': {'type': 'all'}, 'extent': {'distance': '5', 'direction': 'positive'}}
 
 class SketchWritebackTests(unittest.TestCase):
+    @needs_solidcraft
     def test_readable_circle_cut_is_validated_before_source_replacement(self):
         import math
         from cad.edit import tracer, commands
@@ -31,6 +34,7 @@ class SketchWritebackTests(unittest.TestCase):
             self.assertEqual(script.read_text(), new)
             self.assertFalse(result['change']['build'])
 
+    @needs_solidcraft
     def test_failed_candidate_never_replaces_source(self):
         from cad.edit import tracer, commands
         with tempfile.TemporaryDirectory() as folder:
@@ -42,6 +46,7 @@ class SketchWritebackTests(unittest.TestCase):
             self.assertFalse(result['ok'])
             self.assertEqual(script.read_text(), SOURCE)
 
+    @needs_solidcraft
     def test_agent_save_during_validation_is_not_overwritten(self):
         from unittest.mock import patch
         from cad.edit import tracer, commands
@@ -62,6 +67,7 @@ class SketchWritebackTests(unittest.TestCase):
             self.assertFalse(result['ok'])
             self.assertEqual(script.read_text(), agent_source)
 
+    @needs_solidcraft
     def test_native_join_and_cut_match_source_by_symmetric_difference(self):
         import copy
         import build123d as bd
@@ -100,6 +106,7 @@ class SketchWritebackTests(unittest.TestCase):
                 self.assertLess(abs((source_shape-native_shape).volume), 1e-6)
                 self.assertLess(abs((native_shape-source_shape).volume), 1e-6)
 
+    @needs_solidcraft
     def test_face_support_follows_source_height(self):
         import math
         from cad.edit import tracer
@@ -119,6 +126,7 @@ class SketchWritebackTests(unittest.TestCase):
             self.assertAlmostEqual(shape.volume,3600+12*math.pi,places=5)
             self.assertAlmostEqual(shape.bounding_box().max.Z,12,places=5)
 
+    @needs_solidcraft
     def test_lost_face_support_refuses_instead_of_choosing_an_ordinal(self):
         from cad.edit import tracer
         with tempfile.TemporaryDirectory() as folder:
@@ -128,13 +136,14 @@ class SketchWritebackTests(unittest.TestCase):
             sketch={**SKETCH,'plane':{'type':'face','plane':{'origin':[0,0,5],'x_dir':[1,0,0],'y_dir':[0,1,0]},'at':[10,10,5]}}
             shape=tracer.STATE[str(script.resolve())]['shape']
             source=insertion(SOURCE,before,sketch,shape=shape)
-            # Two disjoint solids now have the same support orientation.
-            source=source.replace('    import build123d as native_bd','    body = body + bd.Pos(30,0,0) * bd.Box(5,5,5)\n    import build123d as native_bd',1)
+            # A second solid stands over the first, so two faces look the same way where the sketch is.
+            source=source.replace('    from cad.sketch import plane_on','    body = body + bd.Pos(10,10,30) * bd.Box(5,5,5)\n    from cad.sketch import plane_on',1)
             script.write_text(source)
             result=tracer.trace(request)
             self.assertFalse(result['ok'])
-            self.assertIn('no longer unique',str(result))
+            self.assertIn('faces look along',str(result))
 
+    @needs_solidcraft
     def test_face_proposal_resolves_source_in_a_separate_editor_worker(self):
         from cad.edit import tracer
         with tempfile.TemporaryDirectory() as folder:
@@ -154,9 +163,10 @@ class SketchWritebackTests(unittest.TestCase):
             edit = proposal(before, str(script), [sketch, extrude], {})
             result = tracer.edit({**request, 'files': before['files'], **edit})
             self.assertTrue(result['ok'], result)
-            self.assertIn('Sketch support face', script.read_text())
+            self.assertIn('plane_on(', script.read_text())
             self.assertAlmostEqual(tracer.STATE[str(script.resolve())]['shape'].bounding_box().max.Z, 8)
 
+    @needs_solidcraft
     def test_offset_expression_follows_source_dimension(self):
         from cad.edit import tracer
         with tempfile.TemporaryDirectory() as folder:
@@ -173,6 +183,7 @@ class SketchWritebackTests(unittest.TestCase):
             result=tracer.trace(request);self.assertTrue(result['ok'],result)
             self.assertAlmostEqual(tracer.STATE[str(script.resolve())]['shape'].bounding_box().max.Z,12,places=5)
 
+    @needs_solidcraft
     def test_saved_sketch_consumed_in_later_edit_is_not_duplicated(self):
         from cad.edit import tracer
         with tempfile.TemporaryDirectory() as folder:

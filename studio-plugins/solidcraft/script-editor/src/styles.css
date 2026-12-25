@@ -39,7 +39,8 @@ body {
   color: var(--text);
   font: 12px/1.4 var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
   -webkit-font-smoothing: antialiased;
-  overflow: hidden;
+  /* Clip, not hidden: focusing something under the canvas must never scroll the page sideways. */
+  overflow: clip;
 }
 button,
 input {
@@ -50,6 +51,141 @@ input {
   display: flex;
   flex-direction: column;
 }
+.workspace-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  height: var(--bar-height, 32px);
+  /* Studio draws its own controls at the ends of this bar. */
+  padding: 0 max(6px, var(--bar-end, 0px)) 0 max(6px, var(--bar-start, 0px));
+  background: var(--panel);
+  box-shadow: inset 0 -1px var(--border);
+  white-space: nowrap;
+  container-type: inline-size;
+}
+.workspace-pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 8px;
+  line-height: 16px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.workspace-pill::-webkit-details-marker {
+  display: none;
+}
+.workspace-pill svg {
+  width: 12px;
+  height: 12px;
+}
+.workspace-pill:hover {
+  background: var(--raised);
+}
+.workspace-pill[aria-pressed="true"],
+.workspace-pill[data-active] {
+  color: var(--text);
+  background: var(--raised);
+}
+.workspace-pill:disabled {
+  cursor: default;
+}
+.workspace-pill:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.workspace-menu {
+  position: absolute;
+  top: 100%;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.workspace-menu button {
+  width: 100%;
+}
+.workspace-menu button[aria-pressed="true"] {
+  background: var(--raised);
+}
+.workspace-because {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--muted);
+}
+.workspace-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+.workspace-because span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-because button {
+  color: var(--accent);
+  padding: 3px 6px;
+}
+@container (max-width: 640px) {
+  .workspace-because {
+    display: none;
+  }
+}
+.ready-chip {
+  position: absolute;
+  bottom: calc(64px + var(--history, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 2px 2px 2px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ready-chip[data-raised] {
+  bottom: calc(92px + var(--history, 0px));
+}
+.ready-chip.updating {
+  padding: 3px 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* The built part, drawn by the page until SolidCraft draws it. */
+.quick-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.quick-view[data-whole] {
+  background: linear-gradient(var(--view-top), var(--view-bottom));
+}
+.ready-chip button {
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.ready-chip button:first-of-type {
+  color: var(--accent);
+}
 .compact-tools {
   position: relative;
   z-index: 2;
@@ -57,21 +193,21 @@ input {
   flex-wrap: wrap;
   align-items: center;
   flex: none;
-  gap: 2px 4px;
+  gap: 0 4px;
   padding: 3px 6px;
   background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -1px var(--border);
 }
 .compact-tools .compact-tool {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 4px;
+  gap: 1px;
   flex-direction: column;
   font-size: 10px;
+  line-height: 13px;
   min-width: 34px;
-  min-height: 32px;
-  padding: 3px 5px;
+  padding: 2px 5px;
   border-radius: var(--radius);
   color: var(--text);
   white-space: nowrap;
@@ -92,6 +228,37 @@ input {
 .compact-tools summary:hover {
   background: var(--raised);
 }
+.compact-search {
+  gap: 4px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.compact-search .compact-icon {
+  width: 16px;
+  height: 16px;
+}
+.compact-search kbd {
+  padding: 0 3.5px;
+  margin-left: 12px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 14.5px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+@media (max-width: 639px) {
+  .compact-search :is(span, kbd) {
+    display: none;
+  }
+}
 .compact-tool-menu {
   position: absolute;
   top: 100%;
@@ -102,19 +269,6 @@ input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 3px 12px color-mix(in srgb, var(--text) 16%, transparent);
-}
-.compact-tool-menu label {
-  display: grid;
-  gap: 4px;
-  padding: 6px 8px;
-}
-.compact-tool-menu select {
-  min-width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 3px;
-  color: var(--text);
-  background: var(--bg);
 }
 .compact-tool-menu button {
   width: 100%;
@@ -160,7 +314,7 @@ canvas {
 }
 .notice {
   position: absolute;
-  bottom: 38px;
+  bottom: calc(64px + var(--history, 0px));
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
@@ -199,22 +353,591 @@ section[aria-busy="true"]::after {
   }
 }
 
-.face-ink {
+.markup,
+.markup-ink,
+[data-cad-annotation-overlay],
+[data-cad-annotation-overlay] canvas {
   position: absolute;
   inset: 0;
-  cursor: crosshair;
+}
+.markup,
+.markup-ink,
+[data-cad-annotation-overlay] canvas {
+  pointer-events: none;
+}
+[data-cad-annotation-overlay] {
+  outline: none;
+}
+[data-cad-annotation-overlay] textarea {
+  position: absolute;
+  padding: 0;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  border: 0;
+  outline: none;
 }
 
-.face-tools {
+/* The Studio viewer's tool strip (`FloatingToolBar.js`) and Draw's row, measured from it. */
+.tool-strips {
   position: absolute;
-  transform: translateX(-50%);
+  z-index: 2;
+  right: 8px;
+  left: 8px;
+  display: grid;
+  /* Centred on the whole view, as the play bar and change box are, and moved over only as far as
+     SolidCraft's tree needs. */
+  grid-template-columns: minmax(var(--tree-left), 1fr) minmax(0, auto) minmax(
+      var(--tree-right),
+      1fr
+    );
+  justify-items: center;
+  gap: 8px 0;
+  pointer-events: none;
+}
+.tool-strips > * {
+  grid-column: 2;
+}
+.tool-strip {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  height: 40px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+  pointer-events: auto;
+}
+/* The blur is on a layer of its own: on the strip it would clip the menus that open from it. */
+.tool-strip::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(8px);
+  border-radius: 9px;
+}
+.strip-tool,
+.strip-more {
+  position: relative;
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: color-mix(in srgb, var(--strong) 70%, transparent);
+  border-radius: 4px;
+}
+.strip-tool svg {
+  width: 16px;
+  height: 16px;
+}
+.strip-more {
+  width: 14px;
+}
+.strip-more svg {
+  width: 12px;
+  height: 12px;
+}
+.strip-tool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.strip-tool, .strip-more):hover,
+.strip-tool:is([aria-pressed="true"], [aria-expanded="true"]),
+.strip-split:is(:hover, [data-active], :has([aria-expanded="true"])) {
+  color: var(--strong);
+  background: var(--held);
+}
+.strip-tool:disabled:hover {
+  background: none;
+}
+.strip-tool[aria-pressed="true"] {
+  color: var(--accent);
+}
+.strip-split {
+  display: flex;
+  flex: none;
+  border-radius: 4px;
+}
+.strip-split button {
+  background: none !important;
+}
+.tool-strip [data-tip]:not(:disabled):is(:hover, :focus-visible)::after {
+  top: calc(100% + 9px);
+  bottom: auto;
+  z-index: 1;
+  white-space: pre;
+}
+.tool-strip [aria-expanded="true"]::after {
+  display: none;
+}
+.tool-strip .view-menu {
+  position: fixed;
+  right: auto;
+  z-index: 3;
+}
+.view-menu.strip-menu {
+  width: 196px;
+}
+.strip-menu small {
+  display: block;
+  padding: 6px 10px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.view-menu.strip-weights {
+  width: max-content;
+}
+.strip-weights svg:first-child {
+  width: 18px;
+}
+.strip-colour {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
+}
+.view-menu.strip-colours {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  gap: 4px;
+  width: auto;
+}
+.view-menu.strip-colours > button {
+  justify-content: center;
+  padding: 0;
+}
+.strip-colours [aria-checked="true"] {
+  background: var(--row);
+}
+.strip-colours .strip-colour {
+  width: 16px;
+  height: 16px;
+}
+.strip-picker {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+/* No room for the whole row: it scrolls, as the viewer's does. */
+@media (max-width: 760px) {
+  .tool-strip {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+/* The viewer's Display card (`SettingsCard.jsx`). */
+.display-place {
+  position: absolute;
+  z-index: 3;
+}
+.display-card {
+  width: 288px;
+  max-width: calc(100vw - 16px);
+  font-size: 12px;
+  line-height: 16px;
+  background: linear-gradient(var(--surface), var(--surface)), var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+}
+.display-card header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 3px 0 11px;
+  font-weight: 500;
+}
+.display-card header button {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--quiet);
+}
+.early-measure {
+  right: 8px;
+  bottom: calc(64px + var(--history, 0px));
+}
+.display-card p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 11px;
+  color: var(--quiet);
+}
+.display-card output {
+  color: var(--text);
+  text-align: right;
+}
+.display-card label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 11px;
+  color: var(--quiet);
+  cursor: pointer;
+}
+.display-card input {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  margin: 0;
+  appearance: none;
+  background: var(--track);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.display-card input::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  content: "";
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+}
+.display-card input:checked {
+  background: var(--strong);
+}
+.display-card input:checked::before {
+  left: 11px;
   background: var(--panel);
+}
+.display-card input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.display-card footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 3px 1px;
+}
+.display-card footer button {
+  height: 28px;
+  padding: 0 8px;
+}
+.display-card footer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The viewer's Preview: the part's name and the way out. */
+/* The viewer's play bar (`playbar/PreviewPlaybar.jsx`), over the change box. */
+.play-bar.tool-strip {
+  position: absolute;
+  bottom: calc(64px + var(--history, 0px));
+  left: 50%;
+  z-index: 2;
+  width: min(384px, calc(100% - 24px));
+  overflow: visible;
+  transform: translateX(-50%);
+}
+.preview-bar ~ .play-bar {
+  bottom: 16px;
+}
+.play-bar[data-raised] {
+  bottom: calc(92px + var(--history, 0px));
+}
+.play-bar ~ .ready-chip {
+  bottom: calc(112px + var(--history, 0px));
+}
+.play-bar[data-raised] ~ .ready-chip {
+  bottom: calc(140px + var(--history, 0px));
+}
+.play-bar .view-opener {
+  position: relative;
+}
+.play-bar .view-menu {
+  position: absolute;
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 11px);
+  left: -6px;
+}
+.play-bar .play-settings {
+  right: -6px;
+  left: auto;
+  width: 120px;
+}
+.play-menu small {
+  display: block;
+  padding: 6px 10px;
+  color: var(--quiet);
+}
+.play-bar [data-tip]:not(:disabled):is(:hover, :focus-visible)::after {
+  top: auto;
+  bottom: calc(100% + 9px);
+}
+.preview-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  font-size: 13px;
+  pointer-events: none;
+}
+.preview-bar button {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  pointer-events: auto;
+}
+
+.change-bar {
+  position: absolute;
+  bottom: calc(12px + var(--history, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
+  padding: 5px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+}
+/* Centred on the view with the strip and the play bar, clear of SolidCraft's 250px tree while there is
+   room for both. */
+.change-bar[data-beside] {
+  width: clamp(380px, calc(100% - 524px), 560px);
+}
+/* A narrow panel has no room beside the tree, so the change box takes the whole width. */
+@media (max-width: 619px) {
+  .change-bar[data-beside] {
+    width: calc(100% - 24px);
+  }
+}
+@media (max-width: 499px) {
+  .workspace-bar {
+    gap: 0;
+  }
+  .workspace-pill {
+    padding: 0 7px;
+  }
+}
+.change-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 2px 8px;
+  color: var(--muted);
+}
+.change-line button {
+  color: var(--accent);
+  padding: 3px 8px;
+}
+.change-line[role="alert"] {
+  color: var(--danger);
+  padding: 4px 8px;
+}
+.change-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 58px;
+  overflow: auto;
+  padding: 4px;
+}
+.change-chip {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  border-radius: 6px;
+  background: var(--raised);
+}
+.change-chip button {
+  padding: 4px;
+}
+.change-chip svg {
+  width: 11px;
+  height: 11px;
+}
+.change-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+.change-row textarea {
+  field-sizing: content;
+  max-height: 100px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0 7px 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: none;
+  resize: none;
+}
+.change-row textarea::placeholder {
+  color: var(--faint);
+}
+.change-row button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--raised);
+}
+.change-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.change-row .change-send {
+  color: var(--panel);
+  background: var(--accent);
+}
+
+[data-tip]:not(:disabled):is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  font-size: 11px;
   white-space: nowrap;
-  padding: 2px;
+  color: var(--panel);
+  background: var(--text);
+  border-radius: 5px;
+  pointer-events: none;
+}
+.change-row button {
+  position: relative;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 2px;
+  padding: 0;
+}
+.change-row svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quick-edit {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* SolidCraft's 250px tree is over the model, and so over a size's lines. */
+.quick-edit[data-beside] > svg {
+  clip-path: inset(0 0 0 250px);
+}
+.quick-edit > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke: var(--accent);
+}
+.size {
+  position: absolute;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-align: center;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.size[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+  border-color: var(--border);
+}
+form.size {
+  z-index: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.size input {
+  field-sizing: content;
+  min-width: 28px;
+  max-width: 96px;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  background: none;
+  border: 0;
+  outline: none;
+}
+.requirements {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.requirements > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke: var(--accent);
+  fill: var(--accent);
+}
+.requirement {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  gap: 0;
+  padding: 0;
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--text) 55%, transparent);
+  border-radius: 2px;
+  pointer-events: auto;
+}
+.requirement > span {
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+}
+.requirement > span + span {
+  border-left: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+}
+.requirement > span[data-basic] {
+  outline: 1px solid currentColor;
+  outline-offset: -3px;
+}
+.requirement svg {
+  width: 12px;
+  height: 12px;
 }
 
 .ribbon-typeface {
@@ -259,4 +982,326 @@ section[aria-busy="true"]::after {
 
 .native-view-cube [role="button"]:focus-visible {
   outline: 1px solid var(--accent);
+}
+
+/* The Studio viewer's view column and zoom (`DisplayColumn.jsx`, `ZoomControl.jsx`), measured from it. */
+.view-column,
+.view-zoom,
+.tool-strips,
+.play-bar,
+.display-place {
+  --held: #e4e8ee;
+  --ink: #6b7482;
+  --strong: #0a0a0a;
+  --halo: #ffffff;
+  --row: #e4e8ee;
+  --quiet: #737373;
+  --surface: rgb(255 255 255 / 95%);
+  --track: rgb(0 0 0 / 9%);
+  --fill: rgb(0 0 0 / 28%);
+  --thumb: #ffffff;
+  --thumb-edge: rgb(0 0 0 / 45%);
+  --dot: #2f7de0;
+  color: var(--strong);
+}
+.view-column,
+.view-zoom {
+  position: absolute;
+  z-index: 2;
+}
+:root[data-theme="dark"] :is(.view-column, .view-zoom, .tool-strips, .play-bar, .display-place) {
+  --held: color-mix(in srgb, #fafafa 16%, transparent);
+  --ink: #aeb5c1;
+  --strong: #fafafa;
+  --halo: #282b33;
+  --row: #3b404c;
+  --quiet: #adadad;
+  --surface: rgb(48 48 48 / 95%);
+  --track: rgb(255 255 255 / 12%);
+  --fill: rgb(255 255 255 / 32%);
+  --thumb: #dedede;
+  --thumb-edge: rgb(0 0 0 / 55%);
+  --dot: #6aaeff;
+}
+.view-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.view-opener {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.view-column button,
+.view-column input,
+.view-menu,
+.view-clip {
+  pointer-events: auto;
+}
+.view-button {
+  position: relative;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--ink);
+  background: none;
+  border-radius: 4px;
+}
+.view-button:hover {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--strong) 7%, transparent);
+}
+.view-button[aria-expanded="true"]:not([data-view-item="clip"]) {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--strong) 10%, transparent);
+}
+.view-button svg {
+  width: 16px;
+  height: 16px;
+  filter: drop-shadow(0 0 1px var(--halo)) drop-shadow(0 0 2px var(--halo));
+}
+.view-zoom .view-button {
+  width: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 1px var(--halo),
+    0 0 2px var(--halo);
+}
+.view-zoom .view-button span {
+  width: 36px;
+  text-align: right;
+}
+.view-button[data-changed]::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  background: var(--dot);
+  border-radius: 50%;
+}
+.view-button[data-tip][data-view-item]:is(:hover, :focus-visible)::after {
+  bottom: auto;
+  right: calc(100% + 6px);
+  left: auto;
+  padding: 6px 12px;
+  color: var(--strong);
+  font-weight: 400;
+  line-height: 16px;
+  white-space: pre;
+  text-shadow: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+  transform: none;
+}
+.view-button[aria-expanded="true"]::after {
+  display: none;
+}
+.view-menu {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 10px);
+  z-index: 1;
+  width: 176px;
+  padding: 6px;
+  color: var(--strong);
+  font-size: 12px;
+  line-height: 16px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 10%),
+    0 1px 2px -1px rgb(0 0 0 / 10%);
+}
+.view-zoom .view-menu {
+  width: 192px;
+}
+.view-menu > button {
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 6px 10px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border-radius: 6px;
+}
+.view-menu button:is(:hover, :focus-visible) {
+  background: var(--row);
+  outline: none;
+}
+.view-menu > button svg {
+  width: 16px;
+  height: 16px;
+  color: var(--quiet);
+}
+.view-menu > button svg:last-child {
+  margin-right: -3px;
+  color: inherit;
+}
+.view-menu > button span {
+  flex: 1;
+}
+.view-menu kbd {
+  color: var(--quiet);
+  font: inherit;
+  font-size: 11px;
+}
+.view-menu hr {
+  height: 1px;
+  margin: 4px -4px;
+  background: var(--border);
+  border: 0;
+}
+.view-clip {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 240px;
+  height: 40px;
+  padding: 5px;
+  font-size: 12px;
+  line-height: 16px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 10%),
+    0 2px 4px -2px rgb(0 0 0 / 10%);
+  transform: translateY(-50%);
+}
+.view-clip > button,
+.view-clip > .view-opener > button {
+  justify-content: center;
+  height: 28px;
+  padding: 0 4px;
+  gap: 2px;
+  color: color-mix(in srgb, var(--strong) 70%, transparent);
+  background: none;
+  border-radius: 4px;
+}
+.view-clip > button {
+  width: 28px;
+}
+.view-clip > button:disabled {
+  opacity: 0.5;
+}
+.view-clip > button svg {
+  width: 12px;
+  height: 12px;
+}
+.view-clip > .view-opener > button svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0.6;
+}
+.view-clip > button:not(:disabled):hover,
+.view-clip > .view-opener > button:is(:hover, [aria-expanded="true"]) {
+  background: var(--row);
+}
+.view-axis {
+  top: calc(100% + 4px);
+  right: auto;
+  left: 0;
+  width: max-content;
+}
+.view-axes {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 28px;
+  padding: 2px 4px;
+}
+.view-axes button {
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border-radius: 4px;
+}
+.view-axes button[aria-checked="true"] {
+  background: var(--row);
+}
+:is(.view-clip, .play-bar) input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 0 8px;
+  appearance: none;
+  background: none;
+  outline: none;
+}
+:is(.view-clip, .play-bar) input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  background:
+    linear-gradient(90deg, var(--fill) calc(6px + var(--at) * (100% - 12px)), transparent 0),
+    var(--track);
+  border-radius: 3px;
+}
+:is(.view-clip, .play-bar) input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -3px;
+  appearance: none;
+  background: var(--thumb);
+  border: 1px solid var(--thumb-edge);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}
+:is(.view-clip, .play-bar) input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.view-clip label {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  color: var(--ink);
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.view-clip label:is(:hover, :focus-within) {
+  border-color: var(--border);
+}
+.view-clip label input {
+  field-sizing: content;
+  min-width: 8px;
+  padding: 0;
+  color: var(--strong);
+  text-align: right;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+:root[data-covered] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--bg);
 }

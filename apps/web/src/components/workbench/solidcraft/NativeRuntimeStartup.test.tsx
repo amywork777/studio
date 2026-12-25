@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 it("prepares environment-wide assets without waiting for a project or thread", () => {
   expect(renderToString(<NativeRuntimeStartup authenticated />)).toBe("");
-  expect(state.prewarm).toHaveBeenCalledWith("local", null, true);
+  expect(state.prewarm).toHaveBeenCalledWith("local", true);
 });
 it("does not initialize before authentication, without an environment, or outside engineering", () => {
   renderToString(<NativeRuntimeStartup authenticated={false} />);

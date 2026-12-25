@@ -22,7 +22,32 @@ export function changedSize(before: string, after: string) {
   return change;
 }
 
+export interface Requirement {
+  id: string;
+  part?: number;
+  at: { point: [number, number, number]; normal: [number, number, number] }[];
+}
+
+export interface Motion {
+  name: string;
+  steps: number;
+  duration: number;
+}
+
 export interface NativeBindings {
+  workspace?: "surfacing" | "weldments" | "plastic" | "forms" | "sheetMetal";
+  /** Only an assembly has it. `scripted`: the script itself places and joins the parts. */
+  assembly?: { scripted?: boolean };
+  /** The part is one exact solid, because SolidCraft can't repeat a step of its script. */
+  solid?: { reason: string };
+  /** The script's tolerances, datums and notes, each with where it stands on the model. */
+  requirements?: Requirement[];
+  requirementsMissing?: boolean;
+  jointsMissing?: boolean;
+  /** The script's motions. `steps` is how many steps SolidCraft's study of one has over its seconds. */
+  motions?: Motion[];
+  /** The script's motions that SolidCraft can't play, by name. */
+  motionsMissing?: string[];
   parameters: Record<
     string,
     {
@@ -49,7 +74,7 @@ export type NativeDelta =
   | { kind: "structural"; types: string[] };
 
 // Ignore rendering and solver caches, but never ignore a feature's editable definition.
-function semantic(value: unknown): unknown {
+export function semantic(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(semantic);
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(
@@ -67,9 +92,10 @@ function semantic(value: unknown): unknown {
 export function nativeDelta(before: string, after: string, bindings: NativeBindings): NativeDelta {
   const original = JSON.parse(before);
   const current = JSON.parse(after);
-  // Drawing sheets are native workspace state, not build123d solid features.
+  // Drawing sheets and render setups are native workspace state, not build123d solid features.
   for (const document of [original, current]) {
     delete document.drawings;
+    delete document.render;
     delete document.next_id;
     delete document.next_component_color_index;
   }

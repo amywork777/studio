@@ -107,7 +107,10 @@ export function useImportProjects(environmentId: EnvironmentId) {
       if (to === "new") {
         if (newFolder === undefined) {
           const name = choice.newProjectName.trim() || "Imported files";
-          const created = await createNew({ environmentId, input: { name } });
+          const created = await createNew({
+            environmentId,
+            input: { name, startsRestricted: true },
+          });
           newFolder = created._tag === "Success" ? created.value.workspaceRoot : null;
           const newId = created._tag === "Success" ? created.value.projectId : null;
           if (newFolder !== null && !(await saveProject(name, newFolder, newId))) newFolder = null;

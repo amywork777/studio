@@ -7,7 +7,13 @@ function lightness(hex: string) {
   return (54 * (rgb >> 16) + 183 * ((rgb >> 8) & 255) + 19 * (rgb & 255)) / 256;
 }
 
-export function studioNativeTheme(context: HostContext) {
+/** Studio's Preview: a part with no colour of its own near white, on a pale backdrop. */
+const picture = {
+  light: { viewport_top: "#dee6e9", viewport_bottom: "#e4ecef", body: "#eef0f2" },
+  dark: { viewport_top: "#2b2e31", viewport_bottom: "#1d1f21", body: "#d5d8db" },
+};
+
+export function studioNativeTheme(context: HostContext, asPicture = false) {
   const base: "dark" | "light" = context.theme === "light" ? "light" : "dark";
   const vars = context.styles?.variables;
   const color = (token: string, light: string, dark: string, darkMinimum = 24) => {
@@ -32,6 +38,8 @@ export function studioNativeTheme(context: HostContext) {
   const corner = radius
     ? Math.min(16, Math.round(Number(radius[1]) * (radius[2] === "rem" ? 16 : 1)))
     : 10;
+  // As see-through as the panels of Studio's own viewer, over the same blur.
+  const frost = panel + "d1";
   return {
     format: "solidcraft-theme/1",
     name: base === "dark" ? "Studio Dark" : "Studio Light",
@@ -41,9 +49,11 @@ export function studioNativeTheme(context: HostContext) {
       app_bar_hover: raised,
       app_bar_tab_active: raised,
       app_bar_separator: border,
+      // Tools stay readable only on a solid ribbon.
       toolbar: panel,
-      panel,
-      panel_header: panel,
+      side_panel: frost,
+      panel: frost,
+      panel_header: frost,
       border,
       text,
       text_dim: muted,
@@ -54,10 +64,10 @@ export function studioNativeTheme(context: HostContext) {
       form_ink: text,
       form_dim: muted,
       form_primary: focus,
-      dialog_bg: panel,
+      dialog_bg: frost,
       dialog_border: border,
-      dialog_body: panel,
-      dialog_footer: panel,
+      dialog_body: frost,
+      dialog_footer: frost,
       dialog_rule: border,
       field: canvas,
       control_fill: canvas,
@@ -78,6 +88,7 @@ export function studioNativeTheme(context: HostContext) {
       nav_tip_ink: text,
       nav_tip_key_border: border,
       ...studioViewport(base),
+      ...(asPicture ? picture[base] : {}),
     },
     radii: {
       radius_lg: corner,
@@ -95,6 +106,14 @@ export function studioNativeTheme(context: HostContext) {
       solid: [raised, focus, iconInk],
       sketch: [raised, focus, iconInk],
     },
-    options: [{ id: "accent", type: "none" }],
+    options: [
+      { id: "accent", type: "none" },
+      // SolidCraft counts screen pixels, and twice the spread CSS does for blur(8px).
+      {
+        id: "blur",
+        type: "range",
+        default: Math.min(60, Math.round(16 * (globalThis.devicePixelRatio || 1))),
+      },
+    ],
   };
 }

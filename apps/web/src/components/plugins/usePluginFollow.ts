@@ -14,7 +14,8 @@ import {
 import { pluginEnvironment } from "~/state/plugins";
 import { useEnvironmentQuery } from "~/state/query";
 import { sameFile, surfaceFile } from "../workbench/sameFile";
-import { partnerTab } from "../workbench/partTabs";
+import { openPartTab, partnerTab, printedPart } from "../workbench/partTabs";
+import { openWhenFree } from "../workbench/solidcraft/readyView";
 import { agentViewSurface, pluginAppSurface } from "./pluginSurfaces";
 
 interface ThreadFollowState {
@@ -115,20 +116,17 @@ export function usePluginFollow(input: {
       }
       // A part the agent opens by its STEP while its built document's tab is open (or the other way)
       // brings that tab to the front: one part, one tab (`workbench/partTabs.ts`).
+      // A print copy of an open part brings the part up, not a mesh of it over the part.
+      const surfaces = selectThreadRightPanelState(panels.byThreadKey, threadRef).surfaces;
+      const printed = shown === null ? null : printedPart(shown);
       const partner =
         shown === null
           ? null
-          : partnerTab(
-              selectThreadRightPanelState(panels.byThreadKey, threadRef).surfaces,
-              shown,
-              agentSurface.id,
-            );
-      // The agent asked for this view, so it opens over any panel choice.
-      panels.openProactive(
-        threadRef,
-        partner ?? agentSurface,
-        panels.getUserActionRevision(threadRef),
-      );
+          : printed === null
+            ? partnerTab(surfaces, shown, agentSurface.id)
+            : openPartTab(surfaces, printed, agentSurface.id);
+      // The agent asked for this view, so it opens over any panel choice, once no edit is open.
+      openWhenFree(threadRef, partner ?? agentSurface, panels.getUserActionRevision(threadRef));
       return;
     }
     if (fileFollow === null) return;

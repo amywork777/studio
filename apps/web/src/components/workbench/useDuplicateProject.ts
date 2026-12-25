@@ -5,12 +5,15 @@ import type { EnvironmentId, StudioProject } from "@t3tools/contracts";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
+import { studioProjectsEnvironment } from "~/state/studioProjects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { toastManager } from "../ui/toast";
 import { copyName as freeName } from "./examples/examples";
 import { readStudioImport } from "./studioImportBridge";
+import { trustOf } from "./projectTrust";
 import { useTrashedProjects } from "./trash/useTrash";
+import { folderProject, useEnvironmentFolders } from "./useProjectFolders";
 import { useSaveStudioProject } from "./useStudioProjects";
 
 /** A folder's own things that are no project's work: hidden folders, caches and scratch (`projectFiles`). */
@@ -44,6 +47,11 @@ export function useDuplicateProject(environmentId: EnvironmentId) {
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const list = useAtomQueryRunner(projectEnvironment.listEntries, { reportFailure: false });
   const read = useAtomQueryRunner(projectEnvironment.readFile, { reportFailure: false });
+  const readTrust = useAtomQueryRunner(studioProjectsEnvironment.trust, {
+    reportFailure: false,
+    refresh: true,
+  });
+  const knownFolders = useEnvironmentFolders(environmentId);
   const write = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
   const save = useSaveStudioProject(environmentId);
   const trashed = useTrashedProjects(environmentId);
@@ -78,7 +86,18 @@ export function useDuplicateProject(environmentId: EnvironmentId) {
     };
     const listed = await list({ environmentId, input: { cwd: source } });
     if (listed._tag !== "Success") return failed("Its folder could not be read.");
-    const created = await createNew({ environmentId, input: { name } });
+    // The copy holds the same scripts, so it is trusted only if the project is.
+    const sourceId = folderProject(knownFolders, source)?.id ?? null;
+    const answers =
+      sourceId === null
+        ? null
+        : await readTrust({ environmentId, input: { projectIds: [sourceId] } });
+    const trusted =
+      answers?._tag === "Success" && trustOf([sourceId], answers.value.answers) === "trusted";
+    const created = await createNew({
+      environmentId,
+      input: { name, startsRestricted: !trusted },
+    });
     if (created._tag !== "Success") {
       const error = squashAtomCommandFailure(created);
       return failed(error instanceof Error ? error.message : "Its folder could not be made.");

@@ -1,0 +1,34 @@
+[
+  {
+    "command": "sketch.create",
+    "params": {
+      "name": "Rack outline",
+      "plane": "XY",
+      "offset": 0
+    }
+  },
+  {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+      "p0": [0, 0],
+      "p1": [620, 360]
+    }
+  },
+  {
+    "command": "sketch.finish",
+    "params": {}
+  },
+  {
+    "command": "frame.member",
+    "params": {
+      "sketch": "Rack outline",
+      "profile": {
+        "kind": "rect_tube",
+        "width": 24,
+        "height": 24,
+        "wall": 2
+      },
+      "name": "Rack rails"
+    }
+  }
+]

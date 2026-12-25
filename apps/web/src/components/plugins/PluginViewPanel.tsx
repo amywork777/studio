@@ -7,6 +7,7 @@ import { TitleBlock } from "../workbench/TitleBlock";
 import { useOpenInWorkbench, useSwapViewForDocument } from "../workbench/useOpenInWorkbench";
 import { pluginViewKey } from "../workbench/viewerEditState";
 import { viewerFocusPlace } from "../workbench/references/viewerFocus";
+import { useSourcePart } from "../workbench/viewerFrame/sourcePart";
 import { PluginViewFrame } from "./PluginViewFrame";
 
 const isAbsolute = (path: string) => path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
@@ -51,6 +52,7 @@ export default function PluginViewPanel(props: {
   const threadRef = scopeThreadRef(props.environmentId, props.threadId);
   const openInWorkbench = useOpenInWorkbench(threadRef);
   const swapViewForDocument = useSwapViewForDocument(threadRef);
+  const sourcePart = useSourcePart(props.environmentId, props.workspaceRoot, file);
   return (
     <>
       <TitleBlock
@@ -81,6 +83,8 @@ export default function PluginViewPanel(props: {
         }
         editStateKey={pluginViewKey(threadRef, surface.id)}
         focusPlace={viewerFocusPlace(threadRef, surface)}
+        sourcePart={sourcePart}
+        projectFolder={props.workspaceRoot}
         front={props.front ?? true}
       />
     </>

@@ -25,12 +25,12 @@ def source_graph(trace):
     if len(set(variables)) != len(variables):
         raise ValueError('Repeated assembly instances need distinct source variables.')
     state = tracer.STATE.get(str(script))
-    if not state or tracer.LAST.get('files') != trace['files']:
+    if not state or tracer.LAST.get('files') != trace['files'] or state['document'] != trace.get('document', state['document']):
         # The trace script is absolute and its file keys are relative to project_root.
         from cad.edit import service
         root = service.project_root(script)
         try:
-            evaluated = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False})
+            evaluated = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False, 'document': trace.get('document')})
         finally:
             restore = globals().get('_restore_helpers')
             if restore is not None:
@@ -122,8 +122,23 @@ def projection(trace, steps=None, *, bindings_only=False):
             commands.append({'command': 'occurrence.ground', 'params': {'occurrence': item['occurrence'], 'grounded': spec['placements'][item['variable']]['grounded']}})
         commands.extend(joint_commands(spec, instances, bindings))
     if trace.get('mates') and not spec:
-        raise ValueError('Existing source mates require a supported native joint mapping; they cannot be flattened silently.')
-    return {'commands': [] if bindings_only else commands, 'bindings': bindings}
+        bindings['assembly']['scripted'] = True
+    return {'commands': [] if bindings_only else commands, 'bindings': bindings,
+            'occurrences': [item['occurrence'] for item in instances], 'jointed': bool(spec)}
+
+
+def own_edge_names(design):
+    """The design without edge names that point into another component.
+
+    Where two parts share a plane before they are placed, the CLI can name one's edge after the
+    other's face, which the app then refuses. The picked edge itself stays, so it still resolves."""
+    value = json.loads(design)
+    owner = {feature['id']: feature.get('component') for feature in value['features']}
+    for feature in value['features']:
+        named = {int(i) for name in feature.get('edge_names') or [] for i in re.findall(r'\bF(\d+):', name)}
+        if any(owner.get(i) != feature.get('component') for i in named):
+            del feature['edge_names']
+    return json.dumps(value)
 
 
 # Kept in the project script so rebuilding/agent editing needs no Studio runtime.
@@ -285,10 +300,27 @@ def native_spec(native, mapping, trace=None):
     return {'placements': placements, 'joints': joints}
 
 
+def posed(design):
+    """The design without where its joints stand: moving a mechanism does not change its script."""
+    value = copy.deepcopy(design)
+    for occurrence in value.get('occurrences', []):
+        for key in ('transform', 'base_transform'): occurrence.pop(key, None)
+    for joint in value.get('assembly', {}).get('joints', []):
+        for key in ('values', 'captured', 'base_values'): joint.pop(key, None)
+    value['features'] = [f for f in value.get('features', []) if f.get('type') != 'capture_position']
+    return value
+
+
 def classify(trace, old, new, mapping):
     """Return a source splice for assembly-only changes, or None for feature edits."""
     if not mapping.get('assembly'): return None
     from studio_solidcraft_changes import equivalent
+    if mapping['assembly'].get('scripted'):
+        before, after = posed(old), posed(new)
+        if equivalent(before, after): return {'unchanged': True}
+        if any(not equivalent(before.get(k), after.get(k)) for k in ('components', 'occurrences', 'assembly')):
+            raise ValueError('The script sets how these parts are placed and joined. Ask in the chat to change it.')
+        return None
     old_components = {c['id'] for c in old.get('components', [])}
     definitions = [c for c in new.get('components', []) if c['id'] not in old_components]
     added_ids = {c['id'] for c in definitions}

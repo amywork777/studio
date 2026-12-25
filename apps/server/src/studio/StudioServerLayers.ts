@@ -13,6 +13,7 @@ import * as StudioAnalytics from "../telemetry/StudioAnalytics.ts";
 import * as TurnFailure from "../telemetry/TurnFailure.ts";
 import * as StudioGitHubSignIn from "./StudioGitHubSignIn.ts";
 import * as StudioProjects from "./StudioProjects.ts";
+import * as StudioProjectTrust from "./StudioProjectTrust.ts";
 import * as StudioSync from "./StudioSync.ts";
 
 /** Studio's usage counts in place of T3's analytics; reads the usage-data setting on each event. */
@@ -49,6 +50,7 @@ export const layerProjects = <E, R>(
       ),
     ),
     Layer.provideMerge(StudioGitHubSignIn.layer),
+    Layer.provideMerge(StudioProjectTrust.layer),
   );
 
 /** Installed plugins: provider adapters load their skills, routes and MCP serve their tools. */

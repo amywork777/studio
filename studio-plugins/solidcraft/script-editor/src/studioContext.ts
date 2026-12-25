@@ -3,13 +3,49 @@ import type { Bridge, HostContext } from "../../editor/src/bridge";
 import type { ScriptSnapshot } from "../../../../apps/web/src/components/workbench/solidcraft/scriptPart";
 import type { SolidCraft } from "./runtime";
 import { captureCanvas } from "./capture";
+import type { Chip } from "./overlay";
 
-export type NativeFaceContext = {
-  key: string;
-  path: string;
-  references: string[];
-  anchor: [number, number];
+/** What the person picked, as the script names it. */
+export interface Picks {
+  readonly key: string;
+  readonly references: readonly Chip[];
+}
+
+interface NativeItem {
+  type?: string;
+  kind?: string;
+  point?: number[];
+  length_mm?: number;
+  component?: { name?: string };
+  surface?: { normal?: number[] };
+  face?: { surface?: { normal?: number[] } };
+}
+
+const kindOf = (item: NativeItem) => item.kind ?? item.type;
+
+const shapeNames: Record<string, string> = {
+  plane: "Flat face",
+  cylinder: "Round face",
+  cone: "Conical face",
+  sphere: "Spherical face",
+  torus: "Fillet face",
+  line: "Edge",
+  circle: "Round edge",
 };
+
+interface MappedItem {
+  selector: string;
+  type?: string;
+  size?: number;
+  center?: number[];
+}
+
+export function pickLabel(item: MappedItem, component?: string) {
+  const edge = item.selector.startsWith("e");
+  const name = shapeNames[item.type ?? ""] ?? (edge ? "Curved edge" : "Curved face");
+  const size = edge && item.size !== undefined ? ` ${Number(item.size.toFixed(2))} mm` : "";
+  return `${name}${size}${component && component !== "root" ? ` on ${component}` : ""}`;
+}
 
 /** Native topology names remain native: never reinterpret their indices as OCCT faces. */
 export class StudioContext {
@@ -18,7 +54,7 @@ export class StudioContext {
   private selectNonce = -1;
   private touched = false;
   private mappedKey = "";
-  private mappedSelection: string[] = [];
+  private mappedPicks: Picks["references"] = [];
   private view = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join(
     "-",
   );
@@ -39,7 +75,7 @@ export class StudioContext {
     app: SolidCraft,
     part: ScriptSnapshot,
     busy: boolean,
-    onFaces?: (faces: NativeFaceContext | undefined) => void,
+    onPicks?: (picks: Picks | undefined) => void,
   ) {
     const epoch = this.host["studio/nativeLease"];
     const scope = this.host["studio/nativeScope"];
@@ -71,16 +107,20 @@ export class StudioContext {
           .filter(([, f]) => f.key === reference)
           .map(([id]) => ({ type: "feature", id: Number(id) })),
       );
-      const faces = select.references.filter((reference) => /^f[1-9]\d*$/.test(reference));
+      const faces = select.references.filter((reference) => /^[fe][1-9]\d*$/.test(reference));
       if (faces.length) {
         try {
-          const mapped = await this.bridge.call<{ picks: { point: number[] }[] }>(
+          const mapped = await this.bridge.call<{ picks: { type?: string; point: number[] }[] }>(
             "editor_source_selection",
             { selectors: faces },
           );
           if (!owns()) return;
           await execute("select.set", {
-            items: mapped.picks.map((pick) => ({ type: "face", body: "Part", point: pick.point })),
+            items: mapped.picks.map((pick) => ({
+              type: pick.type ?? "face",
+              body: "Part",
+              point: pick.point,
+            })),
           });
           matches.push(...mapped.picks.map(() => ({ type: "face", id: 0 })));
         } catch (e) {
@@ -95,23 +135,13 @@ export class StudioContext {
       });
     }
     const [selection, camera, inspect, interaction] = await Promise.all([
-      execute<{
-        items: {
-          type?: string;
-          kind?: string;
-          point?: number[];
-          surface?: { normal?: number[] };
-          face?: { surface?: { normal?: number[] } };
-        }[];
-      }>("selection.get", { detail: true }),
+      execute<{ items: NativeItem[] }>("selection.get", { detail: true }),
       app.request("ui.camera"),
       app.request<{ active_sketch?: number | null }>("document.inspect", {
         measure: false,
         sketches: false,
       }),
-      onFaces && this.host["studio/canAddContext"]
-        ? app.request<{ dialog?: unknown }>("ui.selection")
-        : undefined,
+      onPicks ? app.request<{ dialog?: unknown }>("ui.selection") : undefined,
     ]);
     if (!owns()) return;
     this.bridge.notify("studio/notifications/edit-state", {
@@ -121,52 +151,45 @@ export class StudioContext {
     const mappedKey = JSON.stringify([part.path, part.revision, selection]);
     if (mappedKey !== this.mappedKey) {
       this.mappedKey = mappedKey;
-      this.mappedSelection = [];
-      const picks = selection.items
-        .filter((item) => (item.kind === "face" || item.type === "face") && item.point)
-        .map((item) => ({
-          point: item.point,
-          normal: item.surface?.normal ?? item.face?.surface?.normal,
-        }));
+      this.mappedPicks = [];
+      const items = selection.items.filter(
+        (item) => (kindOf(item) === "face" || kindOf(item) === "edge") && item.point,
+      );
+      const picks = items.map((item) =>
+        kindOf(item) === "edge"
+          ? { type: "edge", point: item.point, length: item.length_mm }
+          : { point: item.point, normal: item.surface?.normal ?? item.face?.surface?.normal },
+      );
       if (picks.length) {
         try {
-          const mapped = await this.bridge.call<{ selection: { selector: string }[] }>(
-            "editor_selection",
-            { picks },
-          );
+          const mapped = await this.bridge.call<{
+            selection: MappedItem[];
+          }>("editor_selection", { picks });
           if (!owns()) return;
-          this.mappedSelection = mapped.selection.map((item) => `${part.path}#${item.selector}`);
+          this.mappedPicks = mapped.selection.map((item, index) => ({
+            reference: `${part.file}#${item.selector}`,
+            at: item.center?.map((value) => Number(value.toFixed(2))),
+            label: pickLabel(
+              item,
+              mapped.selection.length === items.length ? items[index]?.component?.name : undefined,
+            ),
+          }));
         } catch (e) {
           console.warn("[SolidCraft] Native selection cannot be mapped", e);
         }
       }
     }
     if (!owns()) return;
-    if (onFaces) {
-      const point = selection.items.find(
-        (item) => (item.kind === "face" || item.type === "face") && item.point,
-      )?.point;
-      const [anchor] =
-        point &&
-        this.mappedSelection.length &&
-        !busy &&
-        inspect.active_sketch == null &&
-        interaction?.dialog == null &&
-        this.host["studio/canAddContext"]
-          ? await app.request<([number, number] | null)[]>("ui.worldToScreen", { points: [point] })
-          : [];
-      if (!owns()) return;
-      onFaces(
-        anchor
-          ? {
-              key: mappedKey,
-              path: part.path,
-              references: this.mappedSelection,
-              anchor,
-            }
+    // While a command or sketch is open, the picks are that command's.
+    if (onPicks)
+      onPicks(
+        this.mappedPicks.length &&
+          !busy &&
+          inspect.active_sketch == null &&
+          interaction?.dialog == null
+          ? { key: mappedKey, references: this.mappedPicks }
           : undefined,
       );
-    }
     const focused = this.touched;
     this.touched = false;
     const reply = await this.bridge.call<{
@@ -181,7 +204,9 @@ export class StudioContext {
         loading: busy,
         editor: "solidcraft",
         revision: part.revision,
-        selection: this.mappedSelection,
+        selection: this.mappedPicks.map(
+          ({ reference }) => `${part.path}${reference.slice(reference.lastIndexOf("#"))}`,
+        ),
         nativeSelection: selection,
         camera,
         topology: "native-solidcraft",

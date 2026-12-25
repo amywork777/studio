@@ -1,0 +1,1000 @@
+/* The text-to-cad viewer in SolidCraft's frame. Sizes are those of
+   `studio-plugins/solidcraft/script-editor/src/styles.css`; the viewer's marked regions are placed
+   from outside because the viewer is the plugin's. `viewerChrome.js` adds the `studio-` elements. */
+:root {
+  --brand-icon: var(--ring) !important;
+  --brand-text: var(--ring) !important;
+  --brand-subtle: color-mix(in oklab, var(--ring) 14%, transparent) !important;
+  --studio-bar: var(--bar-height, 32px);
+  --studio-top: calc(var(--studio-bar) + 48px);
+}
+:root[data-studio-picture] {
+  --studio-top: var(--studio-bar);
+}
+.studio-icon {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.studio-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Studio's icons (`viewerIcons.js`) are drawn in fixed colours; these are the theme's, light and
+   dark, as SolidCraft's toolbar has them (`studioNativeTheme`). */
+.studio-icon svg {
+  --line: var(--ring);
+  --lit: #e2e8ef;
+  --side: #b8c3cf;
+  --deep: #8e9faf;
+  --paper: #e2e8ef;
+  --soft: #8e9faf;
+  --bright: var(--studio-raised, #f5f5f5);
+}
+[data-studio-look="dark"] .studio-icon svg {
+  --lit: #8da3c3;
+  --side: #6d81a2;
+  --deep: #546782;
+  --paper: #39465a;
+  --soft: #8da3c3;
+}
+.studio-icon [stroke="#34465b"],
+.studio-icon [stroke="#236ead"],
+.studio-icon [stroke="#328bd3"] {
+  stroke: var(--line);
+}
+.studio-icon [fill="#34465b"],
+.studio-icon [fill="#236ead"],
+.studio-icon [fill="#328bd3"] {
+  fill: var(--line);
+}
+.studio-icon [fill="#b9ddf8"] {
+  fill: var(--bright);
+}
+.studio-icon [fill="#e2e8ef"] {
+  fill: var(--lit);
+}
+.studio-icon [fill="#b8c3cf"] {
+  fill: var(--side);
+}
+.studio-icon [fill="#8e9faf"] {
+  fill: var(--deep);
+}
+.studio-icon [stroke="#e2e8ef"] {
+  stroke: var(--lit);
+}
+.studio-icon [stroke="#b8c3cf"] {
+  stroke: var(--side);
+}
+.studio-icon [stroke="#8e9faf"] {
+  stroke: var(--deep);
+}
+/* A panel with lines on it, and its quieter lines. */
+.studio-icon [fill="#eef2f6"] {
+  fill: var(--paper);
+}
+.studio-icon [stroke="#8e9fb0"] {
+  stroke: var(--soft);
+}
+.studio-icon [fill="#ffffff"] {
+  fill: var(--card);
+}
+.studio-icon [stroke="#ffffff"] {
+  stroke: var(--card);
+}
+
+/* SolidCraft draws the words on its canvas in the page's own font too. */
+.studio-popup,
+.studio-row,
+#studio-search,
+#studio-palette,
+#studio-find,
+[data-panel-overlay="docked"] :is([data-panel-head], [data-tree-row]) {
+  font-family: system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+/* Modes */
+#studio-modes {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--studio-bar);
+  padding: 0 max(6px, var(--bar-end, 0px)) 0 max(6px, var(--bar-start, 0px));
+  background: var(--card);
+  box-shadow: inset 0 -1px var(--border);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.studio-pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 8px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  list-style: none;
+}
+.studio-pill::-webkit-details-marker {
+  display: none;
+}
+.studio-pill .studio-icon {
+  width: 12px;
+  height: 12px;
+}
+.studio-pill:hover,
+.studio-pill[aria-pressed="true"],
+.studio-pill[data-active] {
+  background: var(--studio-raised, var(--muted));
+}
+.studio-pill[aria-pressed="true"],
+.studio-pill[data-active] {
+  color: var(--studio-ink, var(--foreground));
+}
+.studio-menu {
+  position: absolute;
+  top: 100%;
+  padding: 3px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+.studio-menu .studio-pill {
+  width: 100%;
+}
+
+@media (max-width: 499px) {
+  #studio-modes {
+    gap: 0;
+  }
+  .studio-pill {
+    padding: 0 7px;
+  }
+}
+
+/* Ribbon */
+#studio-ribbon {
+  position: fixed;
+  inset: var(--studio-bar) 0 auto;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 3px 6px;
+  background: var(--card);
+  box-shadow: inset 0 -1px var(--border);
+}
+[data-studio-picture] #studio-ribbon {
+  display: none;
+}
+.studio-tool {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 34px;
+  height: 42px;
+  padding: 2px 5px;
+  border-radius: 10px;
+  color: var(--studio-ink, var(--foreground));
+  font-size: 10px;
+  line-height: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+.studio-tool::-webkit-details-marker {
+  display: none;
+}
+:is(.studio-tool, .studio-tool-menu button):is(:hover, [aria-pressed="true"]) {
+  background: var(--studio-raised, var(--muted));
+}
+details:has(> .studio-tool-menu) {
+  position: relative;
+}
+.studio-tool-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: max-content;
+  padding: 3px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+.studio-tool-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 10px;
+  color: var(--studio-ink, var(--foreground));
+  font-size: 12px;
+  line-height: 16.8px;
+  cursor: pointer;
+}
+
+/* The view under both rows */
+[data-slot="cad-file-view"] {
+  height: calc(100% - var(--studio-top));
+  margin-top: var(--studio-top);
+  overflow: visible;
+}
+
+/* A sheet, a board and a flat profile fit beside the Browser, not under it, where there is room. */
+@media (min-width: 620px) {
+  [data-studio-flat][data-studio-tree]:not([data-studio-dock]) [data-cad-canvas-box] {
+    left: 250px;
+  }
+}
+
+/* SolidCraft's canvas colours behind the flat views, which draw on a clear canvas
+   (`text-to-cad/packages/core/src/lib/viewportTheme.js`, VIEWPORT_LOOKS). */
+[data-slot="cad-file-view"][data-viewport-scheme="light"] {
+  background: linear-gradient(#e9edf3, #cdd4df);
+}
+[data-slot="cad-file-view"][data-viewport-scheme="dark"] {
+  background: linear-gradient(#2f3541, #282e39);
+}
+[data-studio-flat] [data-slot="cad-file-view"][data-viewport-scheme="light"] {
+  background: #dbe1e9;
+}
+[data-studio-flat] [data-slot="cad-file-view"][data-viewport-scheme="dark"] {
+  background: #2c323d;
+}
+
+/* Browser: SolidCraft's 250px panel, 32px heading and 26px rows, 14px in for each level. */
+[data-panel-overlay="docked"] {
+  --foreground: var(--studio-ink) !important;
+  --frost-panel: 82% !important;
+  --frost-tint: var(--card) !important;
+  --cad-control: 26px;
+  --cad-row: 26px;
+  --cad-text-panel: 12.5px;
+  --panel-inset: 12px;
+  --tree-row-hang: 9px !important;
+  --tree-row-pad: 29.5px !important;
+  --tree-row-actions-pad: 11.5px !important;
+  bottom: auto;
+  margin-top: -1px;
+  width: 250px !important;
+  max-height: calc(100% - 114px);
+  border: solid var(--border);
+  border-width: 1px;
+}
+:where(#studio-pages) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+}
+#studio-pages[data-open] {
+  display: flex;
+}
+#studio-pages > [data-panel-scroller] {
+  overflow: auto;
+}
+[data-studio-dock="right"] [data-panel-overlay="docked"] {
+  right: 0;
+  left: auto;
+}
+[data-studio-dock="floating"] [data-panel-overlay="docked"] {
+  top: var(--studio-float-y);
+  left: var(--studio-float-x);
+  border-radius: 10px;
+}
+[data-panel-overlay="docked"] [data-panel-grip] {
+  display: none;
+}
+[data-panel-overlay="docked"] [data-panel-head] {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0;
+  box-sizing: border-box !important;
+  height: 32.5px !important;
+  padding: 0 1.5px 0 29.5px !important;
+  border-bottom: 1px solid var(--border);
+}
+[data-panel-overlay="docked"] [data-panel-head]:not(:has(input))::before {
+  flex: 1;
+  content: "Browser";
+  margin-left: -0.5px;
+  font-size: 14px;
+  font-weight: 600;
+}
+[data-panel-overlay="docked"] :is([data-flat-panel-tab-row], [data-flat-panel-heading]),
+[data-panel-overlay="docked"] [data-flat-panel-search-open] {
+  position: absolute !important;
+  visibility: hidden;
+}
+[data-panel-overlay="docked"] [data-panel-head] > :has([data-flat-panel-tab-row]) {
+  flex: none;
+}
+#studio-grip {
+  position: absolute;
+  top: 8.5px;
+  left: 11px;
+  width: 9px;
+  height: 14px;
+  background: radial-gradient(circle, var(--muted-foreground) 1px, transparent 1.4px) 0 0 / 5px 5px;
+  cursor: grab;
+  touch-action: none;
+}
+:is(#studio-seek, #studio-dots, #studio-fold) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--foreground);
+  border-radius: 6px;
+  cursor: pointer;
+}
+:is(#studio-seek, #studio-dots, #studio-fold):is(:hover, [aria-expanded="true"]) {
+  background: var(--studio-raised, var(--muted));
+}
+:is(#studio-seek, #studio-dots, #studio-fold) .studio-icon {
+  width: 18.5px;
+  height: 18.5px;
+}
+#studio-dots {
+  position: relative;
+}
+#studio-dots::before {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 16px;
+  content: "";
+  background: var(--border);
+}
+#studio-fold .studio-icon {
+  transform: rotate(180deg);
+}
+[data-studio-folded] #studio-fold .studio-icon {
+  transform: none;
+}
+[data-studio-folded] [data-panel-overlay="docked"] > :not([data-panel-head]),
+[data-studio-file-shut] [data-panel-overlay="docked"] [data-panel-scroller],
+[data-studio-folder-shut] [data-panel-overlay="docked"] [data-panel-scroller] {
+  display: none;
+}
+[data-studio-folded] [data-panel-overlay="docked"] [data-panel-head] {
+  border-bottom: 0;
+}
+/* Searching: the field takes the heading's place. */
+[data-panel-overlay="docked"] [data-panel-head]:has(input) {
+  padding-left: 27px !important;
+}
+[data-panel-head]:has(input) #studio-grip {
+  left: 4px;
+}
+[data-panel-head]:has(input) #studio-seek {
+  display: none;
+}
+#studio-find {
+  position: absolute;
+  top: 3px;
+  left: 27px;
+  display: flex;
+  align-items: center;
+  width: 160px;
+  height: 25px;
+  padding: 0 2px 0 8px;
+  background: var(--background);
+  border: 1px solid var(--ring);
+  border-radius: 8px;
+}
+#studio-find .studio-icon {
+  width: 14px;
+  height: 14px;
+}
+#studio-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  outline: none;
+}
+[data-studio-missed] {
+  display: none !important;
+}
+
+.studio-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: calc(100% - 6px);
+  height: 26px;
+  margin: 0 3px;
+  color: var(--foreground);
+  text-align: left;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#studio-tree-top {
+  flex: none;
+  padding-top: 1.5px;
+}
+.studio-row:hover {
+  background: var(--studio-raised, var(--muted));
+}
+.studio-row > * {
+  position: absolute;
+}
+.studio-row > .studio-icon {
+  left: calc(34px + var(--in));
+  width: 16px;
+  height: 16px;
+}
+.studio-row[aria-expanded] > .studio-icon:first-child {
+  left: calc(2px + var(--in));
+  width: 12px;
+  height: 12px;
+  color: var(--muted-foreground);
+}
+.studio-row > span {
+  left: calc(47px + var(--in));
+  right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateY(0.5px);
+}
+.studio-row[data-level="0"] {
+  --in: 0px;
+}
+.studio-row[data-level="0"] > .studio-icon:not(:first-child) {
+  left: 41px;
+}
+.studio-row[data-level="0"] > span {
+  left: 62px;
+}
+.studio-row[data-level="1"] {
+  --in: 14px;
+}
+.studio-row[data-level="1"] > .studio-icon:not(:first-child) {
+  left: 40px;
+}
+.studio-row[data-level="1"] > span {
+  left: 61px;
+}
+.studio-row[data-level="2"] > .studio-icon {
+  left: 54px;
+}
+.studio-row[data-level="2"] > span {
+  left: 75px;
+}
+/* The open file, SolidCraft's mark for the component being worked on. */
+.studio-row > b {
+  left: 26px;
+  width: 12px;
+  height: 12px;
+  border: 1.2px solid var(--ring);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ring) 2.6px, transparent 3px);
+}
+[data-panel-overlay="docked"] [data-flat-panel-body] {
+  padding-top: 0 !important;
+}
+[data-panel-overlay="docked"] [data-tree-row] {
+  height: 26px;
+  min-height: 26px;
+  border-radius: 6px;
+}
+[data-panel-overlay="docked"] [data-tree-row]:hover {
+  background: var(--studio-raised, var(--muted));
+}
+[data-virtual-row] {
+  height: 26px;
+}
+:has(> [data-virtual-row]) {
+  margin-bottom: var(--studio-less, 0);
+}
+[data-panel-overlay="docked"] [data-tree-guide] {
+  display: none;
+}
+[data-panel-overlay="docked"] [data-tree-row-glyph] svg {
+  color: var(--ring);
+}
+/* A row that opens has SolidCraft's arrow and folder; one that doesn't, only its icon. */
+[data-panel-overlay="docked"] [data-tree-row-glyph]:has(.lucide-chevron-right) svg {
+  color: var(--muted-foreground);
+}
+[data-panel-overlay="docked"] [data-tree-row]:has(> [data-tree-guide]) > :first-child {
+  margin-left: 4px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(> [data-tree-guide] + [data-tree-guide])
+  > :first-child {
+  margin-left: 8px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right))
+  + * {
+  padding-left: 1px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right)) {
+  width: 16px;
+  margin-left: 24.5px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(> [data-tree-guide])
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right)) {
+  margin-left: 28.5px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(> [data-tree-guide] + [data-tree-guide])
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right)) {
+  margin-left: 32.5px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:not(:has(.lucide-chevron-right))
+  svg {
+  width: 15px;
+  height: 15px;
+}
+[data-panel-overlay="docked"]
+  [data-tree-row]
+  > [data-tree-row-glyph]:has(.lucide-chevron-right)
+  + * {
+  padding-left: 29.5px;
+  background: var(--studio-folder) 8.5px 50% / 16px 16px no-repeat;
+}
+[data-panel-overlay="docked"]
+  [data-row-actions]:has(:is([data-layer-visibility], [aria-label^="Hide"], [aria-label^="Show"])) {
+  opacity: 1;
+}
+/* So its name ends before the eye that is always there. */
+[data-panel-overlay="docked"]
+  [data-tree-row]:has(
+    > [data-row-actions] :is([data-layer-visibility], [aria-label^="Hide"], [aria-label^="Show"])
+  )
+  .tree-row-name {
+  padding-right: 28px;
+  mask-image: none;
+}
+[data-panel-overlay="docked"] [data-row-actions] svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ring);
+}
+[data-studio-shown] {
+  background: var(--studio-raised, var(--muted));
+  border-radius: 6px;
+}
+
+/* Change box, SolidCraft's places */
+[data-slot="cad-file-view"] [data-quick-edit-row] {
+  bottom: 12px !important;
+  left: 50% !important;
+  width: min(560px, calc(100% - 24px)) !important;
+  transform: translateX(-50%);
+}
+[data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
+  width: clamp(380px, calc(100% - 524px), 560px) !important;
+}
+/* The tool strip is centred on the whole view, as the change box is, and moved over only as far as the
+   Browser needs. */
+[data-studio-tree]:not([data-studio-dock]) [data-cad-tool-groups] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(250px, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: start;
+  justify-items: center;
+  left: 8px !important;
+}
+[data-studio-tree]:not([data-studio-dock]) [data-cad-tool-groups] > * {
+  grid-column: 2;
+  max-height: 100%;
+}
+@media (max-width: 619px) {
+  [data-studio-tree]:not([data-studio-dock]) [data-quick-edit-row] {
+    width: calc(100% - 24px) !important;
+  }
+}
+[data-quick-edit-actions] {
+  --primary: var(--ring);
+}
+[data-quick-edit-actions] button {
+  border-radius: 10px;
+}
+[data-quick-edit-actions] button:nth-of-type(-n + 2) {
+  color: var(--studio-ink, var(--foreground));
+}
+[data-quick-edit-actions] button:nth-of-type(-n + 2):not(:hover, [aria-pressed="true"]) {
+  background: none;
+}
+[data-quick-edit-actions] button:disabled {
+  opacity: 0.4;
+}
+[data-quick-edit-note] {
+  padding-left: 8px;
+  color: var(--studio-ink, var(--foreground));
+}
+/* The view's column and percentage are the viewer's own, clear of a Browser on their side. */
+[data-studio-tree][data-studio-dock="right"]
+  [data-slot="cad-file-view"]
+  :is([data-view-column], [data-zoom-pill]) {
+  margin-right: 250px;
+}
+/* A drawing page's percentage, as the viewer draws it for its other flat views. */
+#studio-zoom {
+  --quiet: #6b7482;
+  --halo: #ffffff;
+  position: fixed;
+  top: calc(var(--studio-top) + 14px);
+  right: 14px;
+  z-index: 31;
+  width: 48px;
+  height: 28px;
+  padding: 0 6px;
+  color: var(--quiet);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: right;
+  text-shadow:
+    0 0 1px var(--halo),
+    0 0 2px var(--halo);
+  border-radius: 4px;
+  cursor: pointer;
+}
+[data-studio-look="dark"] #studio-zoom {
+  --quiet: #aeb5c1;
+  --halo: #282b33;
+}
+#studio-zoom:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+#studio-zoom[aria-expanded="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+#studio-zoom[hidden],
+[data-studio-picture] #studio-zoom {
+  display: none;
+}
+.studio-popup[data-aside] {
+  padding: 6px;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--popover) 95%, transparent);
+  border-radius: 8px;
+}
+.studio-popup[data-aside] button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+.studio-popup[data-aside] hr {
+  margin: 4px -4px;
+}
+
+/* SolidCraft's place for it. */
+[data-slot="cad-file-view"] [data-view-cube] {
+  margin: 31px 0.5px 0 0;
+  --background: var(--card);
+  --foreground: var(--muted-foreground);
+}
+/* SolidCraft's cube fades until the pointer comes near; its axes don't. */
+[data-view-cube]:not(:hover, :focus-within) svg > g[role="button"] {
+  opacity: 0.25;
+}
+[data-studio-tree][data-studio-dock="right"] [data-view-cube] {
+  margin-right: 250.5px;
+}
+
+/* Menus */
+.studio-popup {
+  position: fixed;
+  z-index: 70;
+  max-height: calc(100% - 120px);
+  padding: 5px;
+  overflow-y: auto;
+  color: var(--studio-ink, var(--foreground));
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+.studio-popup button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 7px;
+  text-align: left;
+  white-space: nowrap;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.studio-popup button:is(:hover, :focus-visible, [aria-checked="true"]) {
+  background: var(--studio-raised, var(--muted));
+  outline: none;
+}
+.studio-popup button[aria-checked="true"] {
+  color: var(--ring);
+}
+.studio-popup .studio-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ring);
+}
+.studio-popup span {
+  flex: 1;
+}
+.studio-popup small {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.studio-popup button[data-mark]::after {
+  width: 12px;
+  height: 12px;
+  margin-left: 16px;
+  content: "";
+}
+.studio-popup button[data-mark="dot"][aria-checked="true"]::after {
+  background: radial-gradient(circle, var(--ring) 2.6px, transparent 3px);
+}
+.studio-popup button[data-mark="check"][aria-checked="true"]::after {
+  background: var(--ring);
+  mask: var(--studio-check) center / contain no-repeat;
+}
+.studio-popup h6,
+#studio-palette h6 {
+  height: 25px;
+  padding-left: 9px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 25px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.studio-popup hr {
+  height: 1px;
+  margin: 5px 1px;
+  background: var(--border);
+  border: 0;
+}
+
+/* Command search: at the end of the ribbon, only its icon where there is no room. */
+#studio-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  cursor: pointer;
+}
+#studio-search:hover {
+  background: var(--studio-raised, var(--muted));
+}
+#studio-search .studio-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ring);
+}
+#studio-search kbd {
+  margin-left: 12px;
+}
+:is(#studio-search, #studio-palette) kbd {
+  flex: none;
+  padding: 0 3.5px;
+  color: var(--muted-foreground);
+  font:
+    400 12px/14.5px system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+@media (max-width: 639px) {
+  #studio-search :is(span:not(.studio-icon), kbd) {
+    display: none;
+  }
+}
+/* SolidCraft's strip goes while its search is open too. */
+[data-studio-searching] [data-cad-tool-groups] {
+  visibility: hidden;
+}
+#studio-palette {
+  position: fixed;
+  top: calc(var(--studio-top) + 3.5px);
+  left: max(12px, min(116px, 100% - 532px));
+  z-index: 70;
+  width: min(520px, calc(100% - 24px));
+  color: var(--studio-ink, var(--foreground));
+}
+#studio-palette label {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  background: var(--background);
+  border: 1px solid var(--ring);
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--studio-raised, var(--muted));
+}
+#studio-palette label .studio-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ring);
+}
+#studio-palette input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 11px;
+  font-size: 13px;
+  outline: none;
+}
+#studio-palette section {
+  margin-top: 7px;
+  padding: 3px 5px 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#studio-palette button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#studio-palette button:is(:hover, [aria-selected="true"]) {
+  background: var(--studio-raised, var(--muted));
+}
+#studio-palette button > .studio-icon {
+  width: 26px;
+  height: 26px;
+  padding: 6px;
+  color: var(--ring);
+}
+#studio-palette button > span {
+  flex: 1;
+}
+#studio-palette button > span > span {
+  display: block;
+}
+#studio-palette small {
+  display: flex;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 14px;
+}
+#studio-palette small .studio-icon {
+  width: 10px;
+  height: 10px;
+  margin: 0 1px;
+}
+#studio-palette p {
+  padding: 6px 1px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+#studio-palette footer {
+  display: flex;
+  gap: 11px;
+  height: 28px;
+  margin: 6px -5px 0;
+  padding: 0 14px;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+/* A check running: SolidCraft's busy line and its message (`styles.css`, .notice). */
+#studio-busy {
+  position: fixed;
+  inset: var(--studio-top) 0 auto;
+  z-index: 40;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--ring), transparent) 0 0 / 50% 100% no-repeat;
+  animation: studio-busy 1.4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes studio-busy {
+  to {
+    background-position: 100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #studio-busy {
+    background-size: 100% 100%;
+    animation: none;
+  }
+}
+#studio-notice {
+  position: fixed;
+  bottom: 64px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 90%;
+  padding: 8px 12px;
+  color: var(--studio-ink, var(--foreground));
+  font-size: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transform: translateX(-50%);
+}
+/* Above a strength check's colour scale, which is what the message is about. */
+body:has([data-fea-field]) #studio-notice {
+  bottom: 104px;
+}
+:is(#studio-busy, #studio-notice)[hidden] {
+  display: none;
+}
+#studio-notice[data-failed] {
+  color: var(--destructive);
+}
+#studio-notice button {
+  padding: 3px 8px;
+  color: var(--ring);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+/* A strength check's colour scale sits on the change box's line: it steps up above the box. */
+[data-slot="cad-file-view"] div:has(> [role="group"] > [data-fea-field]) {
+  bottom: 64px !important;
+}
+[data-studio-picture] div:has(> [role="group"] > [data-fea-field]) {
+  bottom: 22px !important;
+}
+/* The Browser stops above a strength check's colour scale where it reaches under it. */
+@media (max-width: 879px) {
+  [data-slot="cad-file-view"]:has([data-fea-field]) [data-panel-overlay="docked"] {
+    max-height: calc(100% - 116px);
+  }
+}

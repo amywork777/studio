@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from studio_solidcraft_changes import classify, semantic
 
 class RecoveryTests(unittest.TestCase):
@@ -14,6 +16,7 @@ class RecoveryTests(unittest.TestCase):
         after['features']=[{'id':4,'type':'extrude','sketch':2}]
         with self.assertRaises(ValueError):classify({},before,after)
 
+    @needs_solidcraft
     def test_real_rejected_feature_delete_and_replace(self):
         from studio_solidcraft import cli,invoke
         base=[{'command':'solid.box','params':{'length':60,'width':40,'height':6}}]

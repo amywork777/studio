@@ -50,12 +50,21 @@ export function cameraOrientation(camera: Camera) {
   };
 }
 
-export function cubeAngles(direction: readonly number[], camera: Camera) {
+export function cubeAngles(
+  direction: readonly number[],
+  camera: Camera,
+  screenUp?: readonly number[],
+) {
   const [x, y, z] = frameAxes(camera).map((axis) => dot(axis, direction)) as Axis;
   const horizontal = Math.hypot(x, y);
-  return {
+  const angles = {
     yaw: horizontal > 1e-6 ? Math.atan2(-x, -y) : 0,
     pitch: Math.atan2(z, horizontal),
     roll: 0,
   };
+  if (screenUp) {
+    const { x, y, z } = cameraOrientation({ ...camera, ...angles });
+    angles.roll = Math.atan2(-dot([x[0], y[0], z[0]], screenUp), dot([x[1], y[1], z[1]], screenUp));
+  }
+  return angles;
 }

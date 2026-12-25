@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vite-plus/test";
-import { ScriptPart, type PartPort } from "./scriptPart";
+import { ScriptPart, ScriptProblem, type PartPort } from "./scriptPart";
 
 function fixture() {
   const writes: Record<string, unknown>[] = [];
@@ -8,6 +8,7 @@ function fixture() {
   let building = false;
   let buildError: string | null = null;
   let buildDocument = "plate";
+  let othersOnly = false;
   const state = () => ({
     ok: true,
     document: "plate",
@@ -29,6 +30,7 @@ function fixture() {
   const port: PartPort = {
     async post(url, body) {
       const source = state();
+      if (body.probe) return { ok: true, partBuilding: building && !othersOnly };
       if (url.endsWith("/state"))
         return JSON.stringify(body.files) === JSON.stringify(source.files)
           ? { ok: true, unchanged: true, building: source.building }
@@ -93,10 +95,24 @@ function fixture() {
     done: () => {
       building = false;
     },
+    /** This part is built; the assemblies that use it are still building. */
+    ownDone: () => {
+      othersOnly = true;
+    },
   };
 }
 
 describe("SolidCraft script projection", () => {
+  it("tells a file with no script from a script that did not read and a service that did not answer", async () => {
+    const answer = (reply: unknown) =>
+      ScriptPart.open("/demo/plate.step", { ...fixture().port, post: async () => reply });
+    await expect(answer({ ok: false, reason: "no-script", error: "None" })).resolves.toBeNull();
+    await expect(answer({ ok: false, error: "line 4: invalid syntax" })).rejects.toThrow(
+      new ScriptProblem("line 4: invalid syntax"),
+    );
+    await expect(answer(null)).rejects.not.toBeInstanceOf(ScriptProblem);
+  });
+
   it("only acknowledges a cached revision when its source dependency hashes still match", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;
@@ -127,6 +143,158 @@ describe("SolidCraft script projection", () => {
       design: "design-96",
       parameters: [{ label: "LENGTH", value: 96 }],
     });
+  });
+  it("builds a part never built on this machine before opening it", async () => {
+    const f = fixture();
+    const post = f.port.post;
+    let built = false;
+    f.port.post = async (url, body) =>
+      body.probe ? { ...((await post(url, body)) as object), partBuilt: built } : post(url, body);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    expect(await part.call("editor_state", {})).toMatchObject({ rebuilding: true });
+    expect(await part.call("editor_state", {})).toMatchObject({ rebuilding: true });
+    expect(f.writes).toEqual([{ file: "plate", build: true }]);
+    built = true;
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-80" });
+  });
+  it("shows a rebuilt part before the assemblies that use it are built", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    expect(await part.call("editor_state", { revision: 1 })).toMatchObject({ rebuilding: true });
+    f.ownDone();
+    expect(await part.call("editor_state", { revision: 1 })).toMatchObject({
+      revision: 2,
+      design: "design-102",
+    });
+    expect(await part.call("editor_state", { revision: 2 })).toEqual({ unchanged: true });
+  });
+  it("builds again when the script changes during a build of it", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await part.call("editor_state", { revision: 1 });
+    f.external(104);
+    await part.call("editor_state", { revision: 1 });
+    expect(f.writes).toEqual(Array.from({ length: 2 }, () => ({ file: "plate", build: true })));
+  });
+  it("builds again once a script that stopped reading is put back", async () => {
+    const f = fixture();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await part.call("editor_state", { revision: 1 });
+    const post = f.port.post;
+    f.port.post = async () => ({ ok: false, error: "line 4: invalid syntax" });
+    await expect(part.call("editor_state", { revision: 1 })).rejects.toThrow("invalid syntax");
+    f.port.post = post;
+    f.failed();
+    expect(await part.call("editor_state", { revision: 1 })).toMatchObject({ rebuilding: true });
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-102" });
+  });
+  it("answers what is picked on the model on screen while the script is read", async () => {
+    const f = fixture();
+    const asked: Record<string, unknown>[] = [];
+    const solid = f.port.solid;
+    let read = () => {};
+    f.port.solid = async (tool, args) => {
+      if (tool === "part_native_selection") {
+        asked.push(args);
+        return { parameters: [], design: null };
+      }
+      if (args.trace && f.writes.length) await new Promise<void>((resolve) => (read = resolve));
+      return solid(tool, args);
+    };
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    f.external(102);
+    await part.call("editor_state", { revision: 1 });
+    f.done();
+    const reading = part.call("editor_state", { revision: 1 });
+    await vi.waitFor(() => expect(part.call("editor_state", {})).resolves.toBeDefined());
+    await part.call("editor_selection", { picks: [] });
+    expect(asked[0]).toMatchObject({ trace: { files: { "plate.py": "80" } } });
+    await vi.waitFor(() => {
+      read();
+      return expect(reading).resolves.toMatchObject({ design: "design-102" });
+    });
+  });
+  it("offers the built part's mesh only when it is of the script last read", async () => {
+    const f = fixture();
+    const structure = {
+      version: "v1",
+      prototypes: [{ key: "a" }],
+      instances: [{ prototype: 0, matrix: Array.from({ length: 16 }, () => 0) }],
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(structure));
+    f.port.read = async () => ({ bytes, total: bytes.length });
+    const part = (await ScriptPart.open("/demo/plate.py", f.port))!;
+    expect(await part.call("editor_mesh", {})).toEqual({ none: true });
+    await part.call("editor_state", {});
+    expect(await part.call("editor_mesh", {})).toMatchObject({ version: "v1" });
+    expect(await part.call("editor_mesh", { sourceFiles: { "plate.py": "80" } })).toEqual({
+      none: true,
+    });
+    f.external(90);
+    f.staleBuild();
+    await part.call("editor_state", {});
+    expect(await part.call("editor_mesh", {})).toEqual({ none: true });
+  });
+  it("offers the saved STEP's mesh, and says so, only until the first build here is done", async () => {
+    const f = fixture();
+    const { post } = f.port;
+    let built = false;
+    f.port.post = async (url, body) => {
+      if (body.probe) return { ok: true, partBuilt: built, partBuilding: !built };
+      if (url === "/api/v1/documents") return { kind: "step", id: String(body.path) };
+      const reply = await post(url, body);
+      return body.build || (reply as { unchanged?: boolean }).unchanged
+        ? reply
+        : { ...(reply as object), script: "/demo/plate.py" };
+    };
+    const asked: string[] = [];
+    f.port.read = async (url) => {
+      asked.push(url);
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({
+          version: "v1",
+          prototypes: [],
+          instances: [{ prototype: 0, matrix: Array.from({ length: 16 }, () => 0) }],
+        }),
+      );
+      return { bytes, total: bytes.length };
+    };
+    f.staleBuild();
+    const part = (await ScriptPart.open("plate", f.port))!;
+    expect(await part.call("editor_state", {})).toEqual({ unchanged: true, rebuilding: true });
+    await part.call("editor_mesh", {});
+    expect(asked).toEqual(["/api/v1/documents/step/%2Fdemo%2Fplate.step/structure"]);
+    built = true;
+    f.done();
+    const exports = vi.fn(async () => {});
+    f.port.exports = exports;
+    await part.call("editor_state", {});
+    // Nobody edited it, so the files beside it stay as they are.
+    expect(exports).not.toHaveBeenCalled();
+    await part.call("editor_mesh", {});
+    expect(asked.at(-1)).toBe("/api/v1/documents/model/plate/structure");
+  });
+  it("opens from an earlier reading, and never makes a model of one the script moved past", async () => {
+    const f = fixture();
+    const known = await f.port.post("/state", {});
+    f.external(90);
+    const post = vi.spyOn(f.port, "post");
+    const part = (await ScriptPart.open("plate", f.port, known))!;
+    expect(post).not.toHaveBeenCalled();
+    expect(await part.call("editor_state", {})).toEqual({ unchanged: true, rebuilding: true });
+    f.done();
+    expect(await part.call("editor_state", {})).toMatchObject({ design: "design-90" });
+    await ScriptPart.open("plate", f.port, { ok: false, reason: "no-script" });
+    expect(post).toHaveBeenLastCalledWith("/api/v1/local/edit/state", { file: "plate" });
   });
   it("rejects stale values and reloads a script edit without attributing it to the human", async () => {
     const f = fixture();
@@ -171,6 +339,37 @@ describe("SolidCraft script projection", () => {
 describe("native feature write-back", () => {
   const design = (value: string) =>
     JSON.stringify({ params: [{ name: "LENGTH", expr: value }], features: [] });
+  it("rebuilds a part shown as a finished solid from its script after an edit", async () => {
+    const f = fixture();
+    const convert = f.port.solid;
+    const step = "ISO-10303-21;";
+    const solid = (value: string, body: string) =>
+      JSON.stringify({
+        params: [{ name: "LENGTH", expr: value }],
+        features: [{ id: 1, type: "import", step: body }],
+      });
+    const native = {
+      parameters: { LENGTH: { literal: "plate.py:4:9" } },
+      solid: { reason: "it bends" },
+    };
+    f.port.solid = async (tool, args) =>
+      tool === "part_design"
+        ? { ...(await convert(tool, args)), design: solid("80", step), native }
+        : convert(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    const marked = "studio:script-solid";
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: solid("80", marked),
+        after: solid("96", marked),
+      }),
+    ).toEqual({ ok: true, rebuilding: true });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, literal: "plate.py:4:9", text: "96" },
+    ]);
+  });
   it("writes a native mapped dimension with original hashes and preserves a hand-edit note", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;
@@ -190,6 +389,36 @@ describe("native feature write-back", () => {
       },
     ]);
     expect(f.notes).toEqual(["In SolidCraft I changed LENGTH to 96."]);
+  });
+  it("carries a fixed sketch along with the size under it, and shows the script's own part again", async () => {
+    const f = fixture();
+    const { post, solid } = f.port;
+    const change = { text: "96", native_splice: { file: "plate.py", hunks: [] } };
+    f.port.post = async (url, body) => {
+      const reply = (await post(url, body)) as { files?: Record<string, string> };
+      const origin = [0, 0, Number(reply.files?.["plate.py"])];
+      return reply.files
+        ? { ...reply, sketches: [{ consumed: "plate.py:9", state: { frame: { origin } } }] }
+        : reply;
+    };
+    f.port.solid = async (tool, args) =>
+      tool === "part_resize"
+        ? { parameters: [], design: null, change, note: "Pad now follows the face under it." }
+        : solid(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: design("80"),
+        after: design("96"),
+      }),
+    ).toEqual({ ok: true, rebuilding: true });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, ...change, rebuild: false },
+      { file: "plate", build: true },
+    ]);
+    expect(f.notes).toEqual(["Pad now follows the face under it."]);
   });
   it("uses a hash-scoped journal match before classifying native undo", async () => {
     const f = fixture();
@@ -246,6 +475,25 @@ describe("native feature write-back", () => {
       command: { kind: "hole" },
     });
     expect(f.notes).toEqual(["In SolidCraft I added a hole."]);
+  });
+  it("shows the script's own part after a size it names is retyped in one feature", async () => {
+    const f = fixture();
+    const solid = f.port.solid;
+    const change = { input: { row: "plate.py:9", index: 0 }, text: "96" };
+    f.port.solid = async (tool, args) =>
+      tool === "part_native_change"
+        ? { parameters: [], design: null, change, rebuild: true }
+        : solid(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    const extrude = (distance: string) =>
+      JSON.stringify({ features: [{ id: 1, type: "extrude", extent: { distance } }] });
+    const edit = { revision: 1, before: extrude("LENGTH"), after: extrude("96") };
+    expect(await part.call("editor_native_change", edit)).toEqual({ ok: true, rebuilding: true });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, ...change, rebuild: false },
+      { file: "plate", build: true },
+    ]);
   });
   it("acknowledges consecutive native edits without rebuilding or importing a design", async () => {
     const f = fixture();

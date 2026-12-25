@@ -17,6 +17,14 @@ const studioProjectsRevision = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
+/** Bumped after every answer so whether a project is trusted re-reads. */
+const studioProjectTrustRevision = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(0).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`environment-data:studio-project-trust:revision:${environmentId}`),
+  ),
+);
+
 /** Bumped after every send so a folder's Synced or Not synced re-reads. */
 const studioSyncRevision = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(0).pipe(
@@ -62,6 +70,30 @@ export function createStudioProjectsEnvironmentAtoms<R, E>(
         Effect.sync(() =>
           registry.update(studioProjectsRevision(environmentId), (value) => value + 1),
         ),
+    }),
+    /** The person's answers for projects: whether their part scripts may run before being opened. */
+    trust: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:studio-project-trust:read",
+      tag: WS_METHODS.studioProjectTrustRead,
+      staleTimeMs: 30_000,
+      refreshTrigger: ({ environmentId }) => studioProjectTrustRevision(environmentId),
+    }),
+    /** Trusts projects, or takes that back; answers land in the order they were given. */
+    answerTrust: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:studio-project-trust:answer",
+      tag: WS_METHODS.studioProjectTrustAnswer,
+      scheduler: createAtomCommandScheduler(),
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+      onSettled: ({ environmentId }, registry) =>
+        Effect.sync(() =>
+          registry.update(studioProjectTrustRevision(environmentId), (value) => value + 1),
+        ),
+    }),
+    /** Whether getting parts ready early should wait for the computer now. */
+    aheadPause: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:studio-ahead:pause",
+      tag: WS_METHODS.studioAheadPause,
+      scheduler: createAtomCommandScheduler(),
     }),
     /** Whether a folder's online copy holds everything here. */
     syncStatus: createEnvironmentRpcQueryAtomFamily(runtime, {

@@ -536,6 +536,8 @@ export const ProjectCreateNewInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   /** The folder the project's own folder is made in; omitted uses the server's new projects folder. */
   parentFolder: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Made to hold files from elsewhere, so not trusted from the start (`studioProjectTrust`). */
+  startsRestricted: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 

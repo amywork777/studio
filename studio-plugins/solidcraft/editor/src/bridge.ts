@@ -9,6 +9,7 @@ export interface HostContext {
   readonly "studio/editLayout"?: "manual" | "ai";
   readonly "studio/working"?: { readonly working: true } | null;
   readonly "studio/nativeLease"?: number;
+  readonly "studio/nativePresentation"?: "narrow" | "full";
   readonly "studio/nativeScope"?: string;
   readonly "studio/focus"?: { path: string; line: number; nonce: number } | null;
   readonly "studio/select"?: {
@@ -17,6 +18,7 @@ export interface HostContext {
     file: string | null;
   } | null;
   readonly "studio/canAddContext"?: boolean;
+  readonly "studio/viewerControls"?: unknown;
   readonly theme?: "light" | "dark";
   readonly styles?: { readonly variables?: Readonly<Record<string, string>> };
 }
@@ -87,6 +89,10 @@ export function createBridge() {
   return {
     addContext(content: readonly unknown[]) {
       return request("ui/update-model-context", { content });
+    },
+    /** Sends a message to this thread's agent, as the person. */
+    sendMessage(text: string) {
+      return request("ui/message", { role: "user", content: [{ type: "text", text }] });
     },
     notify(method: string, params: Record<string, unknown>) {
       post({ method, params });

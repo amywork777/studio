@@ -454,44 +454,16 @@ html[data-studio-focus="hardware"]
   [data-tab-end] {
   visibility: visible;
 }
-/*
- * A narrow quiet tab gives up its close, as Chrome's do, so its name takes every press. The narrow
- * tab in front gives up its ⋯ (its menu is its right-click too) and its close stands over the end of
- * its name as a quiet tab's does, so its name keeps the tab's width ("M3x8 s…crew", not "M…").
- */
+/* A narrow active tab reserves its close button; the optional menu stays on right-click. */
 @container (max-width: 7.5rem) {
-  html[data-studio-focus="hardware"]
-    [data-right-panel-tab-list]
-    [data-active-tab="false"]
-    [data-tab-end] {
-    display: none !important;
-  }
   html[data-studio-focus="hardware"]
     [data-right-panel-tab-list]
     [data-active-tab="true"]
     [data-tab-more] {
     display: none;
   }
-  html[data-studio-focus="hardware"]
-    [data-right-panel-tab-list]
-    [data-active-tab="true"]
-    [data-tab-end] {
-    position: absolute;
-    inset-block: 0.1875rem calc(var(--studio-tab-foot) + 0.1875rem);
-    right: 0.25rem;
-    visibility: hidden;
-    align-items: center;
-    border-radius: 0 0.375rem 0.375rem 0;
-    padding-inline-start: 0.25rem;
-    background: linear-gradient(to right, transparent, var(--background) 0.25rem);
-  }
-  html[data-studio-focus="hardware"]
-    [data-right-panel-tab-list]
-    [data-active-tab="true"]:is(:hover, :focus-within)
-    [data-tab-end] {
-    visibility: visible;
-  }
 }
+
 html[data-studio-focus="hardware"] [data-right-panel-tabbar] [data-active-tab] {
   position: relative;
   isolation: isolate;

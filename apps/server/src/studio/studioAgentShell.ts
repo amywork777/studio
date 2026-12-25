@@ -11,6 +11,10 @@ export const ZSH_STARTUP_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin"] a
 /** Studio's `BASH_ENV`, which a non-interactive bash reads before its command. */
 export const BASH_ENV_FILE = "bash_env";
 
+// A function as well: a shell that sets PATH again after its startup files (Claude Code's saved one) still runs it.
+const CAD_FUNCTION = `if [ -n "\${CAD_LAUNCHER_DIR-}" ] && [ -x "$CAD_LAUNCHER_DIR/cad" ]; then
+  cad() { "$CAD_LAUNCHER_DIR/cad" "$@"; }
+fi`;
 // zsh: "$CAD_LAUNCHER_DIR" first on PATH, once (zsh splits no unquoted word, so the array form; (b) quotes the folder
 // as a pattern).
 const ZSH_CAD_FIRST = `if [[ -n "\${CAD_LAUNCHER_DIR-}" ]]; then
@@ -54,6 +58,7 @@ if [ -r "$__studio_user/${file}" ]; then
 ${follow}  ZDOTDIR="$__studio_self"
 fi
 ${history}${ZSH_CAD_FIRST}
+${CAD_FUNCTION}
 unset __studio_self __studio_user
 `;
 }
@@ -65,6 +70,7 @@ if [ -n "\${STUDIO_USER_BASH_ENV-}" ] && [ -r "$STUDIO_USER_BASH_ENV" ]; then
   . "$STUDIO_USER_BASH_ENV"
 fi
 ${CAD_FIRST}
+${CAD_FUNCTION}
 `;
 }
 

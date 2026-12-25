@@ -41,6 +41,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { ProjectTrustSettings } from "../workbench/ProjectTrustSettings";
 import { useEngineeringInterface } from "../workbench/studioInterface";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -692,6 +693,7 @@ function ProjectDetail({
             </>
           ) : null}
         </SettingsSection>
+        {engineering ? <ProjectTrustSettings members={group.memberProjects} /> : null}
         <ProjectDefaultsSettings category="project" />
         {/* A project's scripts and `t3.json` are coding tools (`CODE_SETTINGS_ROWS`). */}
         {engineering ? null : <ProjectActionsSettings />}
