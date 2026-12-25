@@ -452,6 +452,14 @@ as they were.
   `<stem>.<process>.result.json` (`components/workbench/checkResults.ts`), named as an engineer says them (Strength, Vibration,
   Casting), a study that passes saying its safety factor; a drawing is the engineering drawing's
   `<part>_drawing.pdf`. Each opens with a click.
+- **Trust before scripts run unasked.** The Overview gets listed parts ready before they are opened
+  (`useReadAhead`), which runs their scripts, so only in a project the person trusts. What is made
+  here (New, an example's copy, the agent) is trusted from the start; what comes from elsewhere
+  (Import, a backup, a clone, a folder added) is not, and its Overview asks once
+  (`TrustProjectNotice`). Until then a script runs only when its part is opened. The answer is one
+  per folder's project on the server (`StudioProjectTrust.ts`, in its state folder, never in the
+  project), changed in the project's ··· menu or its settings. No agent tool sets it. Getting parts
+  ready also waits while the computer is on battery or busy (`studioMachineLoad.ts`).
 - **Export, for the project** (Amy, 2026-11-25: one action for everything a supplier or a client
   gets, as Export, not a new name). The Overview's Export, beside Open part, has two groups:
   Everything, as one zip, what it holds as checkboxes, all on (STEP, STL, drawing PDFs, parts list,

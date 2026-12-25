@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { DraftingStandard, ProjectUnits } from "./studioDrawing.ts";
 
 /**
@@ -341,3 +341,43 @@ export class StudioDeliverablesError extends Schema.TaggedError<StudioDeliverabl
   "StudioDeliverablesError",
   { message: Schema.String },
 ) {}
+
+/**
+ * Whether Studio may run a project's part scripts before the person opens them. One answer per
+ * project on this server; none yet is restricted, and asks.
+ */
+export const StudioProjectTrustAnswer = Schema.Literals(["trusted", "restricted"]);
+export type StudioProjectTrustAnswer = typeof StudioProjectTrustAnswer.Type;
+
+export const StudioProjectTrustReadInput = Schema.Struct({
+  projectIds: Schema.Array(ProjectId),
+});
+export type StudioProjectTrustReadInput = typeof StudioProjectTrustReadInput.Type;
+
+export const StudioProjectTrustAnswerInput = Schema.Struct({
+  projectIds: Schema.NonEmptyArray(ProjectId),
+  answer: StudioProjectTrustAnswer,
+});
+export type StudioProjectTrustAnswerInput = typeof StudioProjectTrustAnswerInput.Type;
+
+export const StudioProjectTrustResult = Schema.Struct({
+  /** Only projects someone answered for. */
+  answers: Schema.Record(ProjectId, StudioProjectTrustAnswer),
+});
+export type StudioProjectTrustResult = typeof StudioProjectTrustResult.Type;
+
+/** Why getting parts ready early waits: on battery or saving power, or the computer is at work. */
+export const StudioAheadPause = Schema.Literals(["battery", "busy"]);
+export type StudioAheadPause = typeof StudioAheadPause.Type;
+
+export const StudioAheadPauseResult = Schema.Struct({ pause: Schema.NullOr(StudioAheadPause) });
+export type StudioAheadPauseResult = typeof StudioAheadPauseResult.Type;
+
+export class StudioProjectTrustError extends Schema.TaggedError<StudioProjectTrustError>()(
+  "StudioProjectTrustError",
+  { cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "Studio could not read or save which projects you trust.";
+  }
+}

@@ -6,12 +6,14 @@ import { pluginEnvironment } from "~/state/plugins";
 import { useEnvironmentQuery } from "~/state/query";
 import { showOverview, takeOpeningProject, useOpeningProjects } from "./overviewPanel";
 import { openPartInCad } from "./useOpenInWorkbench";
+import { useProjectTrust } from "./projectTrust";
 import { useProjectPart } from "./useProjectCover";
 
 /**
  * The second half of opening a project (`showProject`): once the project's files are read, its
  * main part opens beside the chat in CAD mode (`openPartInCad`; a file no viewer shows opens as a
- * document), or, with no part yet or no CAD viewer, its Overview across the window.
+ * document), or, with no part yet or no CAD viewer, its Overview across the window. So does a
+ * project the person has not trusted, as opening a part runs its script.
  */
 export function useShowProjectPart(input: {
   readonly environmentId: EnvironmentId;
@@ -23,6 +25,7 @@ export function useShowProjectPart(input: {
   const threadKey = threadRef === null ? null : scopedThreadKey(threadRef);
   const opening = useOpeningProjects((state) => threadKey !== null && state.threads.has(threadKey));
   const part = useProjectPart(environmentId, opening ? (input.cwd ?? "") : "");
+  const { trust } = useProjectTrust(environmentId, opening ? input.cwd : null);
   const plugins = useEnvironmentQuery(
     opening ? pluginEnvironment.list({ environmentId, input: {} }) : null,
   ).data?.plugins;
@@ -33,10 +36,12 @@ export function useShowProjectPart(input: {
     const viewer = plugins.some(
       (plugin) => plugin.enabled && plugin.views.some((view) => view.tool === "cad_open"),
     );
+    if (trust === "reading") return;
+    const opens = viewer && trust === "trusted";
     // Without a CAD viewer a part has nowhere to show, and its models are never read.
-    if (viewer && part === undefined) return;
+    if (opens && part === undefined) return;
     if (!takeOpeningProject(threadRef)) return;
-    if (!viewer || part === null || part === undefined) showOverview(threadRef);
+    if (!opens || part === null || part === undefined) showOverview(threadRef);
     else openPartInCad(plugins, threadRef, part);
-  }, [opening, threadRef, plugins, part]);
+  }, [opening, threadRef, plugins, part, trust]);
 }

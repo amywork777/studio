@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as StudioProjectTrust from "../studio/StudioProjectTrust.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -148,6 +149,8 @@ export class ManagedProjectFolders extends Context.Service<
     readonly createNamedProject: (input: {
       readonly name: string;
       readonly parentFolder?: string;
+      /** For files that come from elsewhere: Studio runs none of its scripts until it is trusted. */
+      readonly startsRestricted?: boolean;
     }) => Effect.Effect<
       {
         readonly projectId: ProjectId;
@@ -156,6 +159,11 @@ export class ManagedProjectFolders extends Context.Service<
       },
       NamedProjectError
     >;
+    /** Trusts the project `create` makes in a folder that was not there before (`StudioProjectTrust`). */
+    readonly trustingNewFolder: <A extends { readonly id: ProjectId }, E, R>(
+      workspaceRoot: string,
+      create: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     /**
      * `git init` and a first commit of everything in a folder that keeps no history (a failed
      * commit returns why in `commitError`). A folder with a history is left alone, or with `keep`
@@ -268,6 +276,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const trust = yield* StudioProjectTrust.StudioProjectTrust;
   const home = yield* HostProcess.HomeDirectory;
   const studioNewProjectsDir = (yield* HostProcess.Environment).STUDIO_NEW_PROJECTS_DIR?.trim();
   // A fork that names itself (VITE_APP_BASE_NAME, as its web and desktop builds read it) is not T3 Code.
@@ -600,11 +609,24 @@ const make = Effect.gen(function* () {
         ),
         Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
       );
+    if (input.startsRestricted !== true) yield* trust.trustMadeHere(project.id);
     return {
       projectId: project.id,
       workspaceRoot,
       ...(commitError === undefined ? {} : { commitError }),
     };
+  });
+
+  const trustingNewFolder: ManagedProjectFolders["Service"]["trustingNewFolder"] = Effect.fn(
+    "ManagedProjectFolders.trustingNewFolder",
+  )(function* (workspaceRoot, create) {
+    // Unknown counts as there: only a folder this made is trusted.
+    const there = yield* fileSystem
+      .exists(expandHomePath(workspaceRoot, home))
+      .pipe(Effect.orElseSucceed(() => true));
+    const project = yield* create;
+    if (!there) yield* trust.trustMadeHere(project.id);
+    return project;
   });
 
   // What is in the folder now, kept as one version; nothing is committed when nothing changed.
@@ -679,8 +701,11 @@ const make = Effect.gen(function* () {
     namedProjectsRoot,
     newProjectsRoot,
     createNamedProject,
+    trustingNewFolder,
     startHistory,
   });
 });
 
-export const layer = Layer.effect(ManagedProjectFolders, make);
+export const layer = Layer.effect(ManagedProjectFolders, make).pipe(
+  Layer.provide(StudioProjectTrust.layer),
+);

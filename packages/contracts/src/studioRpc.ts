@@ -6,6 +6,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import {
   AuthProvidersManageScope,
   AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
@@ -36,6 +37,7 @@ import {
 import {
   ProjectStartHistoryInput,
   ProjectStartHistoryResult,
+  StudioAheadPauseResult,
   StudioDeliverablesError,
   StudioDeliverablesInput,
   StudioDeliverablesResult,
@@ -45,6 +47,10 @@ import {
   StudioProjectsSaveInput,
   StudioProjectsSaveResult,
   StudioProjectsTrashInput,
+  StudioProjectTrustAnswerInput,
+  StudioProjectTrustError,
+  StudioProjectTrustReadInput,
+  StudioProjectTrustResult,
   StudioGitHubSignInCheckInput,
   StudioGitHubSignInCheckResult,
   StudioGitHubSignInError,
@@ -78,6 +84,9 @@ export const STUDIO_WS_METHODS = {
   studioProjectsList: "studioProjects.list",
   studioProjectsSave: "studioProjects.save",
   studioProjectsTrash: "studioProjects.trash",
+  studioProjectTrustRead: "studioProjectTrust.read",
+  studioProjectTrustAnswer: "studioProjectTrust.answer",
+  studioAheadPause: "studioAhead.pause",
   studioDeliverablesPack: "studioDeliverables.pack",
   studioSyncSend: "studioSync.send",
   studioSyncRestore: "studioSync.restore",
@@ -203,6 +212,24 @@ const WsStudioProjectsTrashRpc = Rpc.make(STUDIO_WS_METHODS.studioProjectsTrash,
   error: StudioProjectsError,
 });
 
+const WsStudioProjectTrustReadRpc = Rpc.make(STUDIO_WS_METHODS.studioProjectTrustRead, {
+  payload: StudioProjectTrustReadInput,
+  success: StudioProjectTrustResult,
+  error: StudioProjectTrustError,
+});
+
+const WsStudioProjectTrustAnswerRpc = Rpc.make(STUDIO_WS_METHODS.studioProjectTrustAnswer, {
+  payload: StudioProjectTrustAnswerInput,
+  success: StudioProjectTrustResult,
+  error: StudioProjectTrustError,
+});
+
+// Whether getting parts ready early should wait: the computer is on battery or busy.
+const WsStudioAheadPauseRpc = Rpc.make(STUDIO_WS_METHODS.studioAheadPause, {
+  payload: Schema.Struct({}),
+  success: StudioAheadPauseResult,
+});
+
 // Writes the project's deliverables package: exports by the CAD tools, copies, the receipt, a zip.
 const WsStudioDeliverablesPackRpc = Rpc.make(STUDIO_WS_METHODS.studioDeliverablesPack, {
   payload: StudioDeliverablesInput,
@@ -259,6 +286,9 @@ export const STUDIO_RPCS = [
   WsStudioProjectsListRpc,
   WsStudioProjectsSaveRpc,
   WsStudioProjectsTrashRpc,
+  WsStudioProjectTrustReadRpc,
+  WsStudioProjectTrustAnswerRpc,
+  WsStudioAheadPauseRpc,
   WsStudioDeliverablesPackRpc,
   WsStudioSyncSendRpc,
   WsStudioSyncRestoreRpc,
@@ -278,6 +308,8 @@ export const STUDIO_CLIENT_GUARDED_RPC_SCOPES = {
   [STUDIO_WS_METHODS.pluginsSkillSave]: AuthProvidersManageScope,
   [STUDIO_WS_METHODS.pluginsSkillCopy]: AuthProvidersManageScope,
   [STUDIO_WS_METHODS.pluginsSkillRemove]: AuthProvidersManageScope,
+  // A trusted project's scripts run on this environment unasked, as a terminal's commands would.
+  [STUDIO_WS_METHODS.studioProjectTrustAnswer]: AuthTerminalOperateScope,
   [STUDIO_WS_METHODS.studioSyncSend]: AuthSourceControlWriteScope,
   [STUDIO_WS_METHODS.studioSyncRestore]: AuthSourceControlWriteScope,
   [STUDIO_WS_METHODS.studioGitHubSignInStart]: AuthSourceControlWriteScope,

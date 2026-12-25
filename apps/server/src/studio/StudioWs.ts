@@ -10,6 +10,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import type { RpcGroup } from "effect/rpc";
 
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as PluginService from "../plugins/PluginService.ts";
 import * as PluginUsageEvents from "../plugins/usageEvents.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -20,7 +21,9 @@ import * as SkillUse from "../telemetry/SkillUse.ts";
 import * as StudioAnalytics from "../telemetry/StudioAnalytics.ts";
 import * as StudioDeliverables from "./StudioDeliverables.ts";
 import * as StudioGitHubSignIn from "./StudioGitHubSignIn.ts";
+import { aheadPause, readCpuShare } from "./studioMachineLoad.ts";
 import * as StudioProjects from "./StudioProjects.ts";
+import * as StudioProjectTrust from "./StudioProjectTrust.ts";
 import * as StudioSamples from "./StudioSamples.ts";
 import * as StudioSync from "./StudioSync.ts";
 
@@ -96,6 +99,8 @@ export const makeHandlers = Effect.fn("ws.makeStudioHandlers")(function* (
 ) {
   const plugins = yield* PluginService.PluginService;
   const studioProjects = yield* StudioProjects.StudioProjects;
+  const studioProjectTrust = yield* StudioProjectTrust.StudioProjectTrust;
+  const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
   const studioSync = yield* StudioSync.StudioSync;
   const studioGitHubSignIn = yield* StudioGitHubSignIn.StudioGitHubSignIn;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -154,6 +159,16 @@ export const makeHandlers = Effect.fn("ws.makeStudioHandlers")(function* (
               : analytics.record("studio.project.deleted")
           ).pipe(Effect.ignore),
         ),
+      ),
+    [WS_METHODS.studioProjectTrustRead]: (input) =>
+      studioProjectTrust.answers(input.projectIds).pipe(Effect.map((answers) => ({ answers }))),
+    [WS_METHODS.studioProjectTrustAnswer]: (input) =>
+      studioProjectTrust
+        .answer(input.projectIds, input.answer)
+        .pipe(Effect.map((answers) => ({ answers }))),
+    [WS_METHODS.studioAheadPause]: () =>
+      Effect.all([backgroundPolicy.snapshot, readCpuShare]).pipe(
+        Effect.map(([{ hostPower }, share]) => ({ pause: aheadPause(hostPower, share) })),
       ),
     [WS_METHODS.studioSyncSend]: (input) =>
       studioSync.send(input).pipe(

@@ -56,6 +56,7 @@ import { useEngineeringInterface } from "./studioInterface";
 import { MODULE_HEADING, SECTION_STACK } from "./studioLayout";
 import { folderProject, useEnvironmentFolders } from "./useProjectFolders";
 import { useSimpleView } from "./simpleView";
+import { useProjectTrust } from "./projectTrust";
 import { useOpenFromOverview } from "./useOpenInWorkbench";
 import { useSaveStudioProject, useStudioProjectAt } from "./useStudioProjects";
 
@@ -442,11 +443,20 @@ export function ProjectPage(props: {
   const saveProject = useSaveStudioProject(environmentId);
   const knownFolders = useEnvironmentFolders(environmentId);
   const isProject = props.projectId !== null;
+  const projectTrust = useProjectTrust(environmentId, cwd);
+  // A chat's own scratch folder was made here and holds only what the chat made.
+  const trust: typeof projectTrust =
+    isProject || studio !== null ? projectTrust : { trust: "trusted", answer: null };
   const folders = studio?.project.folders ?? [cwd];
   const name = studio?.project.name ?? props.projectName;
   const open = useOpenFromOverview(threadRef);
   // Files dropped on the Overview go into the project, as onto a Drive folder; one part opens.
-  const importer = importIntoProject(isProject && plainWords ? cwd : null, name, open);
+  // Opening a part runs its script, so in a project not trusted the person opens it themselves.
+  const importer = importIntoProject(
+    isProject && plainWords ? cwd : null,
+    name,
+    trust.trust === "trusted" ? open : undefined,
+  );
   // What it is, as the brief says it: the project's description under its name.
   const purpose = studio?.project.brief.purpose.trim().split("\n")[0]?.trim() ?? "";
   const byHand = !useSimpleView();
@@ -657,6 +667,7 @@ export function ProjectPage(props: {
             mutationId={props.workspaceMutationId}
             composerRef={composerRef}
             projectRefs={projectRefs}
+            trust={trust}
             folderNames={folderNames}
             currentThreadId={threadRef.threadId}
             onOpen={openPath}
