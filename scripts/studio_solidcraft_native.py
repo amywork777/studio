@@ -7,6 +7,19 @@ class Unsupported(ValueError):
     """The trace cannot yet be represented without losing modeling intent."""
 
 
+def uses(view):
+    """The features made of a sketch, with the areas of it each names."""
+    return view.get('users') or [{'row': view.get('consumed'), 'regions': None}]
+
+
+def picked_profiles(view, row):
+    regions = next(use['regions'] for use in uses(view) if use['row'] == row)
+    if regions is None:
+        return {'type': 'all'}
+    picks = [{'type': 'points', 'points': [each['near']]} if each['near'] else {'type': 'curves', 'loops': [each['curves']]} for each in regions]
+    return picks[0] if len(picks) == 1 else {'type': 'mixed', 'picks': picks}
+
+
 def projection(trace, steps=None, *, bindings_only=False):
     if trace.get('units', 'mm') != 'mm':
         raise Unsupported('Native script projection currently supports millimeter scripts only.')
@@ -70,6 +83,21 @@ def projection(trace, steps=None, *, bindings_only=False):
             for axis in ('origin', 'x', 'z')
         ):
             offsets[site] = row, *items[0]
+    # The sketch each script line drew, for a feature that uses it again.
+    drawn = {}
+
+    def extrusion(number, feature, row, sid, eid, profiles):
+        height = row['inputs'][0]
+        if height['label'] != 'Height' or not math.isfinite(height['value']) or height['value'] == 0:
+            raise Unsupported('Only finite distance extrusions are supported.')
+        scale = -1 if height['value'] < 0 else 1
+        expr = expression(height)
+        distance = parameter(f'sc_f{eid}_depth', f'-({expr})' if scale == -1 else expr, binding(height, row, 0, scale))
+        first_body = not any(item['kind'] != 'Sketch' for item in features.values())
+        operation = 'cut' if feature['kind'] == 'Cut-Extrude' else ('new_body' if first_body else 'join')
+        command('timeline.add', {'feature': {'id': eid, 'name': feature.get('named') or f"{feature['kind']} {number+1}", 'type': 'extrude', 'sketch': sid, 'extent': {'convention': 'total_distance', 'direction': 'negative' if scale == -1 else 'positive', 'distance': distance}, 'operation': operation, 'profiles': profiles, 'body_names': ['Part'] if first_body else [], 'participants': [] if first_body else ['Part'], 'suppressed': False}})
+        features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
+
     next_id = 1
     for number, feature in enumerate(trace['features']):
         if feature.get('suppressed'):
@@ -179,15 +207,25 @@ def projection(trace, steps=None, *, bindings_only=False):
         if feature['kind'] not in ('Sketch', 'Boss-Extrude', 'Cut-Extrude', 'Boss-Revolve', 'Cut-Revolve'):
             raise Unsupported(f"Native projection does not support {feature['kind']} yet.")
         row = rows.get(feature['key'], {'key': feature['key'], 'inputs': []})
-        candidates = [s for s in trace['sketches'] if s['file'] == feature['file'] and s['line'] == feature['line']] if standalone else [s for s in trace['sketches'] if s.get('consumed') == row['key']]
+        candidates = [s for s in trace['sketches'] if s['file'] == feature['file'] and s['line'] == feature['line']] if standalone else [s for s in trace['sketches'] if any(use['row'] == row['key'] for use in uses(s))]
         if len(candidates) != 1:
             raise Unsupported('An extrusion must consume exactly one traced sketch.')
         view = candidates[0]
         state = view['state']
         if not state or state.get('errors'):
             raise Unsupported('Sketch did not solve.')
+        drawn_at = view['file'], view['line']
+        again = drawn.get(drawn_at)
+        if again:
+            if feature['kind'] not in ('Boss-Extrude', 'Cut-Extrude'):
+                raise Unsupported('Only extrusions share a sketch yet.')
+            sid, eid = again, next_id
+            next_id += 1
+            extrusion(number, feature, row, sid, eid, picked_profiles(view, row['key']))
+            continue
         sid, eid = next_id, next_id + 1
         next_id += 1 if standalone else 2
+        drawn[drawn_at] = sid
         points = [{'id': 'origin' if p['id'] == 'Origin' else p['id'], 'pos': [p['x'], p['y']], 'fixed': p['fixed']} for p in state['points']]
         pi = {p['id']: i for i, p in enumerate(state['points'])}
         ci = {c['id']: i for i, c in enumerate(state['curves'])}
@@ -269,17 +307,8 @@ def projection(trace, steps=None, *, bindings_only=False):
             features[str(sid)] = {'key': row['key'], 'file': view['file'], 'line': view['line'], 'kind': 'Sketch'}
             features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
             continue
-        height = row['inputs'][0]
-        if height['label'] != 'Height' or not math.isfinite(height['value']) or height['value'] == 0:
-            raise Unsupported('Only finite distance extrusions are supported.')
-        scale = -1 if height['value'] < 0 else 1
-        expr = expression(height)
-        distance = parameter(f'sc_f{eid}_depth', f'-({expr})' if scale == -1 else expr, binding(height, row, 0, scale))
-        first_body = not any(item['kind'] != 'Sketch' for item in features.values())
-        operation = 'cut' if feature['kind'] == 'Cut-Extrude' else ('new_body' if first_body else 'join')
-        command('timeline.add', {'feature': {'id': eid, 'name': feature.get('named') or f"{feature['kind']} {number+1}", 'type': 'extrude', 'sketch': sid, 'extent': {'convention': 'total_distance', 'direction': 'negative' if scale == -1 else 'positive', 'distance': distance}, 'operation': operation, 'profiles': {'type': 'all'}, 'body_names': ['Part'] if first_body else [], 'participants': [] if first_body else ['Part'], 'suppressed': False}})
+        extrusion(number, feature, row, sid, eid, picked_profiles(view, row['key']))
         features[str(sid)] = {'key': row['key'], 'file': view['file'], 'line': view['line'], 'kind': 'Sketch'}
-        features[str(eid)] = {k: feature[k] for k in ('key', 'file', 'line', 'kind')}
     if not features:
         raise Unsupported('No supported script features.')
     return {'commands': [] if bindings_only else commands, 'bindings': {'parameters': parameters, 'features': features}}

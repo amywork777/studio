@@ -227,7 +227,7 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
     here = Path(__file__).resolve().parent
     for skill in sorted((here.parent / "studio-workspace-skills").glob("*/SKILL.md")):
         shutil.copytree(skill.parent, plugin / "skills" / skill.parent.name)
-    for name in ("studio_solidcraft.py", "studio_solidcraft_native.py", "studio_solidcraft_changes.py", "studio_solidcraft_workspace.py", "studio_solidcraft_assembly.py", "studio_solidcraft_assembly_faces.py", "studio_solidcraft_history_undo.py", 'studio_solidcraft_finishing.py', 'studio_solidcraft_sketch_writeback.py', 'studio_solidcraft_history_writeback.py', 'studio_solidcraft_workspace_source.py', 'studio_solidcraft_built.py', 'studio_solidcraft_drawing.py', 'studio_solidcraft_check.py'):
+    for name in ("studio_solidcraft.py", "studio_solidcraft_native.py", "studio_solidcraft_changes.py", "studio_solidcraft_workspace.py", "studio_solidcraft_assembly.py", "studio_solidcraft_assembly_faces.py", "studio_solidcraft_history_undo.py", 'studio_solidcraft_finishing.py', 'studio_solidcraft_sketch_writeback.py', 'studio_solidcraft_history_writeback.py', 'studio_solidcraft_workspace_source.py', 'studio_solidcraft_built.py', 'studio_solidcraft_drawing.py', 'studio_solidcraft_check.py', 'studio_solidcraft_follow.py'):
         shutil.copy2(here / name, plugin)
     subprocess.run(["node", str(here / "editor-pages.ts"), str(plugin / "editor.html")], check=True)
     editor = {"command": python, "args": ["-P", "-B", "${PLUGIN_ROOT}/studio_solidcraft.py"],

@@ -53,10 +53,12 @@ export class Early {
   moved = false;
   /** SolidCraft has not started, so all of the part is drawn here. */
   alone = false;
-  full = false;
+  full = true;
   /** SolidCraft's Browser is up, or will be once SolidCraft draws it. */
   tree = () => true;
   last: LastPicture | undefined;
+  /** The room that picture's panels take of the view as it is now. */
+  private panels: LastPicture["panels"];
   private view: QuickView | undefined;
   private lens: Lens | undefined;
   private over: Element | null = null;
@@ -67,8 +69,14 @@ export class Early {
   private gone: (() => void)[] = [];
   private looking = 0;
   private backdrop: HTMLCanvasElement | undefined;
+  /** The picture under the part is of the whole view, not only of its tree. */
+  private pictured = false;
   /** The view is still the one in the picture under it, which has more in it than this draws. */
   private resting = false;
+  /** Nobody has looked round the part since it opened as it was left. */
+  private asLeft = false;
+
+  private sizes = new ResizeObserver(() => this.resized());
 
   constructor(
     private app: () => SolidCraft | undefined,
@@ -112,7 +120,10 @@ export class Early {
     this.picks = [];
     this.over = null;
     hand.click = (event) => this.click(event);
-    if (alone) this.layPicture(canvas);
+    if (alone) {
+      this.layPicture(canvas);
+      this.sizes.observe(canvas);
+    }
     this.follow(this.lens);
   }
 
@@ -120,6 +131,7 @@ export class Early {
   async handOver() {
     const app = this.app();
     if (!this.alone || !app) return;
+    this.sizes.disconnect();
     this.alone = false;
     if (Object.keys(this.set).length) await app.request("ui.set", this.set);
     this.set = {};
@@ -127,8 +139,7 @@ export class Early {
     await app.request("document.revision");
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
-    this.backdrop?.remove();
-    this.backdrop = undefined;
+    this.keepTree();
     if (!this.built || !this.view) return;
     this.view.canvas.style.clipPath = "";
     this.view.show(this.built, false);
@@ -157,12 +168,46 @@ export class Early {
   /** Looks at the part as it was left, which the picture under it already shows. */
   start(view: Params) {
     this.frame(view);
-    if (view.fit || !this.backdrop || !this.built) return;
-    this.resting = true;
-    this.view!.show(this.built, false);
+    this.asLeft = !view.fit;
+    this.rest();
+  }
+
+  private laid = "";
+  private layout() {
+    const { width, height } = this.size();
+    return [width, height, this.full].join();
+  }
+
+  private rest() {
+    this.resting = this.asLeft && this.pictured;
+    this.view?.show(this.built!, !this.resting);
+    this.view?.mark(this.picks, this.over);
+    this.follow(this.lens);
+  }
+
+  /** The view changed size, or its tools changed layout, before SolidCraft had started. */
+  resized() {
+    if (!this.alone || !this.built || this.laid === this.layout()) return;
+    this.layPicture(document.getElementById("solidcraft_canvas")!);
+    if (!this.asLeft && !this.moved) this.frame({ fit: true });
+    this.rest();
+  }
+
+  /** SolidCraft's tree is all but empty until it has the design, so the last one stays over it till then. */
+  private keepTree() {
+    const tree = this.panels?.tree;
+    if (!tree || !this.backdrop || !this.tree()) return this.dropTree();
+    const top = this.full ? RIBBON : 0;
+    this.backdrop.style.clipPath = `polygon(0 ${top}px, ${tree[0]}px ${top}px, ${tree[0]}px ${tree[1]}px, 0 ${tree[1]}px)`;
+  }
+
+  dropTree() {
+    this.backdrop?.remove();
+    this.backdrop = undefined;
   }
 
   private wake() {
+    this.asLeft = false;
     if (!this.resting || !this.built || !this.view) return;
     this.resting = false;
     this.view.show(this.built, true);
@@ -173,8 +218,10 @@ export class Early {
   clear() {
     this.view?.dispose();
     this.view = undefined;
-    this.backdrop?.remove();
-    this.backdrop = undefined;
+    this.dropTree();
+    this.sizes.disconnect();
+    this.panels = undefined;
+    this.asLeft = this.pictured = false;
     this.built = undefined;
     this.alone = this.measuring = false;
     this.picks = [];
@@ -249,7 +296,7 @@ export class Early {
     if (!this.alone) return false;
     const [x, y] = this.place(event);
     const { height } = this.size();
-    const tree = this.last?.panels?.tree;
+    const tree = this.panels?.tree;
     return (
       (this.full && (y < RIBBON || y > height - HISTORY)) || (!!tree && x < tree[0] && y < tree[1])
     );
@@ -363,7 +410,7 @@ export class Early {
         layout: "compact",
         paletteOpen: false,
         showNavigationBar: false,
-        showBrowser: Boolean(this.last?.panels?.tree),
+        showBrowser: Boolean(this.panels?.tree),
         showTimeline: this.full,
         pickMode: "faces",
         pickOff: [],
@@ -378,7 +425,7 @@ export class Early {
   }
 
   private handles(prefix: string) {
-    const tree = this.last?.panels?.tree;
+    const tree = this.panels?.tree;
     if (prefix === "browser:")
       return tree ? [{ name: "browser:magnifier", x: tree[0] - 72, y: 0 }] : [];
     if (prefix === "axis_view:home")
@@ -390,7 +437,7 @@ export class Early {
   private fitted(camera: Camera): Camera {
     const { min, max } = this.built!;
     const { width, height } = this.size();
-    const left = this.last?.panels?.tree?.[0] ?? (this.tree() ? BROWSER : 0);
+    const left = this.panels?.tree?.[0] ?? (this.tree() ? BROWSER : 0);
     const top = this.full ? RIBBON : 0;
     const free = [Math.max(1, width - left), Math.max(1, height - top - (this.full ? HISTORY : 0))];
     const { x, y, z } = cameraOrientation(camera);
@@ -417,18 +464,30 @@ export class Early {
   /** The view as it was left lies under the part, for the panels SolidCraft has yet to draw. */
   private layPicture(canvas: HTMLElement) {
     const { last, full } = this;
-    if (!last?.panels || last.panels.full !== full) return this.bare();
+    this.pictured = false;
+    this.laid = this.layout();
+    if (!last?.panels) return this.bare();
     const { width, height } = this.size();
-    if (Math.abs(last.at.width - width) > 2 || Math.abs(last.at.height - height) > 2)
-      return this.bare();
+    this.pictured =
+      last.panels.full === full &&
+      Math.abs(last.at.width - width) <= 2 &&
+      Math.abs(last.at.height - height) <= 2;
+    const top = full ? RIBBON : 0;
+    const bottom = height - (full ? HISTORY : 0);
+    // The tree is the same at any size of view, and only starts lower under the full ribbon.
+    const from = last.panels.full ? RIBBON : 0;
+    if (!this.pictured) {
+      if (!last.panels.tree || !this.tree()) return this.bare();
+      const [across, down] = last.panels.tree;
+      const tree = [across, Math.min(bottom, down - from + top)] as const;
+      this.panels = { tree, full };
+    } else this.panels = last.panels;
     const under = document.createElement("canvas");
     under.className = "still";
     this.backdrop?.remove();
     this.backdrop = under;
     canvas.after(under);
-    const [across, down] = last.panels.tree ?? [0, 0];
-    const top = full ? RIBBON : 0;
-    const bottom = height - (full ? HISTORY : 0);
+    const [across, down] = this.panels?.tree ?? [0, 0];
     this.keepTo([
       [across, top],
       [width, top],
@@ -437,15 +496,21 @@ export class Early {
       [0, Math.max(top, down)],
       [across, Math.max(top, down)],
     ]);
+    const { pictured } = this;
     void createImageBitmap(last.image).then((image) => {
-      under.width = image.width;
-      under.height = image.height;
-      under.getContext("2d")!.drawImage(image, 0, 0);
+      const scale = image.width / last.at.width;
+      under.width = pictured ? image.width : width * scale;
+      under.height = pictured ? image.height : height * scale;
+      const paper = under.getContext("2d")!;
+      if (pictured) return paper.drawImage(image, 0, 0);
+      const tree = [across * scale, (down - top) * scale] as const;
+      paper.drawImage(image, 0, from * scale, ...tree, 0, top * scale, ...tree);
     });
   }
 
   private bare() {
-    if (this.last?.panels) this.last = { ...this.last, panels: { tree: null, full: this.full } };
+    this.dropTree();
+    this.panels = this.last?.panels && { tree: null, full: this.full };
     // The ribbon and History have their room before SolidCraft draws them.
     const { width, height } = this.size();
     const [top, bottom] = this.full ? [RIBBON, height - HISTORY] : [0, height];

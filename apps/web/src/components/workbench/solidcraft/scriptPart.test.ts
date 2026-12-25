@@ -113,32 +113,6 @@ describe("SolidCraft script projection", () => {
     await expect(answer(null)).rejects.not.toBeInstanceOf(ScriptProblem);
   });
 
-  it("opens a script's later part as its own solid, never as the first", async () => {
-    const [first, later] = [0, 1].map((n) => `17012a8b-4773-56c2-b9d6-b4f01b3712e${n}`);
-    const f = fixture();
-    const base = f.port.post;
-    const solid = f.port.solid;
-    const asked: Record<string, unknown>[] = [];
-    f.port.post = async (url, body) => {
-      const reply = (await base(url, body)) as { document?: string };
-      return reply.document ? { ...reply, document: first } : reply;
-    };
-    f.port.solid = async (tool, args) => {
-      asked.push(args);
-      return { ...(await solid(tool, args)), native: { parameters: {} }, name: "screw" };
-    };
-    const own = (await ScriptPart.open(first!, f.port))!;
-    expect(own.document).toBe(first);
-    const part = (await ScriptPart.open(later!, f.port))!;
-    const shown = await part.call("editor_state", {});
-    expect(asked[0]).toMatchObject({ document: later, values: [], trace: { later: true } });
-    expect(shown).toMatchObject({ name: "screw" });
-    await expect(
-      part.call("editor_native_change", { revision: 1, before: "{}", after: "{ }" }),
-    ).rejects.toThrow("shares its script");
-    expect(f.writes).toEqual([]);
-  });
-
   it("only acknowledges a cached revision when its source dependency hashes still match", async () => {
     const f = fixture();
     const part = (await ScriptPart.open("plate", f.port))!;
@@ -416,6 +390,36 @@ describe("native feature write-back", () => {
     ]);
     expect(f.notes).toEqual(["In SolidCraft I changed LENGTH to 96."]);
   });
+  it("carries a fixed sketch along with the size under it, and shows the script's own part again", async () => {
+    const f = fixture();
+    const { post, solid } = f.port;
+    const change = { text: "96", native_splice: { file: "plate.py", hunks: [] } };
+    f.port.post = async (url, body) => {
+      const reply = (await post(url, body)) as { files?: Record<string, string> };
+      const origin = [0, 0, Number(reply.files?.["plate.py"])];
+      return reply.files
+        ? { ...reply, sketches: [{ consumed: "plate.py:9", state: { frame: { origin } } }] }
+        : reply;
+    };
+    f.port.solid = async (tool, args) =>
+      tool === "part_resize"
+        ? { parameters: [], design: null, change, note: "Pad now follows the face under it." }
+        : solid(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    expect(
+      await part.call("editor_native_change", {
+        revision: 1,
+        before: design("80"),
+        after: design("96"),
+      }),
+    ).toEqual({ ok: true, rebuilding: true });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, ...change, rebuild: false },
+      { file: "plate", build: true },
+    ]);
+    expect(f.notes).toEqual(["Pad now follows the face under it."]);
+  });
   it("uses a hash-scoped journal match before classifying native undo", async () => {
     const f = fixture();
     const solid = f.port.solid;
@@ -471,6 +475,25 @@ describe("native feature write-back", () => {
       command: { kind: "hole" },
     });
     expect(f.notes).toEqual(["In SolidCraft I added a hole."]);
+  });
+  it("shows the script's own part after a size it names is retyped in one feature", async () => {
+    const f = fixture();
+    const solid = f.port.solid;
+    const change = { input: { row: "plate.py:9", index: 0 }, text: "96" };
+    f.port.solid = async (tool, args) =>
+      tool === "part_native_change"
+        ? { parameters: [], design: null, change, rebuild: true }
+        : solid(tool, args);
+    const part = (await ScriptPart.open("plate", f.port))!;
+    await part.call("editor_state", {});
+    const extrude = (distance: string) =>
+      JSON.stringify({ features: [{ id: 1, type: "extrude", extent: { distance } }] });
+    const edit = { revision: 1, before: extrude("LENGTH"), after: extrude("96") };
+    expect(await part.call("editor_native_change", edit)).toEqual({ ok: true, rebuilding: true });
+    expect(f.writes).toEqual([
+      { file: "plate", files: { "plate.py": "80" }, ...change, rebuild: false },
+      { file: "plate", build: true },
+    ]);
   });
   it("acknowledges consecutive native edits without rebuilding or importing a design", async () => {
     const f = fixture();

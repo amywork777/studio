@@ -9,12 +9,14 @@ export interface Evaluation {
 
 /** Bound to names in the runtime's own script, which it is appended to. */
 const worker = `
+let started;
 self.addEventListener("message", async ({ data }) => {
   if (data?.module) {
-    await __wbg_init({ module_or_path: data.module });
-    self.onmessage = null;
+    started = __wbg_init({ module_or_path: data.module }).then(() => (self.onmessage = null));
+    started.catch(() => {});
   } else if (data?.request)
     try {
+      await started;
       self.postMessage({ reply: studio_evaluate(data.request) });
     } catch (error) {
       self.postMessage({ error: String(error) });

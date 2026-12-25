@@ -1,9 +1,13 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { pluginEnvironment } from "~/state/plugins";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { TEXT_TO_CAD } from "../library/skillAvailability";
 import { documentApi, readOpenedDocument } from "../partContext";
 import { useCadService, useEnvironmentCadGet } from "../useVersions";
 import { isScriptSource } from "./editorTarget";
+import { designRequest } from "./scriptPart";
 
 /** What was read ahead, once for each version of a part while the app runs. */
 const asked = new Set<string>();
@@ -26,6 +30,11 @@ const MOST = 12;
 const BOARD = /\.kicad_pcb$/i;
 /** KiCad takes seconds to draw a board, and the service answers "not yet" meanwhile. */
 const DRAWING_ASKS = 6;
+/** A part never built here is built once, and its design needs the built part's colours and joints. */
+const BUILD_ASKS = 120;
+const BUILD_PAUSE = 500;
+/** One part made ready at a time, after every script was read. */
+let making: Promise<unknown> = Promise.resolve();
 
 interface ListedPart {
   readonly root: string;
@@ -33,8 +42,9 @@ interface ListedPart {
 }
 
 /**
- * Reads the listed parts' scripts and draws the listed boards before anyone opens them, which is most
- * of the wait to open one: the CAD service keeps what it read. No script is run and no file changes.
+ * Gets the listed parts ready before anyone opens them, which is most of the wait to open one. The
+ * CAD service reads each script, which runs it, and builds a part never built on this machine; then
+ * SolidCraft's design of it is worked out and kept. The project's files do not change.
  */
 export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedPart[]) {
   const service = useCadService(threadRef);
@@ -49,6 +59,38 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
     if (!board || !get) return;
     for (let asks = 0; asks < DRAWING_ASKS; asks++)
       if ((await get(`${documentApi(board)}/plot`)) !== null) return;
+  });
+  const request = useStableCallback(
+    useAtomCommand(pluginEnvironment.request, { reportFailure: false }),
+  );
+  const make = useStableCallback(async (file: string, reading: unknown, still: () => boolean) => {
+    const { ok, document, files } = (reading ?? {}) as Record<string, unknown>;
+    if (!ok || !document || !files) return;
+    const probe = async () =>
+      (await service?.("/api/v1/local/edit/state", { file, probe: true })) as {
+        partBuilt?: boolean;
+        partBuilding?: boolean;
+      } | null;
+    let held = await probe();
+    if (held?.partBuilt === false && !held.partBuilding)
+      await service?.("/api/v1/local/edit/change", { file, build: true });
+    for (let asks = 0; held?.partBuilt === false && asks < BUILD_ASKS; asks++) {
+      await new Promise((resolve) => setTimeout(resolve, BUILD_PAUSE));
+      if (!still()) return;
+      held = await probe();
+      if (held?.partBuilt === false && !held.partBuilding) return;
+    }
+    if (!held?.partBuilt || !still()) return;
+    await request({
+      environmentId,
+      input: {
+        threadId: null,
+        pluginId: TEXT_TO_CAD,
+        server: "solidcraft",
+        method: "tools/call",
+        params: { name: "part_design_ahead", arguments: designRequest(reading) },
+      },
+    });
   });
   const wanted = JSON.stringify(
     parts
@@ -67,7 +109,15 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
         asked.add(key);
         try {
           if (BOARD.test(file)) return await draw(file);
-          readings.set(place(environmentId, file), await ask(file));
+          const read = await ask(file);
+          readings.set(place(environmentId, file), read);
+          making = making
+            .then(() => (shown ? make(file, read, () => shown) : undefined))
+            .catch(() => {})
+            // Left before its turn: the next look at the Overview takes it up again.
+            .then(() => {
+              if (!shown) asked.delete(key);
+            });
           const [oldest] = readings.keys();
           if (readings.size > KEPT) readings.delete(oldest!);
         } catch {
@@ -77,5 +127,5 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
     return () => {
       shown = false;
     };
-  }, [ready, environmentId, wanted, ask, draw]);
+  }, [ready, environmentId, wanted, ask, draw, make]);
 }

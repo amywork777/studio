@@ -1,6 +1,6 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
-import { pictureKey, picturePlace, validPicture } from "./lastPicture";
+import { pictureKey, picturePlace, validIcons, validPicture } from "./lastPicture";
 
 const picture = {
   image: new Blob(["x"], { type: "image/webp" }),
@@ -44,4 +44,15 @@ it("puts the picture where SolidCraft will draw, or fills a panel that has chang
     width: 600,
     height: 468,
   });
+  const panels = { tree: [250, 400], full: true } as const;
+  expect(picturePlace({ ...picture, panels }, { width: 900, height: 700 })).toBe(picture.at);
+  expect(picturePlace({ ...picture, panels }, { width: 600, height: 500 })).toBeNull();
+});
+
+it("keeps only drawings the page made of its tools", () => {
+  const hole = "data:image/png;base64,iVBORw0KGgo=";
+  expect(validIcons({ hole, sketch: "https://example.com/a.png", "a b": hole, fillet: 3 })).toEqual(
+    { hole },
+  );
+  expect(validIcons(null)).toEqual({});
 });

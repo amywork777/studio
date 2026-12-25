@@ -18,6 +18,13 @@ def number(value):
     return result
 
 
+def plain(value):
+    try:
+        return math.isfinite(float(value))
+    except (ValueError, TypeError):
+        return False
+
+
 def semantic(document):
     result = copy.deepcopy(document)
     # Undo/delete can leave diagnostic labels and allocator reservations for removed entities.
@@ -26,6 +33,9 @@ def semantic(document):
                 'next_component_color_index', 'deleted_feature_names', 'reserved_body_names'):
         result.pop(key, None)
     for feature in result.get('features', []):
+        # A feature's dialog notes the body name it already had.
+        if feature.get('requested_body_names') == feature.get('body_names'):
+            feature.pop('requested_body_names', None)
         sketch = feature.get('sketch') if feature.get('type') == 'sketch' else None
         if isinstance(sketch, dict) and isinstance(sketch.get('view'), dict):
             # Palette display options are session presentation; 3D sketch mode is
@@ -131,7 +141,11 @@ def classify(trace, before, after, bindings=None, document=None, mapping=None, r
                 if equivalent(candidate, a):
                     distance = number(right.get('extent', {}).get('distance'))
                     sign = -1 if right.get('extent', {}).get('direction') == 'negative' else 1
-                    return {'change': {'input': {'row': binding['key'], 'index': 0}, 'text': str(sign * distance)}}
+                    named = not plain(left.get('extent', {}).get('distance'))
+                    # Other features read a named size too, and only the script gives them its new value.
+                    return {'change': {'input': {'row': binding['key'], 'index': 0}, 'text': str(sign * distance)},
+                            'note': f"Changed the distance of {left.get('name') or 'an extrusion'} to {distance:g}.",
+                            **({'rebuild': True} if named else {})}
     pulled = pulled_face(previous, following, a, b)
     if pulled is not None:
         if document is None or native_export is None:
@@ -230,23 +244,12 @@ def source_shape(trace, document):
     for relative, digest in trace.get('files', {}).items():
         if service._hash_inside(root, relative) != digest:
             raise ValueError('The script changed. Reload before editing.')
-    result = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False})
+    result = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False, 'document': trace.get('document')})
     if not result.get('ok'):
         raise ValueError(result.get('error', 'The source cannot be evaluated.'))
     if result.get('files') != trace.get('files') or any(service._hash_inside(root, name) != digest for name, digest in trace.get('files', {}).items()):
         raise ValueError('The source changed while resolving native geometry.')
-    if trace.get('later'):
-        return later_model(document).function()
     return tracer.STATE[str(script)]['shape']
-
-
-def later_model(document):
-    """The model a document is made by, in a script just read: the service reads only a script's first."""
-    from cad.engine import model
-    found = next((each for each in model._MODELS.values() if each.id == document), None)
-    if found is None:
-        raise ValueError('The script no longer makes this part.')
-    return found
 
 
 def drilled_size(trace, a, b, bindings, parameter, previous):
@@ -337,6 +340,24 @@ def pulled_face_command(sketch, extrude, shape, native_document, native_export):
             'selection': selection}
 
 
+def across_face(face, point, direction):
+    """How far across a curved face a point is each way, from 0 to 1, where a hole along `direction` goes square into it."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    import build123d as bd
+    low_u, high_u, low_v, high_v = BRepTools.UVBounds_s(face.wrapped)
+    nearest = GeomAPI_ProjectPointOnSurf(point.to_pnt(), BRep_Tool.Surface_s(face.wrapped), low_u, high_u, low_v, high_v)
+    if not nearest.NbPoints():
+        return None
+    u, v = nearest.LowerDistanceParameters()
+    place = tuple(round(min(1, max(0, value)), 9) for value in ((u - low_u) / (high_u - low_u), (v - low_v) / (high_v - low_v)))
+    plane = bd.Plane(face.location_at(*place))
+    if (plane.origin - point).length > 1e-5 or plane.z_dir.dot(direction) > -0.999999:
+        return None
+    return tuple(str(value) for value in place)
+
+
 def hole_command(feature, shape):
     import build123d as bd
     from cad.edit.commands import Topology
@@ -359,12 +380,21 @@ def hole_command(feature, shape):
             continue
         if face.normal_at().dot(direction) < -0.999999:
             candidates.append(i)
+    across = None
+    if not candidates:
+        curved = [(i, across_face(topology.item(i), point, direction)) for i in range(1, len(topology) + 1)
+                  if topology.describe(i)['type'] != 'plane' and topology.item(i).distance_to(point) <= 1e-5]
+        candidates = [i for i, place in curved if place]
+        across = next((place for _, place in curved if place), None)
     if len(candidates) != 1:
-        raise ValueError('The hole must select one unambiguous planar source face.')
+        raise ValueError('The hole must go square into one face of the part.')
     i = candidates[0]
-    offset = point - bd.Plane(topology.item(i)).origin
     inputs = {'diameter': str(number(feature['diameter'])), 'depth': 'through' if feature.get('depth') is None else str(number(feature['depth']))}
-    inputs.update({axis: str(value) for axis, value in zip(('x', 'y', 'z'), (offset.X, offset.Y, offset.Z))})
+    if across:
+        inputs.update(zip(('u', 'v'), across))
+    else:
+        offset = point - bd.Plane(topology.item(i)).origin
+        inputs.update({axis: str(value) for axis, value in zip(('x', 'y', 'z'), (offset.X, offset.Y, offset.Z))})
     if drilled and inputs['depth'] != 'through':
         radius, angle = number(feature['diameter']) / 2, number(made['tip_angle'])
         if not 0 < angle < 180:

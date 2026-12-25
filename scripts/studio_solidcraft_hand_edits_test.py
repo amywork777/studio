@@ -136,23 +136,90 @@ class HandEdits(unittest.TestCase):
             {'command': 'solid.extrude', 'params': {'distance': 2, 'operation': 'join', 'targets': ['Part']}},
         )
 
-    def test_a_later_part_of_a_script_is_its_own_solid(self):
+    def sketch(self, *drawn, plane=None):
+        return [{'command': 'sketch.create', 'params': {'name': 'Areas', 'plane': plane or {'face': [50, 10, 20]}}},
+                *drawn, {'command': 'sketch.finish', 'params': {}}]
+
+    def rectangle(self, a, b):
+        return {'command': 'sketch.rectangle.two_point', 'params': {'p0': a, 'p1': b}}
+
+    def pick(self, *profiles, **sizes):
+        return {'command': 'solid.extrude', 'params': {'sketch': 'Areas', 'profiles': list(profiles), 'exact_regions': True,
+                                                       'distance': 3, 'operation': 'join', 'targets': ['Part'], **sizes}}
+
+    def test_one_of_two_outlines_in_a_sketch(self):
+        self.edit(*self.sketch(self.rectangle([30, 5], [36, 11]), self.rectangle([42, 5], [50, 12])), self.pick({'point': [46, 8]}))
+        self.assertIn('.region(', self.script.read_text())
+
+    def test_one_area_where_outlines_cross(self):
+        self.edit(*self.sketch(self.rectangle([30, 5], [40, 15]), self.rectangle([36, 10], [50, 20])), self.pick({'point': [38, 12]}))
+
+    def test_two_areas_where_outlines_cross(self):
+        self.edit(*self.sketch(self.rectangle([30, 5], [40, 15]), self.rectangle([36, 10], [50, 20])),
+                  self.pick({'point': [32, 7]}, {'point': [45, 18]}))
+
+    def test_an_area_other_areas_share_their_curves_with(self):
+        circle = lambda x: {'command': 'sketch.circle.center', 'params': {'center': [x, 12], 'radius': 6}}
+        self.edit(*self.sketch(circle(38), circle(44)), self.pick({'point': [48, 12]}))
+        self.assertIn('near=', self.script.read_text())
+
+    def test_the_part_of_an_outline_that_is_on_the_face_under_it(self):
+        self.edit(*self.sketch(self.rectangle([50, 5], [70, 15])), self.pick({'point': [55, 10]}))
+
+    def test_a_second_area_of_the_same_sketch(self):
+        self.edit(*self.sketch(self.rectangle([30, 5], [36, 11]), self.rectangle([42, 5], [50, 12])), self.pick({'point': [46, 8]}))
+        self.edit(self.pick({'point': [33, 8]}, distance=6))
+        self.assertEqual(self.script.read_text().count('NativeSketch('), 1)
+
+    def test_an_outline_around_a_hole_in_the_face_under_it(self):
+        self.edit(self.hole(type='simple', tip_angle=None))
+        self.edit(*self.sketch(self.rectangle([38, 12], [52, 30]), plane={'face': [50, 10, 20], 'fixed': True}), self.pick({'point': [40, 14]}))
+        self.assertIn('plane_on(', self.script.read_text())
+
+    def test_a_new_size_carries_a_sketch_at_a_fixed_height(self):
         from unittest import mock
         from cad.edit import service, tracer
+        from studio_solidcraft_follow import resize
+        trace, _, _ = self.traced()
+        row = next(row for row in trace['rows'] if any(size['display'] == '20' for size in row['inputs']))
+        index = next(i for i, size in enumerate(row['inputs']) if size['display'] == '20')
+        with mock.patch.object(service, 'script_for', return_value=self.script), \
+                mock.patch.object(service, 'project_root', return_value=self.root):
+            grown = resize(trace, str(self.script), {'input': {'row': row['key'], 'index': index}, 'text': '30'})
+            pad = next(row for row in trace['rows'] if any(size['display'] == '5' for size in row['inputs']))
+            self.assertIsNone(resize(trace, str(self.script), {'input': {'row': pad['key'], 'index': 0}, 'text': '6'}))
+        self.assertIn('Pad now follows the face under it', grown['note'])
+        saved = tracer.edit({**self.request, 'files': trace['files'], **grown['change']})
+        self.assertTrue(saved['ok'], saved.get('error'))
+        _, shape, _ = self.traced()
+        self.assertAlmostEqual(shape.volume, 60 * 40 * 30 + 20 * 20 * 5, places=4)
+
+    def test_a_later_part_of_a_script_is_edited_as_itself(self):
         from cad.engine import ids
-        from studio_solidcraft_changes import source_shape
         self.script.write_text(STEPPED + '''
 
 @model
-def pin():
-    return bd.Cylinder(2, 10)
+def cover():
+    lid = Sketch("Lid", plane="Top")
+    lid.rectangle((0, 0), (40, 30))
+    body = bd.extrude(lid.face(), amount=6)
+    return body
 ''')
-        trace = tracer.trace(self.request)
-        pin = ids.model_id(self.script, 'pin')
-        with mock.patch.object(service, 'script_for', return_value=self.script), \
-                mock.patch.object(service, 'project_root', return_value=self.root):
-            self.assertAlmostEqual(source_shape({**trace, 'later': True}, pin).volume, math.pi * 40, places=3)
-            self.assertAlmostEqual(source_shape(trace, ids.model_id(self.script, 'part')).volume, 50000, places=3)
+        self.request['document'] = ids.model_id(self.script, 'cover')
+        first = self.script.read_text().split('@model')[1]
+        self.edit(
+            {'command': 'sketch.create', 'params': {'name': 'Locator', 'plane': {'face': [20, 15, 6]}}},
+            {'command': 'sketch.rectangle.two_point', 'params': {'p0': [4, 4], 'p1': [12, 10]}},
+            {'command': 'sketch.finish', 'params': {}},
+            {'command': 'solid.extrude', 'params': {'distance': 2, 'operation': 'join', 'targets': ['Part']}},
+        )
+        self.assertEqual(self.script.read_text().split('@model')[1], first)
+
+    def test_a_hole_square_into_a_rounded_edge(self):
+        self.script.write_text(STEPPED.replace('    return body', '    body = bd.fillet(body.edges().group_by(bd.Axis.Z)[0].sort_by(bd.Axis.Y)[:1], 4)\n    return body'))
+        middle = 4 - 4 * math.sqrt(.5)
+        self.edit({'command': 'solid.hole', 'params': {
+            'position': [30, middle, middle], 'direction': [0, 1, 1], 'diameter': 3, 'depth': 6}})
 
 
 if __name__ == '__main__':

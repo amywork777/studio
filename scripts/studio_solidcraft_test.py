@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
 
 from studio_solidcraft_installed_test import needs_solidcraft
@@ -32,11 +33,22 @@ class EditorRuntime(unittest.TestCase):
             editor._DESIGNS.clear()
             (Path(folder)/'abc.json').write_text('broken')
             self.assertIsNone(editor._cached_design('abc'))
-            for i in range(12):
-                editor._remember_design(str(i), {'design': '{}'})
+            size = len(json.dumps({'design': '{}'}))
+            with patch.object(editor, '_DISK_LIMIT', size * 8):
+                for i in range(12):
+                    editor._remember_design(str(i), {'design': '{}'})
             self.assertLessEqual(len(list(Path(folder).glob('*.json'))), 8)
             self.assertLessEqual(len(editor._DESIGNS), 4)
             editor._DESIGNS.clear()
+
+    def test_every_helper_is_loaded_and_shipped(self):
+        scripts = Path(editor.__file__).parent
+        helpers = {path.stem for path in scripts.glob("studio_solidcraft_*.py") if not path.stem.endswith("_test")}
+        # The check is started as a program of its own.
+        self.assertEqual(set(editor._HELPERS), helpers - {"studio_solidcraft_check"})
+        for shipped in ("studio.ts", "studio_cad_plugin.py"):
+            listed = (scripts / shipped).read_text()
+            self.assertEqual([name for name in sorted(helpers) if f"{name}.py" not in listed], [], shipped)
 
     def test_helpers_reload_after_tracer_evicts_module_registry(self):
         import sys
@@ -189,8 +201,30 @@ class NativeDesignCache(unittest.TestCase):
             first = editor._design_key("part", trace, [4], ["Thickness"], program)
             self.assertNotEqual(first, editor._design_key("part", trace, [6], ["Thickness"], program))
             self.assertNotEqual(first, editor._design_key("part", {**trace, "files": {"part.py": "new"}}, [4], ["Thickness"], program))
+            # What the service says of the moment is not part of the script.
+            self.assertEqual(first, editor._design_key("part", {**trace, "building": {"done": 1}, "authors": {}}, [4], ["Thickness"], program))
             program.write_bytes(b"other runtime")
             self.assertNotEqual(first, editor._design_key("part", trace, [4], ["Thickness"], program))
+
+    def test_a_part_is_worked_out_ahead_by_a_process_that_ends_when_idle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = Path(folder) / "helper.py"
+            helper.write_text("import sys, json\nfor line in sys.stdin: print(json.loads(line)['key'], flush=True)\n")
+            ahead = editor._Ahead()
+            ahead.IDLE = 0
+            with patch.object(editor, "__file__", str(helper)):
+                ahead.add("one", {})
+                process = ahead.process
+            self.assertEqual(process.wait(30), 0)
+            self.assertFalse(ahead.finish("one"))
+
+    def test_a_part_opened_while_it_is_worked_out_waits_for_it_but_not_for_the_queue(self):
+        ahead = editor._Ahead()
+        first, second = threading.Event(), threading.Event()
+        ahead.wanted.update(first=first, second=second)
+        self.assertFalse(ahead.finish("second"))
+        first.set()
+        self.assertTrue(ahead.finish("first"))
 
     def test_bounded_cache_owns_its_values(self):
         result = {"native": {"parameters": {"T": 4}}}

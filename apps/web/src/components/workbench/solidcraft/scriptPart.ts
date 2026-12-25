@@ -1,5 +1,4 @@
 // @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
-import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 import { sameSourceFiles } from "./nativeSessions";
 import { readElementFacts, readPartMesh, type ReadService } from "./partMesh";
 import { readOpenedDocument } from "../partContext";
@@ -31,7 +30,10 @@ interface Trace {
   units: string;
   files: Record<string, string>;
   components: unknown[];
-  sketches?: unknown[];
+  sketches?: {
+    consumed?: string | null;
+    state?: { frame?: { origin: number[] } } | null;
+  }[];
   rows?: unknown[];
   params: Size[];
   dimensions: (Pick<ModelDimension, "label" | "anchor" | "lines"> & {
@@ -54,8 +56,6 @@ interface Trace {
   partBuilding?: boolean;
   building?: { scripts: string[]; done: number; error: string | null; documents: string[] };
   change?: { name: string; from: string; to: string; file: string; line: number };
-  /** A script's second model or a later one, which the service does not read as steps or sizes. */
-  later?: boolean;
 }
 
 interface ScriptSource {
@@ -77,7 +77,8 @@ export interface PartPort {
     note?: string;
     token?: string;
     unchanged?: boolean;
-    name?: string;
+    /** SolidCraft's part is not what the script makes with this change. */
+    rebuild?: boolean;
   }>;
   read?: ReadService;
   note: (text: string) => void;
@@ -91,25 +92,20 @@ export class ScriptProblem extends Error {}
 
 const route = "/api/v1/local/edit/";
 
-/**
- * The service reads a script as its first model. A later one, opened by its own id, keeps only the
- * files it is built from, so it shows as its own finished solid and never as the first.
- */
-function ownTrace(file: string, trace: Trace): Trace {
-  if (!isDocumentId(file) || !trace.document || !trace.files || trace.document === file)
-    return trace;
-  return {
-    ...trace,
-    later: true,
-    document: file,
-    name: "part",
-    components: [],
-    sketches: [],
-    rows: [],
-    params: [],
-    dimensions: [],
-    features: [],
-  };
+type PlacedSketch = NonNullable<Trace["sketches"]>[number];
+
+const sketchPlace = (sketch: PlacedSketch) => sketch.state?.frame?.origin;
+
+const offOrigin = (sketch: PlacedSketch) =>
+  sketchPlace(sketch)?.some((at) => Math.abs(at) > 1e-6) ?? false;
+
+/** Whether a sketch stands somewhere else after an edit that left the part with the same sketches. */
+function movedSketches(before: Trace, after: Trace) {
+  return after.sketches?.some((sketch, n) => {
+    const old = before.sketches?.[n];
+    const was = old && sketchPlace(old);
+    return sketchPlace(sketch)?.some((at, axis) => Math.abs(at - (was?.[axis] ?? at)) > 1e-6);
+  });
 }
 
 async function edit(port: PartPort, action: string, body: Record<string, unknown>) {
@@ -117,7 +113,7 @@ async function edit(port: PartPort, action: string, body: Record<string, unknown
   if (!result) throw new Error("The CAD service did not answer.");
   if (!result.ok)
     throw new Error(result.error || "Could not read this size. Check the part script.");
-  return ownTrace(String(body.file), result);
+  return result;
 }
 
 function editableDimensions(trace: Trace) {
@@ -128,6 +124,17 @@ function sizes(trace: Trace) {
     ...trace.params.map((p) => p.value),
     ...editableDimensions(trace).map((d) => Number(d.display)),
   ];
+}
+
+/** What SolidCraft's design is worked out from: the same reading of a script asks for the same design. */
+export function designRequest(reading: unknown) {
+  const trace = reading as Trace;
+  return {
+    document: trace.document,
+    trace,
+    values: sizes(trace),
+    labels: [...trace.params.map((p) => p.name), ...editableDimensions(trace).map((d) => d.name)],
+  };
 }
 
 function snapshot(
@@ -237,14 +244,13 @@ export class ScriptPart {
   /** `known` is an earlier reading of the part: `refresh` checks its files before a model is made from it. */
   static async open(file: string, port: PartPort, known?: unknown) {
     const early = known as Trace | null | undefined;
-    if (early?.ok && early.document && early.files)
-      return new ScriptPart(file, port, ownTrace(file, early));
+    if (early?.ok && early.document && early.files) return new ScriptPart(file, port, early);
     const trace = (await port.post(`${route}state`, { file })) as Trace | null;
     if (trace === null) throw new Error("The CAD service did not answer.");
     if (!trace.ok && trace.reason === "no-script") return null;
     if (!trace.ok) throw new ScriptProblem(trace.error || "The part’s script could not be read.");
     if (!trace.document || !trace.files) return null;
-    return new ScriptPart(file, port, ownTrace(file, trace));
+    return new ScriptPart(file, port, trace);
   }
 
   async call(name: string, args: Record<string, unknown>) {
@@ -317,11 +323,15 @@ export class ScriptPart {
       });
       const value = evaluated.parameters[index]?.value;
       if (!Number.isFinite(value)) throw new Error("SolidCraft could not resolve this size.");
+      const size = {
+        ...(literal >= 0 ? { literal: args.name } : { dimension: args.name }),
+        text: String(value),
+      };
+      const carried = await this.carriedSketches(size);
       const reply = await edit(this.port, "change", {
         file: this.file,
         files: trace.files,
-        ...(literal >= 0 ? { literal: args.name } : { dimension: args.name }),
-        text: String(value),
+        ...(carried?.change ?? size),
       });
       const change = reply.change;
       if (!change) throw new Error("No dimension changed.");
@@ -330,7 +340,8 @@ export class ScriptPart {
       this.dirty = true;
       this.rebuilding = true;
       this.port.note(
-        `In edit mode I changed ${change.name} from ${change.from} to ${change.to} (${change.file}, line ${change.line}).`,
+        carried?.note ??
+          `In edit mode I changed ${change.name} from ${change.from} to ${change.to} (${change.file}, line ${change.line}).`,
       );
       return { ok: true };
     } finally {
@@ -364,7 +375,11 @@ export class ScriptPart {
   }
 
   private async savedMesh(read: ReadService) {
-    const file = this.trace.script?.replace(/\.py$/i, ".step");
+    // The file a script writes is its first part's, which alone goes by the script's name.
+    const file =
+      scriptFile(this.trace).replace(/^.*\//, "") === `${this.trace.name}.py`
+        ? this.trace.script?.replace(/\.py$/i, ".step")
+        : null;
     if (!file) return null;
     this.savedStep ??= this.port.post("/api/v1/documents", { path: file }).then(readOpenedDocument);
     const step = await this.savedStep;
@@ -374,13 +389,22 @@ export class ScriptPart {
     return { ...mesh, name: this.trace.name, file: scriptFile(this.trace), saved: true };
   }
 
+  /** The edit that resizes the part and keeps its sketches on the faces they are drawn on. */
+  private async carriedSketches(operation: Record<string, unknown>) {
+    if (!this.trace.sketches?.some((sketch) => sketch.consumed && offOrigin(sketch))) return null;
+    const { change, note } = await this.port.solid("part_resize", {
+      document: this.trace.document,
+      trace: this.trace,
+      operation,
+    });
+    return change ? { change, note } : null;
+  }
+
   private async nativeChange(args: Record<string, unknown>) {
     if (this.rebuilding || this.dirty || args.revision !== this.revision)
       throw new Error("The part changed. Read the current script before editing.");
     if (typeof args.before !== "string" || typeof args.after !== "string")
       throw new Error("Expected native design snapshots.");
-    if (this.trace.later)
-      throw new Error("This part shares its script with another. Change it in the script.");
     const before = plainSizes(withScriptSolids(args.before, this.design));
     const after = plainSizes(withScriptSolids(args.after, this.design));
     const delta = nativeDelta(before, after, this.bindings);
@@ -393,6 +417,10 @@ export class ScriptPart {
     });
     let operation: Record<string, unknown>;
     let note: string;
+    let resizes = delta.kind === "size";
+    // SolidCraft can't replay these parts itself, so the script rebuilds them.
+    let rebuilds = Boolean(this.bindings.solid || this.bindings.assembly?.scripted);
+    let stale = false;
     if (transaction.change) {
       operation = transaction.change;
       note = transaction.note ?? "Updated source from native undo/redo.";
@@ -416,7 +444,9 @@ export class ScriptPart {
             : {};
       if (!Object.keys(operation).length)
         throw new Error("This native dimension has no script mapping.");
-      note = `In SolidCraft I changed ${delta.name} to ${text}.`;
+      const carried = await this.carriedSketches(operation);
+      operation = carried?.change ?? operation;
+      note = carried?.note ?? `In SolidCraft I changed ${delta.name} to ${text}.`;
     } else {
       const translated = await this.port.solid("part_native_change", {
         document: this.trace.document,
@@ -433,9 +463,12 @@ export class ScriptPart {
       operation = translated.change;
       note =
         translated.note ?? `In SolidCraft I edited ${delta.types.join(", ")} in the part script.`;
+      resizes = "input" in operation;
+      stale = translated.rebuild === true;
+      const carried = resizes ? await this.carriedSketches(operation) : null;
+      operation = carried?.change ?? operation;
+      note = carried?.note ?? note;
     }
-    // SolidCraft can't replay these parts itself, so the script rebuilds them.
-    const rebuilds = Boolean(this.bindings.solid || this.bindings.assembly?.scripted);
     const reply = await edit(this.port, "change", {
       ...operation,
       file: this.file,
@@ -443,6 +476,12 @@ export class ScriptPart {
       ...(rebuilds ? {} : { rebuild: false }),
     });
     if (!reply.change) throw new Error("No script change was saved.");
+    if (!rebuilds && (stale || (resizes && movedSketches(this.trace, reply)))) {
+      // SolidCraft leaves a sketch where it was drawn, and a size only where it was retyped, so the
+      // script's own part is shown instead.
+      rebuilds = true;
+      await edit(this.port, "change", { file: this.file, build: true });
+    }
     try {
       await this.port.solid("part_history_commit", {
         token: transaction.token,
@@ -619,15 +658,7 @@ export class ScriptPart {
     if (!this.dirty && this.nativeSynced && !args.force && args.revision === this.revision)
       return { unchanged: true, revision: this.revision };
     if (!this.dirty && !args.force && args.revision === this.revision) return { unchanged: true };
-    const result = await port.solid("part_design", {
-      document: this.trace.document,
-      trace: this.trace,
-      values: sizes(this.trace),
-      labels: [
-        ...this.trace.params.map((p) => p.name),
-        ...editableDimensions(this.trace).map((d) => d.name),
-      ],
-    });
+    const result = await port.solid("part_design", designRequest(this.trace));
     // STEP conversion can outlive an agent save. Never publish the old design with a newer script.
     const verified = await edit(port, "state", { file, files: this.trace.files });
     if (!verified.unchanged) {
@@ -639,7 +670,7 @@ export class ScriptPart {
     this.bindings = result.native ?? { parameters: {} };
     this.design = result.design;
     return snapshot(
-      { ...this.trace, name: result.name ?? this.trace.name },
+      this.trace,
       result.parameters,
       result.design,
       this.revision,

@@ -59,14 +59,18 @@ export function validPicture(value: unknown): value is LastPicture {
   );
 }
 
-/** Where the picture goes in a panel of this size: its own place, or filling the panel when that has changed. */
+/**
+ * Where the picture goes in a panel of this size: its own place, or filling the panel when that has
+ * changed. SolidCraft's own panels would be cut off by that, so a picture with them in it has no place.
+ */
 export function picturePlace(
-  { page, at }: Pick<LastPicture, "page" | "at">,
+  { page, at, panels }: Pick<LastPicture, "page" | "at" | "panels">,
   panel: { width: number; height: number },
 ) {
   const same = Math.abs(page.width - panel.width) <= 2 && Math.abs(page.height - panel.height) <= 2;
-  return same
-    ? at
+  if (same) return at;
+  return panels?.full || panels?.tree
+    ? null
     : { left: 0, top: at.top, width: panel.width, height: Math.max(0, panel.height - at.top) };
 }
 
@@ -127,5 +131,41 @@ export async function readPicture(key: string): Promise<LastPicture | null> {
     return recent.get(key)!;
   } finally {
     db.close();
+  }
+}
+
+/** SolidCraft's drawings of its tools by name, which it can only draw once it has started. */
+export type ToolIcons = Readonly<Record<string, string>>;
+const iconsKey = (theme: LastPicture["theme"]) => `studio:solidcraft-icons:${theme}`;
+
+export function validIcons(value: unknown): ToolIcons {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([name, src]) =>
+          /^\w{1,60}$/.test(name) &&
+          typeof src === "string" &&
+          src.length < 30_000 &&
+          /^data:image\/png;base64,[\w+/=]+$/.test(src),
+      )
+      .slice(0, 200),
+  );
+}
+
+export function readIcons(theme: LastPicture["theme"]): ToolIcons {
+  try {
+    return validIcons(JSON.parse(localStorage.getItem(iconsKey(theme)) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
+export function keepIcons(theme: LastPicture["theme"], icons: unknown) {
+  try {
+    const next = JSON.stringify({ ...readIcons(theme), ...validIcons(icons) });
+    if (next !== localStorage.getItem(iconsKey(theme))) localStorage.setItem(iconsKey(theme), next);
+  } catch {
+    // Without room to keep them, the tools show their names until SolidCraft has started.
   }
 }

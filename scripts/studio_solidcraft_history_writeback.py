@@ -471,7 +471,7 @@ def history_proposal(trace, before, after, mapping, document, native_export, cla
                 raise ValueError('Native reorder cannot cross files.')
             to = min([int(target['line'])] + tracer._feature_lines(target,rel,spec['title'],'move') + tracer._sketch_lines(target,rel,str(script),source))
         candidate,_ = deleting.native_move(source,lines,spec['title'],to,str(script))
-    request = {'script':str(script),'root':str(root),'mesh':False}
+    request = {'script':str(script),'root':str(root),'mesh':False,'document':trace.get('document')}
     try:
         tracer.UNSAVED[str(script)] = candidate
         evaluated = tracer.trace(request)

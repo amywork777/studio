@@ -46,7 +46,7 @@ import { EarlyMeasure } from "./EarlyMeasure";
 import { Preview } from "./preview";
 import { StudioContext, type Picks } from "./studioContext";
 import { geometryEdit } from "../../../../apps/web/src/components/workbench/solidcraft/solidText";
-import { CompactTools, panelVisibility } from "./CompactTools";
+import { CompactTools, panelVisibility, toolIcons } from "./CompactTools";
 import { WorkspaceBar } from "./WorkspaceBar";
 import { contextWorkspace, landingMove, openedBecause, type Landing } from "./landing";
 import {
@@ -92,7 +92,7 @@ function askLastView() {
     };
     setTimeout(resolve, 300, null);
   });
-  window.parent.postMessage({ studioNativeAsksView: lease }, "*");
+  window.parent.postMessage({ studioNativeAsksView: lease, theme: nativeTheme.base }, "*");
 }
 /** Where to look at a part from: as it was left, if the script is still that one, or all of it. */
 async function viewOf(files: Record<string, string> | undefined) {
@@ -459,6 +459,7 @@ async function togglePanel() {
   const { showBrowser } = await panelVisibility(app);
   await app.request("ui.set", { showBrowser: !showBrowser });
   treeShown = !showBrowser;
+  if (!early.alone) early.dropTree();
   render();
 }
 
@@ -1141,9 +1142,11 @@ async function editInProgress() {
       measure: false,
       sketches: false,
     }),
-    app.request<{ windows: string[] }>("ui.inspect"),
+    app.request<{ windows: string[]; dialog?: { editing?: number | null } | null }>("ui.inspect"),
   ]);
   if (document.active_sketch != null) return "Finish editing the native sketch.";
+  // SolidCraft takes the model back to the feature while its dialog is open.
+  if (typeof ui.dialog?.editing === "number") return "Finish editing the feature.";
   if (ui.windows.includes("parameters.change")) return "Close the SolidCraft Parameters dialog.";
 }
 
@@ -1268,6 +1271,8 @@ function present(next: unknown) {
   if ((next !== "narrow" && next !== "full") || next === presentation) return;
   presentation = next;
   early.full = next === "full";
+  if (early.alone) early.resized();
+  else early.dropTree();
   if (!app) return;
   void enqueue(async () => {
     if (part || built.shown) await applyPresentation();
@@ -1281,6 +1286,10 @@ function present(next: unknown) {
 window.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== window.parent) return;
   if (typeof event.data?.studioNativeLastView === "number") {
+    if (!app) {
+      Object.assign(toolIcons[nativeTheme.base], event.data.icons);
+      render();
+    }
     if (event.data.studioNativeLastView === lease) tellView(event.data.last);
     return;
   }
@@ -1506,6 +1515,7 @@ async function keepPicture() {
           part && compactWorkspace !== "drawing" ? { camera, files: part.sourceFiles } : undefined,
       },
       lease: taken,
+      icons: toolIcons[nativeTheme.base],
     },
     "*",
   );

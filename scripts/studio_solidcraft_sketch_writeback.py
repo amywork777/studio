@@ -71,10 +71,10 @@ REFERENCES = ('a', 'b', 'c', 'l', 'p', 'q')
 ON_POINTS = {'line': ('a', 'b'), 'circle': ('c',), 'arc': ('a', 'b', 'c')}
 
 
-def drawn_by_hand(state):
+def drawn_by_hand(state, keep=()):
     """The sketch without the outline SolidCraft copies from the face under it.
 
-    What the person tied their own lines to stays, as construction."""
+    What the person tied their own lines to stays, as construction; `keep` stays as drawn, where it is."""
     copied = {link['id'] for link in state.get('links', []) if link.get('auto_face')}
     if not copied:
         return state
@@ -82,33 +82,139 @@ def drawn_by_hand(state):
     on_points = {'coincident': ('p', 'q'), 'fix': ('p',), 'distance_x': ('p', 'q'), 'distance_y': ('p', 'q'), 'distance': ('p', 'q'),
                  'point_on_curve': ('p',)}
     tied = {c[key] for c in constraints for key in REFERENCES if key in c and key not in on_points.get(c['type'], ())}
-    kept_curves = [i for i, c in enumerate(curves) if c.get('link') not in copied or i in tied]
+    kept_curves = [i for i, c in enumerate(curves) if c.get('link') not in copied or i in tied or c['id'] in keep]
     used = {curves[i][key] for i in kept_curves for key in ON_POINTS.get(curves[i]['type'], ())}
     used |= {c[key] for c in constraints for key in on_points.get(c['type'], ()) if key in c}
     kept_points = [i for i, p in enumerate(points) if p.get('link') not in copied or i in used]
     point, curve = ({old: new for new, old in enumerate(kept)} for kept in (kept_points, kept_curves))
     return {**state,
-            'points': [points[i] for i in kept_points],
+            'points': [{**points[i], **({'fixed': True} if keep and points[i].get('link') in copied else {})} for i in kept_points],
             'curves': [{**curves[i], **{key: point[curves[i][key]] for key in ON_POINTS.get(curves[i]['type'], ())},
-                        **({'construction': True} if curves[i].get('link') in copied else {})} for i in kept_curves],
+                        **({'construction': True} if curves[i].get('link') in copied and curves[i]['id'] not in keep else {})} for i in kept_curves],
             'constraints': [{**c, **{key: (point if key in on_points.get(c['type'], ()) else curve)[c[key]]
                                      for key in REFERENCES if key in c}} for c in constraints]}
 
 
-def whole_sketch(sketch, feature):
-    """A feature of the profile a person picked, as one of the whole sketch when they picked all they drew."""
-    profiles = feature.get('profiles') or {}
-    if profiles.get('type') != 'curves':
-        return feature
+def picks(profiles):
+    """Each area a feature takes, as SolidCraft keeps it: the curves around it and the side it lies on, or a point in it."""
+    kind = profiles.get('type')
+    if kind == 'curves':
+        sides = profiles.get('sides') or [[] for _ in profiles['loops']]
+        return [(set(loop), {(each['curve'], each['side']) for each in sided if each['side'] != 'both'}, None)
+                for loop, sided in zip(profiles['loops'], sides)]
+    if kind == 'sided_curves':
+        return [({each['curve'] for each in loop}, {(each['curve'], each['side']) for each in loop if each['side'] != 'both'}, None)
+                for loop in profiles['loops']]
+    if kind == 'points':
+        return [(None, set(), point) for point in profiles['points']]
+    if kind == 'mixed':
+        return [pick for each in profiles['picks'] for pick in picks(each)]
+    raise ValueError('Only areas inside drawn curves round-trip yet.')
+
+
+def picked_areas(sketch, feature):
+    """The areas of a sketch a person picked, each by its curves and, where several share them, a point in it.
+
+    None when the feature is of the whole sketch. With them, the edges of the face under it that they run along."""
+    profiles = feature.get('profiles') or {'type': 'all'}
+    if profiles.get('type') == 'all':
+        return None
+    import build123d as bd
     copied = {link['id'] for link in sketch['sketch'].get('links', []) if link.get('auto_face')}
-    drawn = {c['id'] for c in sketch['sketch']['curves'] if not c.get('construction') and c.get('link') not in copied}
-    if {curve for loop in profiles.get('loops', []) for curve in loop} != drawn:
-        raise ValueError('Only a feature of everything drawn in its sketch round-trips yet.')
-    return {**feature, 'profiles': {'type': 'all'}}
+    under = {c['id'] for c in sketch['sketch']['curves'] if c.get('link') in copied}
+    areas = sketch_areas(sketch, under)
+    found = [one([area for area in areas if (curves is None or area['around'] == curves) and sides <= area['sides'] and
+                  (point is None or area['face'].distance_to(bd.Vertex(*point, 0)) < 1e-7)]) for curves, sides, point in picks(profiles)]
+    keep = under & {c for area in found for c in area['around'] | area['holes']}
+    drawn = sketch_areas(sketch, keep) if keep != under else areas
+    if not keep and len(drawn) == len(found) and not any(area['holes'] for area in drawn):
+        return None
+    named = []
+    for area in found:
+        alike = [each for each in drawn if each['around'] == area['around']]
+        named.append((area['around'], point_in(area['face'])[:2] if len(alike) > 1 else None))
+    return keep, named
 
 
-def source_block(sketch, extrude=None, params=None, prefix='native_sketch', resolved_plane=None, source_names=()):
+def one(areas):
+    if len(areas) != 1:
+        raise ValueError('The picked area could not be told apart from the others in its sketch.')
+    return areas[0]
+
+
+def point_in(face):
+    from OCP.BOPTools import BOPTools_AlgoTools3D
+    from OCP.IntTools import IntTools_Context
+    from OCP.gp import gp_Pnt, gp_Pnt2d
+    inside = gp_Pnt()
+    if BOPTools_AlgoTools3D.PointInFace_s(face.wrapped, inside, gp_Pnt2d(), IntTools_Context()):
+        raise ValueError('The picked area is too thin to name.')
+    return round(inside.X(), 3), round(inside.Y(), 3), round(inside.Z(), 3)
+
+
+def sketch_areas(sketch, keep=()):
+    """Every area the drawn curves enclose: its face, the curves around it and around its holes by their id, and the side of each it lies on."""
+    from cad.sketch.regions import _pieces
+    drawn = {}
+    placed = {k: v for k, v in sketch.items() if k != 'param_names'} | {'plane': {'type': 'origin', 'name': 'XY'}}
+    exec('\n'.join(source_block(placed, prefix='drawn', keep=keep, solved=True)), drawn)
+    made = drawn['drawn']
+    made.solve()
+    ids = {curve.name: c['id'] for curve, c in zip(made.curves, drawn_by_hand(sketch['sketch'], keep)['curves'])}
+    curves = {curve.name: curve for curve in made.curves if not curve.construction}
+    found = []
+    for face, names in _pieces(made):
+        inner = [edge for wire in face.inner_wires() for edge in wire.edges()]
+        found.append({'face': face, 'around': {ids[name] for name in names},
+                      'holes': {ids[name] for name, curve in curves.items() if any(runs_along(edge, curve) for edge in inner)},
+                      'sides': {(ids[name], side) for name in names for side in sides_of(face, curves[name])}})
+    return found
+
+
+def runs_along(edge, curve):
+    import build123d as bd
+    middle = edge.position_at(.5)
+    if hasattr(curve, 'center'):
+        return abs((middle - bd.Vector(curve.center.x, curve.center.y)).length - curve.radius) < 1e-6
+    start = bd.Vector(curve.start.x, curve.start.y)
+    return abs((middle - start).cross((bd.Vector(curve.end.x, curve.end.y) - start).normalized()).Z) < 1e-6
+
+
+def sides_of(face, curve):
+    """Which side of a curve an area lies on where its outside runs along it, as SolidCraft says it."""
+    import build123d as bd
+    found = set()
+    for edge in face.outer_wire().edges():
+        if not runs_along(edge, curve):
+            continue
+        middle, along = edge.position_at(.5), edge.tangent_at(.5)
+        across = bd.Vector(-along.Y, along.X) * min(1e-3, edge.length / 100)
+        inward = across if face.distance_to(bd.Vertex(middle + across)) < 1e-9 else -across
+        if hasattr(curve, 'center'):
+            found.add('outside' if (middle - bd.Vector(curve.center.x, curve.center.y)).dot(inward) > 0 else 'inside')
+        else:
+            run = bd.Vector(curve.end.x - curve.start.x, curve.end.y - curve.start.y)
+            found.add('left' if run.cross(inward).Z > 0 else 'right')
+    return found
+
+
+def area_calls(sketch, areas, prefix, named):
+    """What the script calls each picked area. `named`: the sketch is in the script, so its curves go by their names."""
+    keep, picked = areas
+    order = [c['id'] for c in drawn_by_hand(sketch['sketch'], keep)['curves']]
+    calls = []
+    for around, near in picked:
+        curves = [json.dumps(c) if named else f'{prefix}_c{order.index(c)}' for c in order if c in around]
+        calls.append(f'{prefix}.region({", ".join(curves)}{f", near={near!r}" if near else ""})')
+    return calls
+
+
+def source_block(sketch, extrude=None, params=None, prefix='native_sketch', resolved_plane=None, source_names=(), keep=(), solved=False):
+    """`solved`: the sketch as it stands, without the sizes and relations that hold it."""
     params = params or {}
+    areas = picked_areas(sketch, extrude) if extrude is not None else None
+    if areas:
+        keep = areas[0]
     def emitted(value):
         numeric(value, params)
         return plane_expression(value, params, source_names) if source_names else numeric(value, params)
@@ -117,7 +223,7 @@ def source_block(sketch, extrude=None, params=None, prefix='native_sketch', reso
     plane = resolved_plane if resolved_plane is not None else plane_source(sketch['plane'], params, source_names)
     lines = ['from cad.sketch import Sketch as NativeSketch', 'import build123d as native_bd',
              f'{prefix} = NativeSketch({json.dumps(sketch.get("name", "Sketch"))}, plane={plane})']
-    state = drawn_by_hand(sketch['sketch'])
+    state = drawn_by_hand(sketch['sketch'], keep)
     if state.get('view', {}).get('three_d') or state.get('three_d'):
         raise ValueError('3D sketches do not round-trip yet.')
     points, curves = [], []
@@ -151,7 +257,7 @@ def source_block(sketch, extrude=None, params=None, prefix='native_sketch', reso
                   'distance': ('distance', ['p', 'q'])}
     relations = {'coincident': ['p', 'q'], 'horizontal': ['l'], 'vertical': ['l'], 'equal': ['a', 'b'],
                  'parallel': ['a', 'b'], 'perpendicular': ['a', 'b'], 'tangent': ['a', 'b'], 'concentric': ['a', 'b'], 'fix': ['p']}
-    for c in state.get('constraints', []):
+    for c in [] if solved else state.get('constraints', []):
         kind = c['type']
         if kind in dimensions:
             method, keys = dimensions[kind]
@@ -167,25 +273,27 @@ def source_block(sketch, extrude=None, params=None, prefix='native_sketch', reso
                 value = f'abs({value})' if source_names else repr(abs(float(value)))
             refs.append(value)
         lines.append(f'{prefix}.{method}({", ".join(refs)})')
-    lines.extend(consumer_lines(sketch, extrude, params, prefix, source_names))
+    lines.extend(consumer_lines(sketch, extrude, params, prefix, source_names, areas=areas))
     return lines
 
 
-def consumer_lines(sketch, extrude, params, prefix, source_names=()):
+def consumer_lines(sketch, extrude, params, prefix, source_names=(), named=False, areas=None):
     """Consume an existing source sketch without recreating its geometry or plane."""
     params = params or {}
     lines = []
     if extrude is not None and extrude.get('type') == 'revolve':
         from studio_solidcraft_history_writeback import revolve_source
-        lines.extend(revolve_source(sketch, extrude, params, prefix))
+        if areas:
+            raise ValueError('Turning only part of a sketch does not round-trip yet.')
+        lines.extend(revolve_source(sketch, {**extrude, 'profiles': {'type': 'all'}}, params, prefix))
         return lines
     if extrude is not None:
         if set(extrude) - {'id', 'name', 'type', 'sketch', 'extent', 'operation', 'profiles', 'participants', 'targets', 'body_names', 'requested_body_names', 'param_names', 'suppressed'} or extrude.get('suppressed'):
             raise ValueError('Extrusion options beyond a simple blind join/cut do not round-trip yet.')
         if any(extrude.get(field, []) not in ([], ['Part']) for field in ('targets', 'participants')):
             raise ValueError('Extrusion must target the single source body.')
-        if extrude.get('sketch') != sketch['id'] or extrude.get('profiles', {'type': 'all'}) != {'type': 'all'}:
-            raise ValueError('Extrusion must consume all regions of its new sketch.')
+        if extrude.get('sketch') != sketch['id']:
+            raise ValueError('Extrusion must be of its new sketch.')
         extent = extrude['extent']
         if set(extent) - {'distance', 'direction', 'convention'} or extent.get('direction', 'positive') not in ('positive', 'negative'):
             raise ValueError('Only one-sided blind extrusions round-trip yet.')
@@ -197,7 +305,9 @@ def consumer_lines(sketch, extrude, params, prefix, source_names=()):
         if source_names: distance = plane_expression(extent['distance'],params,source_names)
         if extent.get('direction') == 'negative':
             distance = '-('+distance+')'
-        lines.append(f'{prefix}_solid = native_bd.extrude({prefix}.faces(), amount={distance})')
+        calls = area_calls(sketch, areas, prefix, named) if areas else [f'{prefix}.faces()']
+        profile = calls[0] if len(calls) == 1 else f'[{", ".join(calls)}]'
+        lines.append(f'{prefix}_solid = native_bd.extrude({profile}, amount={distance})')
     return lines
 
 
@@ -212,7 +322,6 @@ def attached_plane(plane, trace, body, prefix, params=None, shape=None):
         return plane, []
     if set(plane) - {'type','plane','at','name','anchor','centred'}:
         raise ValueError('Unknown face plane options cannot be preserved.')
-    import build123d as bd
     if shape is None:
         raise ValueError('Face sketch requires the current traced source shape.')
     frame = plane['plane']
@@ -220,29 +329,53 @@ def attached_plane(plane, trace, body, prefix, params=None, shape=None):
     plane_source({'type':'placed', **frame}, {})
     x, y = frame['x_dir'], frame['y_dir']
     normal = [x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0]]
-    faces = [f for f in shape.faces() if f.geom_type == bd.GeomType.PLANE and
-             sum((a-b)**2 for a,b in zip(f.normal_at(), normal)) < 1e-10]
-    # Faces that look the same way are told apart by their order from low to high, which outlives a new size.
-    order = lambda f: [round(v, 4) for v in (f.center().dot(bd.Vector(*normal)), *f.center())]
-    faces.sort(key=order)
-    chosen = [i for i, f in enumerate(faces) if f.distance_to(bd.Vertex(*plane['at'])) <= 1e-5]
-    if len(chosen) != 1 or [order(f) for f in faces].count(order(faces[chosen[0]])) != 1:
+    call = plane_on_face(shape, body, plane['at'], normal, x, None if plane.get('centred') else frame['origin'], prefix + '_plane_on')
+    if call is None:
         raise ValueError('Face sketch needs one unambiguous oriented planar source face.')
-    face = prefix+'_support'
-    lines = ['import build123d as native_bd',
-        f'{face}_faces = [f for f in {body}.faces() if f.geom_type == native_bd.GeomType.PLANE and sum((a-b)**2 for a,b in zip(f.normal_at(), {normal!r})) < 1e-10]',
-        *([f'if len({face}_faces) != 1: raise ValueError("Sketch support face is no longer unique")',
-           f'{face} = {face}_faces[0]'] if len(faces) == 1 else
-          [f'if len({face}_faces) != {len(faces)}: raise ValueError("The sketch\'s face can no longer be told apart from the others that look the same way")',
-           f'{face} = sorted({face}_faces, key=lambda f: [round(v, 4) for v in (f.center().dot(native_bd.Vector({tuple(normal)!r})), *f.center())])[{chosen[0]}]']),
-        f'{face}_normal = {face}.normal_at()',
-        f'{face}_centre = {face}.center(native_bd.CenterOf.MASS)']
-    if plane.get('centred'):
-        origin = f'{face}_centre'
-    else:
-        lines.append(f'{face}_picked = native_bd.Vector{tuple(frame["origin"])!r}')
-        origin = f'{face}_picked + {face}_normal * (({face}_centre - {face}_picked).dot({face}_normal))'
-    return f'native_bd.Plane(origin={origin}, x_dir={tuple(x)!r}, z_dir={face}_normal)', lines
+    return call, [f'from cad.sketch import plane_on as {prefix}_plane_on']
+
+
+def plane_on_face(shape, body, at, normal, x_dir, origin, name):
+    """The script's words for a sketch plane that stays on the face of `body` it was drawn on; None where `at` is on no such face."""
+    from cad.sketch.placement import NEAR, faces_under
+    faces = faces_under(shape, at, normal)
+    on = [i for i, (height, _) in enumerate(faces) if abs(height) <= NEAR]
+    if len(on) != 1:
+        return None
+    written = lambda vector: '(' + ', '.join(repr(round(float(v), 9) + 0.0) for v in vector) + ')'
+    return (f'{name}({body}, at={written(at)}, normal={written(normal)}, x_dir={written(x_dir)}'
+            f'{f", origin={written(origin)}" if origin is not None else ""}{f", level={on[0]}" if len(faces) > 1 else ""})')
+
+
+def drawn_on(shape, plane, areas):
+    """A place on the flat face of `shape` a sketch is drawn on, or None when it is on none."""
+    import build123d as bd
+    for face in shape.faces():
+        if face.geom_type != bd.GeomType.PLANE or (face.normal_at() - plane.z_dir).length > 1e-5 or \
+                abs((face.center() - plane.origin).dot(plane.z_dir)) > 1e-5:
+            continue
+        for area in areas:
+            shared = (area & face).faces()
+            if shared:
+                at = bd.Vector(*point_in(shared[0]))
+                return at - plane.z_dir * (at - plane.origin).dot(plane.z_dir)
+    return None
+
+
+def fixed_plane(sketch, body, prefix, params, shape):
+    """A sketch at a fixed place that is on a face of the part stays on that face."""
+    import build123d as bd
+    from cad.sketch import SketchError
+    plane = sketch['plane']
+    frame = plane['plane'] if plane['type'] == 'custom' else plane
+    try:
+        x, y = (bd.Vector(*(float(numeric(v, params)) for v in frame[key])) for key in ('x_dir', 'y_dir'))
+        placed = bd.Plane(origin=[float(numeric(v, {})) for v in frame['origin']], x_dir=x, z_dir=x.cross(y))
+        at = drawn_on(shape, placed, [placed * area['face'] for area in sketch_areas(sketch)])
+    except (KeyError, TypeError, ValueError, SketchError):
+        return plane, []
+    call = at and plane_on_face(shape, body, at, placed.z_dir, placed.x_dir, placed.origin, prefix + '_plane_on')
+    return (call, [f'from cad.sketch import plane_on as {prefix}_plane_on']) if call else (plane, [])
 
 
 def insertion(source, trace, sketch, extrude=None, params=None, existing_sketch=None, shape=None, check=None):
@@ -267,9 +400,10 @@ def insertion(source, trace, sketch, extrude=None, params=None, existing_sketch=
         if assignment is None or len(assignment.targets) != 1 or not isinstance(assignment.targets[0], ast.Name):
             raise ValueError('The saved sketch source assignment could not be identified.')
         prefix = assignment.targets[0].id
-        lines = ['import build123d as native_bd', *consumer_lines(sketch, extrude, params, prefix, source_names)]
+        lines = ['import build123d as native_bd', *consumer_lines(sketch, extrude, params, prefix, source_names, named=True, areas=picked_areas(sketch, extrude))]
     else:
-        plane, support = attached_plane(sketch['plane'], trace, body, prefix, params, shape)
+        fixed = shape is not None and sketch['plane'].get('type') in ('placed', 'custom')
+        plane, support = fixed_plane(sketch, body, prefix, params, shape) if fixed else attached_plane(sketch['plane'], trace, body, prefix, params, shape)
         lines = support + source_block(sketch if isinstance(plane, str) else {**sketch, 'plane':plane}, extrude, params, prefix, resolved_plane=plane if isinstance(plane,str) else None, source_names=source_names)
     if extrude:
         operator = '-' if extrude['operation'] == 'cut' else '+'
@@ -318,13 +452,12 @@ def proposal(trace, document, added, params, existing_sketch=None, native=None):
         plane = added[0]['plane']
         while plane.get('type') == 'offset':
             plane = plane['base']
-        if plane.get('type') == 'face':
+        if plane.get('type') in ('face', 'placed', 'custom'):
             # CAD's trace may have run in the engine process. Resolve the source in this worker.
             from studio_solidcraft_changes import source_shape
             shape = source_shape(trace, document)
     check = None
     if len(added) == 2:
-        added = [added[0], whole_sketch(*added)]
         if native is not None:
             if shape is None:
                 from studio_solidcraft_changes import source_shape

@@ -35,14 +35,15 @@ export function OpeningPart({
   }, [key]);
   const picture = recentPicture(key) ?? (read?.key === key ? read.picture : undefined);
   const reading = key !== null && picture === undefined;
+  const [placeless, setPlaceless] = useState<LastPicture>();
   return (
     <div
       aria-busy="true"
       aria-label="Opening SolidCraft"
       className="absolute inset-0 bg-background"
     >
-      {picture?.theme === resolvedTheme ? (
-        <Picture picture={picture} />
+      {picture?.theme === resolvedTheme && picture !== placeless ? (
+        <Picture picture={picture} noPlace={setPlaceless} />
       ) : reading ? null : (
         <div className="flex size-full items-center justify-center">
           <Spinner />
@@ -52,7 +53,13 @@ export function OpeningPart({
   );
 }
 
-function Picture({ picture }: { picture: LastPicture }) {
+function Picture({
+  picture,
+  noPlace,
+}: {
+  picture: LastPicture;
+  noPlace: (picture: LastPicture) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- places a stored image by its panel's measured size, before it is painted
@@ -62,6 +69,7 @@ function Picture({ picture }: { picture: LastPicture }) {
     shown.src = url;
     const place = () => {
       const at = picturePlace(picture, { width: panel.offsetWidth, height: panel.offsetHeight });
+      if (!at) return noPlace(picture);
       for (const side of ["left", "top", "width", "height"] as const)
         shown.style[side] = `${at[side]}px`;
     };
@@ -71,7 +79,7 @@ function Picture({ picture }: { picture: LastPicture }) {
       stop();
       URL.revokeObjectURL(url);
     };
-  }, [picture]);
+  }, [picture, noPlace]);
   return (
     <div ref={box} className="absolute inset-0 overflow-hidden" data-last-picture="">
       <img ref={image} alt="" draggable={false} className="absolute max-w-none object-cover" />

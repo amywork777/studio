@@ -25,12 +25,12 @@ def source_graph(trace):
     if len(set(variables)) != len(variables):
         raise ValueError('Repeated assembly instances need distinct source variables.')
     state = tracer.STATE.get(str(script))
-    if not state or tracer.LAST.get('files') != trace['files']:
+    if not state or tracer.LAST.get('files') != trace['files'] or state['document'] != trace.get('document', state['document']):
         # The trace script is absolute and its file keys are relative to project_root.
         from cad.edit import service
         root = service.project_root(script)
         try:
-            evaluated = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False})
+            evaluated = tracer.trace({'script': str(script), 'root': str(root), 'mesh': False, 'document': trace.get('document')})
         finally:
             restore = globals().get('_restore_helpers')
             if restore is not None:

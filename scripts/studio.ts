@@ -119,6 +119,7 @@ if (dev) {
     "studio_solidcraft_assembly_faces.py",
     "studio_solidcraft_history_undo.py",
     "studio_solidcraft_finishing.py",
+    "studio_solidcraft_follow.py",
     "studio_solidcraft_sketch_writeback.py",
     "studio_solidcraft_history_writeback.py",
     "studio_solidcraft_workspace_source.py",

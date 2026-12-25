@@ -136,12 +136,12 @@ class SketchWritebackTests(unittest.TestCase):
             sketch={**SKETCH,'plane':{'type':'face','plane':{'origin':[0,0,5],'x_dir':[1,0,0],'y_dir':[0,1,0]},'at':[10,10,5]}}
             shape=tracer.STATE[str(script.resolve())]['shape']
             source=insertion(SOURCE,before,sketch,shape=shape)
-            # Two disjoint solids now have the same support orientation.
-            source=source.replace('    import build123d as native_bd','    body = body + bd.Pos(30,0,0) * bd.Box(5,5,5)\n    import build123d as native_bd',1)
+            # A second solid stands over the first, so two faces look the same way where the sketch is.
+            source=source.replace('    from cad.sketch import plane_on','    body = body + bd.Pos(10,10,30) * bd.Box(5,5,5)\n    from cad.sketch import plane_on',1)
             script.write_text(source)
             result=tracer.trace(request)
             self.assertFalse(result['ok'])
-            self.assertIn('no longer unique',str(result))
+            self.assertIn('faces look along',str(result))
 
     @needs_solidcraft
     def test_face_proposal_resolves_source_in_a_separate_editor_worker(self):
@@ -163,7 +163,7 @@ class SketchWritebackTests(unittest.TestCase):
             edit = proposal(before, str(script), [sketch, extrude], {})
             result = tracer.edit({**request, 'files': before['files'], **edit})
             self.assertTrue(result['ok'], result)
-            self.assertIn('Sketch support face', script.read_text())
+            self.assertIn('plane_on(', script.read_text())
             self.assertAlmostEqual(tracer.STATE[str(script.resolve())]['shape'].bounding_box().max.Z, 8)
 
     @needs_solidcraft

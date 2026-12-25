@@ -50,6 +50,12 @@ class NativeChanges(unittest.TestCase):
         new['features'][0]['extent']['distance'] = '6'
         result = classify({}, old, new, {'features': {'2': {'key': 'part.py:12'}}})
         self.assertEqual(result['change'], {'input': {'row': 'part.py:12', 'index': 0}, 'text': '-6.0'})
+        self.assertNotIn('rebuild', result)
+        # A size the script names is retyped as a number, and the dialog notes the body name it had.
+        old['features'][0].update(extent={'distance': 'THICKNESS', 'direction': 'negative'}, body_names=['Part'])
+        new['features'][0].update(body_names=['Part'], requested_body_names=['Part'])
+        named = classify({}, old, new, {'features': {'2': {'key': 'part.py:12'}}})
+        self.assertEqual((named['change'], named['rebuild']), (result['change'], True))
         new['features'][0]['extent']['direction'] = 'positive'
         with self.assertRaises(ValueError):
             classify({}, old, new, {'features': {'2': {'key': 'part.py:12'}}})
@@ -105,7 +111,7 @@ class NativeChanges(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertAlmostEqual(topology.item(selected[0]).center().Z, 6)
         feature['position']['pick'] = [200, 20, 6]
-        with self.assertRaisesRegex(ValueError, 'unambiguous'):
+        with self.assertRaisesRegex(ValueError, 'square into one face'):
             hole_command(feature, shape)
 
 

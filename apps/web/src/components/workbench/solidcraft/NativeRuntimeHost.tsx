@@ -22,7 +22,16 @@ import {
 import { EditorModeButtons } from "./EditorModeButtons";
 import { resolveEditorMode, useEditorMode } from "./editorMode";
 import { takeWantedWorkspace } from "./wantedWorkspace";
-import { keepPicture, pictureKey, readPicture, recentPicture, validPicture } from "./lastPicture";
+import {
+  keepIcons,
+  keepPicture,
+  pictureKey,
+  picturePlace,
+  readIcons,
+  readPicture,
+  recentPicture,
+  validPicture,
+} from "./lastPicture";
 
 let flushRequest = 0;
 const nextFlushId = () => `native-lease-flush-${++flushRequest}`;
@@ -47,12 +56,21 @@ export function NativeRuntimeHost() {
         void keepPicture(key, picture).catch((error) =>
           console.warn("[SolidCraft] The last view could not be kept", error),
         );
+      if (event.data?.lease === epoch && validPicture(picture))
+        keepIcons(picture.theme, event.data.icons);
       const asked = event.data?.studioNativeAsksView;
       if (typeof asked === "number")
         void (key && asked === epoch ? readPicture(key) : Promise.resolve(null))
           .catch(() => null)
           .then((last) =>
-            native.postMessage({ studioNativeLastView: asked, last: last ?? null }, "*"),
+            native.postMessage(
+              {
+                studioNativeLastView: asked,
+                last: last ?? null,
+                icons: readIcons(event.data.theme === "dark" ? "dark" : "light"),
+              },
+              "*",
+            ),
           );
       const failed = event.data?.studioNativeFailed;
       if (failed === "runtime" || failed === "document")
@@ -138,9 +156,10 @@ export function NativeRuntimeHost() {
     getComputedStyle(lease.element).visibility !== "hidden";
   const shown = placed && state.ready === state.epoch;
   /** The tab shows how the part was left through the page, until the page has the part itself. */
-  const behindPicture =
-    !nativeSettled() &&
-    !!recentPicture(pictureKey(lease?.props.contextTarget, lease?.props.projectFolder));
+  const picture = nativeSettled()
+    ? undefined
+    : recentPicture(pictureKey(lease?.props.contextTarget, lease?.props.projectFolder));
+  const behindPicture = !!picture && !!bounds && picturePlace(picture, bounds) !== null;
   const shownFile = lease?.props.scriptPart?.script ?? lease?.props.contextTarget?.file;
   const expanded = shown && presentation === "full";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the controls drawn over the iframe's own bar so its pills stay clear of them

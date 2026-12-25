@@ -23,6 +23,12 @@ const fallbackIcons: Record<string, LucideIcon> = {
   pattern_rect: Grid2X2,
 };
 
+/** SolidCraft's drawings of its tools: from the last time it ran, and then its own. */
+export const toolIcons: Record<"light" | "dark", Record<string, string>> = { light: {}, dark: {} };
+
+const keepIcon = (theme: "light" | "dark", name: string, src: string) =>
+  (toolIcons[theme][name] = src);
+
 function ToolIcon({
   name,
   fallback: Fallback,
@@ -43,11 +49,12 @@ function ToolIcon({
     const context = canvas.getContext("2d");
     if (!context) return;
     context.putImageData(new ImageData(new Uint8ClampedArray(rgba), size, size), 0, 0);
-    return canvas.toDataURL();
+    return keepIcon(dark ? "dark" : "light", name, canvas.toDataURL());
   }, [app, name, dark, size]);
-  if (app.starting) return <span className="compact-icon" />;
-  return src ? (
-    <img src={src} alt="" className="compact-icon" data-native-icon={name} />
+  const drawn = app.starting ? toolIcons[dark ? "dark" : "light"][name] : src;
+  if (app.starting && !drawn) return <span className="compact-icon" />;
+  return drawn ? (
+    <img src={drawn} alt="" className="compact-icon" data-native-icon={name} />
   ) : (
     <Fallback className="compact-icon" aria-hidden="true" />
   );
