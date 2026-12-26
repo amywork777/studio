@@ -1,0 +1,26 @@
+[
+  {
+    "command": "form.prototype.create",
+    "params": {
+      "primitive": "box",
+      "dimensions": [110, 34, 27],
+      "segments": [1, 1, 1],
+      "levels": 1
+    }
+  },
+  {
+    "command": "form.prototype.set_vertices",
+    "params": {
+      "vertices": [0],
+      "positions": [[-52, -17, 19]]
+    }
+  },
+  {
+    "command": "form.prototype.commit",
+    "params": {
+      "name": "Ergonomic grip",
+      "operation": "new",
+      "tolerance": 0.2
+    }
+  }
+]

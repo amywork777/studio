@@ -19,7 +19,7 @@ function setup() {
   const app = {
     request: vi.fn(async (method: string) => (method === "engine.execute" ? { items: [] } : {})),
   };
-  const part = { path: "old.py", revision: 1 } as ScriptSnapshot;
+  const part = { path: "old.py", file: "parts/old.py", revision: 1 } as ScriptSnapshot;
   const switchPart = () =>
     context.context({ "studio/nativeLease": 2, "studio/nativeScope": "new" });
   return { bridge, context, app, part, switchPart };
@@ -62,28 +62,43 @@ it("ignores pending old host events returned after the context changes", async (
   expect(bridge.openFile).not.toHaveBeenCalled();
 });
 
-it("maps a native face and its normal to the Studio reference behind the context toolbar", async () => {
+it("names picked faces and edges as the script does, and leaves a command its own picks", async () => {
   const { context, bridge, part } = setup();
-  context.context({ "studio/nativeLease": 1, "studio/canAddContext": true });
+  context.context({ "studio/nativeLease": 1 });
   const point = [12, 6, 3];
   const normal = [0, 0, 1];
-  const request = vi.fn(async (method: string) => {
-    if (method === "engine.execute")
-      return { items: [{ kind: "face", point, surface: { normal } }] };
-    if (method === "ui.worldToScreen") return [[40, 50]];
-    return {};
+  const request = vi.fn(async (method: string) =>
+    method === "engine.execute"
+      ? {
+          items: [
+            { kind: "face", point, surface: { normal }, component: { name: "Base" } },
+            { kind: "edge", point: [0, 0, 5], length_mm: 10 },
+          ],
+        }
+      : {},
+  );
+  bridge.call.mockResolvedValueOnce({
+    selection: [
+      { selector: "f4", type: "plane", size: 30, center: [1, 2, 3.3333] },
+      { selector: "e2", type: "line", size: 10 },
+    ],
   });
-  bridge.call.mockResolvedValueOnce({ selection: [{ selector: "f4" }] });
-  const onFaces = vi.fn();
+  const onPicks = vi.fn();
   const app = { request } as unknown as SolidCraft;
-  await context.sync(app, part, false, onFaces);
-  expect(bridge.call).toHaveBeenCalledWith("editor_selection", { picks: [{ point, normal }] });
-  expect(onFaces).toHaveBeenLastCalledWith({
-    key: expect.any(String),
-    path: "old.py",
-    references: ["old.py#f4"],
-    anchor: [40, 50],
+  await context.sync(app, part, false, onPicks);
+  expect(bridge.call).toHaveBeenCalledWith("editor_selection", {
+    picks: [
+      { point, normal },
+      { type: "edge", point: [0, 0, 5], length: 10 },
+    ],
   });
-  await context.sync(app, part, true, onFaces);
-  expect(onFaces).toHaveBeenLastCalledWith(undefined);
+  expect(onPicks).toHaveBeenLastCalledWith({
+    key: expect.any(String),
+    references: [
+      { reference: "parts/old.py#f4", label: "Flat face on Base", at: [1, 2, 3.33] },
+      { reference: "parts/old.py#e2", label: "Edge 10 mm" },
+    ],
+  });
+  await context.sync(app, part, true, onPicks);
+  expect(onPicks).toHaveBeenLastCalledWith(undefined);
 });

@@ -11,6 +11,10 @@ const fixture = vi.hoisted(() => ({
   allowed: new Set<string>(),
   sessions: new Map<string, string>(),
   failClose: false,
+  pinned: false,
+}));
+vi.mock("../components/workbench/studioInterface", () => ({
+  hasEngineeringSurfaces: () => fixture.pinned,
 }));
 vi.mock("../lib/terminalCloseConfirm", () => ({
   confirmTerminalClose: (labels: readonly string[]) => fixture.confirm(labels),
@@ -72,6 +76,7 @@ function setup(mode: "single" | "all") {
   fixture.allowed = new Set(["environment-a", "environment-b"]);
   fixture.sessions = new Map();
   fixture.failClose = false;
+  fixture.pinned = false;
   useRightPanelStore.setState({ byThreadKey: {} });
   useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: {} });
   const original: ScopedThreadRef = {
@@ -156,3 +161,22 @@ it.each([
     ).toHaveLength(1);
   },
 );
+
+it("keeps pinned Overview when a confirmed bulk close releases the other surfaces", async () => {
+  const { original, Harness, resolve } = setup("all");
+  fixture.pinned = true;
+  useRightPanelStore.getState().open(original, "files");
+  await using screen = await render(<Harness threadRef={original} />);
+  await screen.getByRole("button").click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, original).surfaces,
+  ).toHaveLength(2);
+  await act(async () => {
+    resolve(true);
+  });
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, original).surfaces.map(
+      (surface) => surface.kind,
+    ),
+  ).toEqual(["files"]);
+});

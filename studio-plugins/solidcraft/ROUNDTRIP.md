@@ -25,6 +25,12 @@ Unsupported native edits retain their preview and produce diagnostic logs. They 
 
 The installed CLI projection/export route is explicitly OCCT and verified at startup. The shipped browser runtime uses SolidCraft's SolidCore/SMLib engine for interactive edits. Tests compare supported source and OCCT results using symmetric Boolean differences; live Electron checks compare native/rebuilt volume, bounds and history. These are different validation layers, not a claim that the browser runtime itself uses OCCT.
 
+## Studio workspace skills
+
+The Surfacing, Weldments, Plastic, Forms, and Sheet Metal Part skills use `create_workspace_part` to create a Python model with an embedded native feature document. The Python model projects the history to STEP using the installed OCCT CLI whenever Studio builds it. Reopening the part imports the editable history from the script. Native edits use the normal hash-checked source splice and build validation. A Forms cage becomes source history after Finish Form.
+
+This path applies to parts created by these skills with the native-history source format. Translating arbitrary Python surface, frame, plastic, or subdivision code into editable native features remains a separate task.
+
 ## Loading
 
 Eligible part targets resolve directly to SolidCraft, with a neutral loading surface rather than a flash of Studio's separate viewer. Script tracing starts alongside the WASM runtime, resource chunks stream with bounded readahead, and a bounded content-keyed native-design cache avoids duplicate CLI projection work. Existing tab editors stay mounted while hidden. First-load WASM initialization is still substantial; tab return is much faster than a full renderer reload.

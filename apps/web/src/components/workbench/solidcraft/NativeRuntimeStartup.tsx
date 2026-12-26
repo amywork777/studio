@@ -13,6 +13,6 @@ export function NativeRuntimeStartup({ authenticated }: { readonly authenticated
 
 function PrepareNativeRuntime({ environmentId }: { readonly environmentId: EnvironmentId }) {
   // Environment-wide assets need no thread or project and grant no source-editing capability.
-  useNativeRuntimePrewarm(environmentId, null, true);
+  useNativeRuntimePrewarm(environmentId, true);
   return null;
 }

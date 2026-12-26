@@ -1,9 +1,9 @@
 export const compactWorkspaces = {
-  part: { label: "Part Design", tab: "MODEL" },
-  assembly: { label: "Assembly", tab: "ASSEMBLE" },
+  part: { label: "Design", tab: "MODEL" },
+  assembly: { label: "Assemble", tab: "ASSEMBLE" },
   motion: { label: "Motion", tab: "ASSEMBLE" },
   drawing: { label: "Drawing", tab: "DRAWING LAYOUT" },
-  rendering: { label: "Rendering", tab: "RENDER" },
+  rendering: { label: "Render", tab: "RENDER" },
   surfacing: { label: "Surfacing", tab: "SURFACE" },
   sheetMetal: { label: "Sheet Metal", tab: "SHEET METAL" },
   weldments: { label: "Weldments", tab: "WELDMENTS" },
@@ -12,6 +12,14 @@ export const compactWorkspaces = {
 } as const;
 
 export type CompactWorkspace = keyof typeof compactWorkspaces;
+
+/** The four every project uses; the rest sit under More. */
+export const mainWorkspaces: readonly CompactWorkspace[] = [
+  "part",
+  "assembly",
+  "drawing",
+  "rendering",
+];
 
 export function compactWorkspaceForTab(
   tab: string,

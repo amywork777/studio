@@ -4,7 +4,10 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -30,11 +33,45 @@ class EditorRuntime(unittest.TestCase):
             editor._DESIGNS.clear()
             (Path(folder)/'abc.json').write_text('broken')
             self.assertIsNone(editor._cached_design('abc'))
-            for i in range(12):
-                editor._remember_design(str(i), {'design': '{}'})
+            size = len(json.dumps({'design': '{}'}))
+            with patch.object(editor, '_DISK_LIMIT', size * 8):
+                for i in range(12):
+                    editor._remember_design(str(i), {'design': '{}'})
             self.assertLessEqual(len(list(Path(folder).glob('*.json'))), 8)
             self.assertLessEqual(len(editor._DESIGNS), 4)
             editor._DESIGNS.clear()
+
+    def test_every_helper_is_loaded_and_shipped(self):
+        scripts = Path(editor.__file__).parent
+        helpers = {path.stem for path in scripts.glob("studio_solidcraft_*.py") if not path.stem.endswith("_test")}
+        # The check is started as a program of its own.
+        self.assertEqual(set(editor._HELPERS), helpers - {"studio_solidcraft_check"})
+        for shipped in ("studio.ts", "studio_cad_plugin.py"):
+            listed = (scripts / shipped).read_text()
+            self.assertEqual([name for name in sorted(helpers) if f"{name}.py" not in listed], [], shipped)
+
+    def test_agent_skills_are_text_to_cads_until_solidcraft_is_turned_on(self):
+        import studio_cad_plugin
+        own = {path.parent.name for path in Path(editor.__file__).parents[1].glob("studio-workspace-skills/*/SKILL.md")}
+        self.assertTrue(own)
+        for turned_on in ("", "1"):
+            with self.subTest(turned_on=turned_on), tempfile.TemporaryDirectory() as folder, \
+                    patch.dict(os.environ, {"STUDIO_SOLIDCRAFT": turned_on}), \
+                    patch.object(studio_cad_plugin.subprocess, "run"):
+                checkout, plugin = Path(folder) / "checkout", Path(folder) / "plugin"
+                for name in ("cad", "render"):
+                    (checkout / "skills" / name).mkdir(parents=True)
+                    (checkout / "skills" / name / "SKILL.md").write_text("Theirs.\n")
+                (checkout / ".codex-plugin").mkdir()
+                (checkout / ".codex-plugin" / "plugin.json").write_text('{"name": "text-to-cad"}')
+                studio_cad_plugin.lay_out(checkout, plugin, "1", "python3")
+                skills = {path.parent.name: path.read_text() for path in plugin.glob("skills/*/SKILL.md")}
+                self.assertEqual(set(skills), {"cad", "render"} | (own if turned_on else set()))
+                self.assertEqual(skills["render"] == "Theirs.\n", not turned_on)
+                config = json.loads((plugin / "codex.mcp.json").read_text())["mcpServers"]["solidcraft"]
+                self.assertEqual(config["env"].get("STUDIO_SOLIDCRAFT", ""), turned_on)
+                shown = [each for each in editor.answer("tools/list", {})["tools"] if "_meta" not in each]
+                self.assertEqual(len(shown), 3 if turned_on else 0)
 
     def test_helpers_reload_after_tracer_evicts_module_registry(self):
         import sys
@@ -50,6 +87,7 @@ class EditorRuntime(unittest.TestCase):
         self.assertEqual(Path(loaded.__file__).resolve(), Path(editor.__file__).with_name('studio_solidcraft_changes.py').resolve())
 
 
+    @needs_solidcraft
     def test_delete_face_from_safe_path_staged_entry_uses_injected_runtime(self):
         import shutil
         import sys
@@ -87,6 +125,7 @@ print("safe-path native Delete Face passed")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('safe-path native Delete Face passed', result.stdout)
 
+    @needs_solidcraft
     def test_agent_drawing_preserves_existing_sheets_and_source_hashes(self):
         from cad.edit import service
         document = "2214dba3-2b27-5933-ac82-f05c6d527dd7"
@@ -95,24 +134,34 @@ print("safe-path native Delete Face passed")
         added = {"name": "Review"}
         metadata = {"drawings": [original], "assembly": {"mates": []}}
         workspace = editor.local_module("studio_solidcraft_workspace")
+        drawing = editor.local_module("studio_solidcraft_drawing")
 
         def build(_program, verb, batch, in_flag, source, save_flag, output, results):
             self.assertEqual((verb, in_flag, save_flag, results), ("run", "--in", "--save", "--results"))
             design = json.loads(Path(source).read_text())
             self.assertEqual(design["drawings"], [original])
+            self.assertEqual(len(json.loads(Path(batch).read_text())), 1)
             params = json.loads(Path(batch).read_text())[0]["params"]
-            self.assertEqual(params, {"name": "Review", "standard_views": True, "reply": "short"})
+            self.assertEqual(params, {"name": "Review", "standard_views": True, "projection": "third", "units": "mm", "reply": "short"})
             Path(output).write_text(json.dumps({**design, "drawings": [original, added]}))
             return json.dumps([added])
 
         with (patch.object(service, "shared_service") as cad,
-              patch.object(workspace, "state", return_value={"workspace": metadata, "revision": "old"}),
+              patch.object(workspace, "state", return_value={"workspace": metadata, "revision": "old", "path": "sheet"}),
               patch.object(workspace, "save") as save,
               patch.object(editor, "run", return_value={"design": '{"features":[]}'}),
               patch.object(editor, "cli"),
+              patch.object(editor, "_current_source", return_value=Path("part.py")),
+              patch.object(service, "project_root", return_value=Path(".")),
+              patch.object(drawing, "drawing_scripts", return_value=[Path("part_drawing.py")]),
+              patch.object(drawing, "stated", return_value={"projection": "third", "units": "mm"}),
+              patch.object(drawing, "dress", side_effect=lambda design, *_: (design, ["2 fits"])),
               patch.object(editor, "invoke", side_effect=build)):
             cad.return_value.state.return_value = trace
-            self.assertEqual(editor.create_drawing(document, "Review")["drawing"], added)
+            made = editor.create_drawing(document, "Review")
+            self.assertEqual(made["drawing"], added)
+            self.assertEqual((made["dimensionsFrom"], made["notCarriedOver"]), ("part_drawing.py", ["2 fits"]))
+            self.assertEqual(editor._shown("sheet")["drawing"], "Review")
             save.assert_called_once_with(document, trace["files"], "old", {**metadata, "drawings": [original, added]})
             with self.assertRaisesRegex(ValueError, "already has that name"):
                 editor.create_drawing(document, "Original")
@@ -175,8 +224,30 @@ class NativeDesignCache(unittest.TestCase):
             first = editor._design_key("part", trace, [4], ["Thickness"], program)
             self.assertNotEqual(first, editor._design_key("part", trace, [6], ["Thickness"], program))
             self.assertNotEqual(first, editor._design_key("part", {**trace, "files": {"part.py": "new"}}, [4], ["Thickness"], program))
+            # What the service says of the moment is not part of the script.
+            self.assertEqual(first, editor._design_key("part", {**trace, "building": {"done": 1}, "authors": {}}, [4], ["Thickness"], program))
             program.write_bytes(b"other runtime")
             self.assertNotEqual(first, editor._design_key("part", trace, [4], ["Thickness"], program))
+
+    def test_a_part_is_worked_out_ahead_by_a_process_that_ends_when_idle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = Path(folder) / "helper.py"
+            helper.write_text("import sys, json\nfor line in sys.stdin: print(json.loads(line)['key'], flush=True)\n")
+            ahead = editor._Ahead()
+            ahead.IDLE = 0
+            with patch.object(editor, "__file__", str(helper)):
+                ahead.add("one", {})
+                process = ahead.process
+            self.assertEqual(process.wait(30), 0)
+            self.assertFalse(ahead.finish("one"))
+
+    def test_a_part_opened_while_it_is_worked_out_waits_for_it_but_not_for_the_queue(self):
+        ahead = editor._Ahead()
+        first, second = threading.Event(), threading.Event()
+        ahead.wanted.update(first=first, second=second)
+        self.assertFalse(ahead.finish("second"))
+        first.set()
+        self.assertTrue(ahead.finish("first"))
 
     def test_bounded_cache_owns_its_values(self):
         result = {"native": {"parameters": {"T": 4}}}
@@ -194,7 +265,7 @@ class NativeDesignCache(unittest.TestCase):
         with patch.dict(sys.modules, {"cad.engine": SimpleNamespace(ids=SimpleNamespace(is_id=lambda _: True))}), \
              patch.object(editor, "cli", return_value=Path("/fake/cli")), \
              patch.object(editor, "_design_key", return_value="cached"), \
-             patch.object(editor, "_current_source") as verify, \
+             patch.object(editor, "_current_source", return_value=Path(__file__)) as verify, \
              patch.object(editor, "invoke") as invoke:
             editor._remember_design("cached", {"design": "native history"})
             self.assertEqual(editor.run([4], document="part", trace={"files": {"part.py": "hash"}}), {"design": "native history"})
@@ -204,3 +275,22 @@ class NativeDesignCache(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "script changed"):
                 editor.run([4], document="part", trace={"files": {"part.py": "hash"}})
             invoke.assert_not_called()
+
+    @needs_solidcraft
+    def test_an_agent_can_show_a_workspace_of_a_scripted_part(self):
+        from cad.edit import service
+        document = "12345678-1234-4234-8234-123456789abc"
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "part.py"
+            shown = script.resolve().with_suffix(".solidcraft.json")
+            with patch.object(service, "script_for", return_value=script):
+                editor.answer("tools/call", {"name": "show_workspace", "arguments": {
+                    "document": document, "workspace": "render"}})
+                self.assertEqual(editor._shown(shown)["workspace"], "rendering")
+                with self.assertRaisesRegex(ValueError, "Choose design"):
+                    editor.show_workspace(document, "fea")
+            with patch.object(service, "script_for", return_value=None), \
+                    self.assertRaisesRegex(ValueError, "Python script"):
+                editor.show_workspace(document, "design")
+            editor._SHOWN[str(shown)]["id"] -= 2 * 3_600_000_000
+            self.assertIsNone(editor._shown(shown))

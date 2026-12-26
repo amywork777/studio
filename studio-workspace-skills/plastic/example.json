@@ -1,0 +1,35 @@
+[
+  {
+    "command": "solid.box",
+    "params": {
+      "length": 90,
+      "width": 58,
+      "height": 3,
+      "corner": [0, 0, 0],
+      "body_name": "Lid"
+    }
+  },
+  {
+    "command": "plastic.boss",
+    "params": {
+      "position": [14, 14, 3],
+      "diameter": 9,
+      "height": 7,
+      "hole_diameter": 3,
+      "body": "Lid"
+    }
+  },
+  {
+    "command": "plastic.snap_fit",
+    "params": {
+      "position": [45, 5, 3],
+      "hook": [0, 1, 0],
+      "length": 8,
+      "thickness": 1.2,
+      "width": 6,
+      "catch_depth": 0.8,
+      "catch_length": 1.5,
+      "body": "Lid"
+    }
+  }
+]

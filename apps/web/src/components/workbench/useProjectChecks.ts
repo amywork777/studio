@@ -73,6 +73,18 @@ const checksFamily = Atom.family((key: string) =>
   }).pipe(Atom.withLabel(`studio:project-checks:${key}`)),
 );
 
+const readAgain = (environmentId: EnvironmentId, folder: FolderChecks) => {
+  appAtomRegistry.refresh(listing(environmentId, folder.root));
+  for (const result of folder.results)
+    appAtomRegistry.refresh(reading(environmentId, folder.root, result.path));
+};
+
+/** A check run from the viewer wrote its result, which no agent's change tells anyone of. */
+export function checksChanged(environmentId: EnvironmentId) {
+  for (const [held, folder] of lastRead)
+    if (held.startsWith(`${environmentId}\n`)) readAgain(environmentId, folder);
+}
+
 /**
  * Every folder of a project with its files and the checks its parts have been
  * through (`checkResults.ts`), read again when the thread's agent changes
@@ -90,13 +102,8 @@ export function useProjectChecks(input: {
   } satisfies Target);
   const folders = useAtomValue(checksFamily(key));
   const refresh = useStableCallback(() => {
-    const { environmentId, folders: roots } = JSON.parse(key) as Target;
-    for (const root of roots) appAtomRegistry.refresh(listing(environmentId, root));
-    for (const folder of appAtomRegistry.get(checksFamily(key))) {
-      for (const result of folder.results) {
-        appAtomRegistry.refresh(reading(environmentId, folder.root, result.path));
-      }
-    }
+    const { environmentId } = JSON.parse(key) as Target;
+    for (const folder of appAtomRegistry.get(checksFamily(key))) readAgain(environmentId, folder);
   });
   useWorkspaceMutationRefresh({
     mutationId: input.mutationId,

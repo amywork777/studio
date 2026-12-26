@@ -12,8 +12,6 @@ export const compactToolSets: Record<CompactWorkspace, readonly CompactTool[]> =
     ["Fillet", "solid.fillet", "fillet"],
     ["Chamfer", "solid.chamfer", "chamfer"],
     ["Pattern", "solid.pattern.rectangular", "pattern_rect"],
-    ["Measure", "inspect.measure", "measure"],
-    ["Section View", "inspect.section", "section"],
     ["Delete Face", "face.delete", "delete_face"],
   ],
   assembly: [
@@ -99,4 +97,10 @@ export function compactToolbar(workspace: CompactWorkspace) {
   const primaryCount = workspace === "rendering" || workspace === "forms" ? 4 : 5;
   const tools = compactToolSets[workspace];
   return { primary: tools.slice(0, primaryCount), overflow: tools.slice(primaryCount) };
+}
+
+export function hasVisibleIcon(rgba: Uint8Array | undefined, size: number): rgba is Uint8Array {
+  return (
+    rgba?.length === size * size * 4 && rgba.some((value, index) => index % 4 === 3 && value > 0)
+  );
 }

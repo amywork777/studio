@@ -37,6 +37,7 @@ import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
+import * as StudioProjectTrust from "../studio/StudioProjectTrust.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 
 const layerGitWorkflow = (vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>) =>
@@ -79,6 +80,7 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
             ProjectService.ProjectService.pipe(Effect.map(options.projects)),
           ),
     ),
+    Layer.provideMerge(StudioProjectTrust.layer),
     Layer.provideMerge(RuntimeLayer.layerProjectService),
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
@@ -98,6 +100,7 @@ const withScratch = <A, E>(
     E,
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
+    | StudioProjectTrust.StudioProjectTrust
     | ServerSettings.ServerSettingsService
     | NodeServices.NodeServices
     | Scope.Scope
@@ -969,5 +972,47 @@ it.effect("fails and leaves the folder as it was when git cannot run", () =>
           ),
       }),
     },
+  ),
+);
+
+it.effect("trusts the projects made here, and none that hold files from elsewhere", () =>
+  withScratch(({ baseDir }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projects = yield* ProjectService.ProjectService;
+      const trust = yield* StudioProjectTrust.StudioProjectTrust;
+      const made = yield* folders.createNamedProject({ name: "Bracket" });
+      const imported = yield* folders.createNamedProject({
+        name: "Shared",
+        startsRestricted: true,
+      });
+      const createAt = (id: string, workspaceRoot: string) =>
+        folders.trustingNewFolder(
+          workspaceRoot,
+          projects.create({
+            commandId: CommandId.make(id),
+            projectId: ProjectId.make(id),
+            title: id,
+            workspaceRoot,
+            createWorkspaceRootIfMissing: true,
+          }),
+        );
+      const cloned = path.join(baseDir, "cloned");
+      yield* fileSystem.makeDirectory(cloned);
+      yield* createAt("there-already", cloned);
+      yield* createAt("new-folder", path.join(baseDir, "new-folder"));
+      const ids = [
+        made.projectId,
+        imported.projectId,
+        ProjectId.make("there-already"),
+        ProjectId.make("new-folder"),
+      ];
+      assert.deepEqual(yield* trust.answers(ids), {
+        [made.projectId]: "trusted",
+        [ids[3]!]: "trusted",
+      });
+    }),
   ),
 );

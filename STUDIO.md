@@ -279,7 +279,13 @@ own (`node_modules/.bin/vpr`, which setup installs; `run-studio.sh` puts it on t
 ```sh
 TEXT_TO_CAD_DEV=1 vpr studio            # server and web
 TEXT_TO_CAD_DEV=1 vpr studio:desktop    # the Electron app (what run-studio.sh runs)
+TEXT_TO_CAD_DEV=1 node scripts/studio.ts start:desktop   # the Electron app, built first
 ```
+
+`start:desktop` builds the app and opens it as a person uses it: one window, no DevTools, no Vite
+server and no dev runner. The dev runner stops all of Studio when its processes pass half of RAM
+(at most 16 GiB), and a large CAD job can pass that. Use it where Studio has no packaged app, as on
+Linux, or for long work.
 
 `scripts/studio.ts` reads the checkout as a plugin marketplace and turns its `text-to-cad` plugin on
 at first start, brands the app from `brand/`, and keeps state in `~/.text-to-cad-studio` (never in
@@ -452,6 +458,14 @@ as they were.
   `<stem>.<process>.result.json` (`components/workbench/checkResults.ts`), named as an engineer says them (Strength, Vibration,
   Casting), a study that passes saying its safety factor; a drawing is the engineering drawing's
   `<part>_drawing.pdf`. Each opens with a click.
+- **Trust before scripts run unasked.** The Overview gets listed parts ready before they are opened
+  (`useReadAhead`), which runs their scripts, so only in a project the person trusts. What is made
+  here (New, an example's copy, the agent) is trusted from the start; what comes from elsewhere
+  (Import, a backup, a clone, a folder added) is not, and its Overview asks once
+  (`TrustProjectNotice`). Until then a script runs only when its part is opened. The answer is one
+  per folder's project on the server (`StudioProjectTrust.ts`, in its state folder, never in the
+  project), changed in the project's ··· menu or its settings. No agent tool sets it. Getting parts
+  ready also waits while the computer is on battery or busy (`studioMachineLoad.ts`).
 - **Export, for the project** (Amy, 2026-11-25: one action for everything a supplier or a client
   gets, as Export, not a new name). The Overview's Export, beside Open part, has two groups:
   Everything, as one zip, what it holds as checkboxes, all on (STEP, STL, drawing PDFs, parts list,
@@ -828,8 +842,27 @@ as they were.
   follow in the background. Script changes from the agent or Versions reload the native history.
   A single prewarmed runtime stays alive across tabs; returning from Overview to the same part
   preserves its camera and undo history. Switching to another part imports that part's history.
-  Hide CAD tools returns to the Text2CAD viewer. Assemblies and documents without a supported
-  single-body script keep their existing viewer.
+  Hide CAD tools keeps the part in SolidCraft without its toolbars. Design, Assemble, Drawing and
+  Render sit above the canvas; a part opens in the one its content or the agent's last work calls
+  for. A part SolidCraft can't open, and any file it can't show, uses Studio's own viewer.
+  The agent's skills and tools stay text-to-cad's own. `STUDIO_SOLIDCRAFT=1`, when Studio starts or
+  its plugin is laid out, adds SolidCraft's: `studio-workspace-skills/`, a note in the drawing and
+  render skills, and the three tools they call.
+  The tools every view has (Select and what it picks, Draw, Measure, Hide panel, Display, Preview)
+  are on the viewer's own strip at the top centre of the view, in SolidCraft too, where Draw is the
+  viewer's drawing tools (`script-editor/src/ToolStrip.jsx`, `Markup.jsx`). The row above the view
+  holds only the tools of that kind of file, and Search commands at its right end.
+  The canvas stays in use while the script rebuilds the part. The new design is worked out in a
+  second copy of SolidCraft in a worker (`script-editor/src/evaluator.ts`) and takes the old one's
+  place between edits. An edit made meanwhile is joined to it (`mergeNative.ts`); where the two
+  changed the same thing, both are kept and the person chooses.
+  A script's motions play on the model from the viewer's play bar (`PlayBar.jsx`, `player.ts`) as
+  SolidCraft poses that never change the part.
+  Picking a face, an edge or a feature shows its sizes on the model (`QuickEdit.tsx`); clicking one
+  and typing changes it there and in the script. One the script works out by a formula is shown but
+  not changed here, because that would change some other size.
+  A part that is still opening shows a picture of how it was last left (`lastPicture.ts`), kept only
+  in Studio's own storage on this computer, for the last 40 parts.
 - **The underlying Text2CAD workspace.** The viewer still provides its manual
   workspace, and the script stays its source: text-to-cad's own viewer is laid out as a CAD tool,
   with the toolbar across the top, the design tree docked at the left (the part's Equations, its
@@ -911,8 +944,12 @@ as they were.
   `cargo build --locked -j 2 -p solidcraft-cli -p solidcraft-kernel --bin solidcraft-cli --features solidcraft-kernel/backend-occt`.
   Copy `target/debug/solidcraft-cli` to `~/.local/share/studio/solidcraft-occt/` and on Mac put
   `libocct_capi.dylib` and its matching OCCT libraries in `lib/` beside it.
-  Record the SolidCraft commit in `revision` beside the CLI. From Studio, run
-  `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-occt` with the Rust target
+  Record the SolidCraft commit in `revision` beside the CLI. The editor's own look (Studio's font,
+  the Browser's colour and blur, the menu icons) is the `studio-look` branch of
+  `amywork777/solidcraft`. It adds that to `occt-naming-fix`, and three calls Studio makes: one
+  draws a part from the CAD service's mesh while its design is worked out, one says where each
+  part of an assembly stands, and one takes the assembly apart the way Studio does. Check it out beside Studio and
+  run `scripts/studio-solidcraft-web.sh ~/Desktop/Code/solidcraft-studio-look` with the Rust target
   `wasm32-unknown-unknown` and the wasm-bindgen CLI version in SolidCraft's Cargo.lock
   (0.2.129 for this revision). Use a complete checkout including the vendored egui fonts
   and shaders and all files listed in the crates' package-inputs.txt. Restart Studio.

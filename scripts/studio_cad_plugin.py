@@ -14,6 +14,7 @@ tells an agent to install cad is refused.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -168,6 +169,24 @@ STUDIO_CAM_SHOW = (
 # What no skill Studio carries may tell an agent to do with a viewer page's link.
 VIEWER_LINKS = ("give the person the link", "give the user the `url`")
 
+# What the skills say about SolidCraft, only when it is turned on (`solidcraft_skills`).
+SOLIDCRAFT_NOTES = {
+    "engineering-drawing": (
+        "\n## Editable views in Studio\n\n"
+        "When the user wants this drawing in SolidCraft, also call "
+        "`solidcraft.create_native_drawing` with the built model's document ID and a new drawing "
+        "name. It appears in the source part’s Drawing workspace. This creates nominal "
+        "editable views from the same model. Keep the Python drawing and PDF for the confirmed "
+        "dimensions, tolerances, notes, and callouts. Do not imply those annotations were copied.\n"
+    ),
+    "render": (
+        "\n## The Render workspace in Studio\n\n"
+        "After rendering a part that has a Python script, also call `solidcraft.show_workspace` with "
+        "the built model's document ID and `render`, so the part is in its Render workspace when the "
+        "person returns to it. The picture you rendered opens on its own.\n"
+    ),
+}
+
 IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
 
@@ -175,6 +194,11 @@ def server(python: str) -> dict:
     """Codex's entry for the CAD server: `python -m cad_mcp` (`cad mcp`) by Studio's Python."""
     return {"command": python, "args": ["-P", "-m", "cad_mcp"], "env": dict(SERVER_ENV),
             "startup_timeout_sec": STARTUP_SECONDS}
+
+
+def solidcraft_skills() -> bool:
+    """`STUDIO_SOLIDCRAFT=1`: the agent gets SolidCraft's skills and tools. Unset, its skills are text-to-cad's alone."""
+    return os.environ.get("STUDIO_SOLIDCRAFT", "").strip() == "1"
 
 
 def studio_skill(text: str) -> str:
@@ -199,15 +223,8 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
     shutil.copytree(checkout / "skills", plugin / "skills", ignore=IGNORED)
     for skill in sorted(plugin.glob("skills/*/SKILL.md")):
         text = studio_skill(skill.read_text(encoding="utf-8"))
-        if skill.parent.name == "engineering-drawing":
-            text += (
-                "\n## Editable views in Studio\n\n"
-                "When the user wants this drawing in SolidCraft, also call "
-                "`solidcraft.create_native_drawing` with the built model's document ID and a new drawing "
-                "name. It appears in the source part’s Drawing workspace. This creates nominal "
-                "editable views from the same model. Keep the Python drawing and PDF for the confirmed "
-                "dimensions, tolerances, notes, and callouts. Do not imply those annotations were copied.\n"
-            )
+        if solidcraft_skills():
+            text += SOLIDCRAFT_NOTES.get(skill.parent.name, "")
         skill.write_text(text, encoding="utf-8")
     manifest = json.loads((checkout / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
     manifest["version"] = version
@@ -218,11 +235,14 @@ def lay_out(checkout: Path, plugin: Path, version: str, python: str) -> str:
             shutil.copy2(path, plugin / ".codex-plugin" / path.name)
     write_json(plugin / ".codex-plugin" / "plugin.json", manifest)
     here = Path(__file__).resolve().parent
-    for name in ("studio_solidcraft.py", "studio_solidcraft_native.py", "studio_solidcraft_changes.py", "studio_solidcraft_workspace.py", "studio_solidcraft_assembly.py", "studio_solidcraft_assembly_faces.py", "studio_solidcraft_history_undo.py", 'studio_solidcraft_finishing.py', 'studio_solidcraft_sketch_writeback.py', 'studio_solidcraft_history_writeback.py'):
+    if solidcraft_skills():
+        for skill in sorted((here.parent / "studio-workspace-skills").glob("*/SKILL.md")):
+            shutil.copytree(skill.parent, plugin / "skills" / skill.parent.name)
+    for name in ("studio_solidcraft.py", "studio_solidcraft_native.py", "studio_solidcraft_changes.py", "studio_solidcraft_workspace.py", "studio_solidcraft_assembly.py", "studio_solidcraft_assembly_faces.py", "studio_solidcraft_history_undo.py", 'studio_solidcraft_finishing.py', 'studio_solidcraft_sketch_writeback.py', 'studio_solidcraft_history_writeback.py', 'studio_solidcraft_workspace_source.py', 'studio_solidcraft_built.py', 'studio_solidcraft_drawing.py', 'studio_solidcraft_check.py', 'studio_solidcraft_follow.py'):
         shutil.copy2(here / name, plugin)
     subprocess.run(["node", str(here / "editor-pages.ts"), str(plugin / "editor.html")], check=True)
     editor = {"command": python, "args": ["-P", "-B", "${PLUGIN_ROOT}/studio_solidcraft.py"],
-              "env": dict(SERVER_ENV)}
+              "env": {**SERVER_ENV, **({"STUDIO_SOLIDCRAFT": "1"} if solidcraft_skills() else {})}}
     write_json(plugin / "codex.mcp.json", {"mcpServers": {"cad": server(python), "solidcraft": editor}})
     refuse_installs(plugin)
     return manifest["name"]

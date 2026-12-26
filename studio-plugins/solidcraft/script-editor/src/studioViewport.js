@@ -13,7 +13,8 @@ const withOpacity = (color, opacity) =>
     .padStart(2, "0");
 
 export function studioViewport(scheme) {
-  const [top, bottom] = VIEWPORT_LOOKS[scheme].gradient;
+  const { canvas, gradient } = VIEWPORT_LOOKS[scheme];
+  const [top, bottom] = gradient;
   const grid = GRID_COLORS[scheme];
   const axes = AXIS_COLORS[scheme];
   const selection = SELECTION_COLORS[scheme];
@@ -22,6 +23,7 @@ export function studioViewport(scheme) {
   return {
     viewport_top: top,
     viewport_bottom: bottom,
+    drawing_stage: canvas,
     grid: gridInk,
     grid_major: gridInk,
     axis_x: axes.x,

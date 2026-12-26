@@ -6,6 +6,8 @@ import {
   EllipsisIcon,
   FolderOpenIcon,
   MessageCircleIcon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
   SlidersHorizontalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -16,6 +18,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuTrigger } from "../ui/menu";
 import { propertiesLine } from "./briefFolder";
 import { ProjectBackup, type ProjectBackupTarget } from "./ProjectBackupButton";
+import type { useProjectTrust } from "./projectTrust";
 import { type ProjectStatus, statusWords } from "./projectStatus";
 
 const TONE_BADGE = {
@@ -42,10 +45,13 @@ export function ProjectHeading(props: {
   readonly exportMenu: ReactNode | null;
   /** What Back up sends (`ProjectBackup`); null where it can't. */
   readonly backup: ProjectBackupTarget | null;
+  /** Whether Studio may run its parts' scripts ahead (`useProjectTrust`), and how to change it. */
+  readonly trust: ReturnType<typeof useProjectTrust>;
 }) {
   const [editing, setEditing] = useState(false);
   const properties = props.brief === null ? "" : propertiesLine({ ...props.brief, material: "" });
   const words = statusWords(props.status);
+  const { trust, answer: answerTrust } = props.trust;
   const more = (backUp: (() => void) | null) => (
     <Menu>
       <MenuTrigger
@@ -72,6 +78,12 @@ export function ProjectHeading(props: {
           <MenuItem onClick={props.onShowFolder}>
             <FolderOpenIcon />
             Show in Finder
+          </MenuItem>
+        )}
+        {answerTrust === null ? null : (
+          <MenuItem onClick={() => answerTrust(trust === "trusted" ? "restricted" : "trusted")}>
+            {trust === "trusted" ? <ShieldOffIcon /> : <ShieldCheckIcon />}
+            {trust === "trusted" ? "Stop trusting this project" : "Trust this project"}
           </MenuItem>
         )}
       </MenuPopup>

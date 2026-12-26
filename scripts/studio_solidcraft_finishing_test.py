@@ -3,9 +3,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from studio_solidcraft_installed_test import needs_solidcraft
+
 from studio_solidcraft_finishing import finishing_command
 
 
+@needs_solidcraft
 class Finishing(unittest.TestCase):
     def test_append_fillet_and_sketch_after_previous_feature_volume_check(self):
         import build123d as bd
@@ -126,6 +129,7 @@ def part():
 if __name__ == '__main__':
     unittest.main()
 
+@needs_solidcraft
 class DeleteFace(unittest.TestCase):
     def test_round_trip_healed_finishing_faces_with_real_occt(self):
         import build123d as bd

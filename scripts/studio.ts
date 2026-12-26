@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - a launcher that only sets the environment and runs the dev runner.
 /**
- * `node scripts/studio.ts [dev|dev:desktop]`: T3 Code as text-to-cad Studio, with the `text-to-cad/`
+ * `node scripts/studio.ts [dev|dev:desktop|start:desktop]`: T3 Code as text-to-cad Studio, with the `text-to-cad/`
  * submodule as plugin marketplace, `brand/`, samples, and state in `~/.text-to-cad-studio`. Env:
  * TEXT_TO_CAD_ROOT (another checkout), TEXT_TO_CAD_STUDIO_HOME (state), TEXT_TO_CAD_DEV=1 (the
- * checkout's CAD working copy).
+ * checkout's CAD working copy), STUDIO_SOLIDCRAFT=1 (give the agent SolidCraft's skills and tools).
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -25,8 +25,8 @@ if (!NodeFS.existsSync(NodePath.join(checkout, ".claude-plugin", "marketplace.js
 }
 
 const mode = process.argv[2] ?? "dev";
-if (mode !== "dev" && mode !== "dev:desktop") {
-  process.stderr.write(`Usage: node scripts/studio.ts [dev|dev:desktop]\n`);
+if (mode !== "dev" && mode !== "dev:desktop" && mode !== "start:desktop") {
+  process.stderr.write(`Usage: node scripts/studio.ts [dev|dev:desktop|start:desktop]\n`);
   process.exit(1);
 }
 const dev = process.env.TEXT_TO_CAD_DEV?.trim() === "1";
@@ -107,7 +107,12 @@ if (dev) {
       "-B",
       "${PLUGIN_ROOT}/studio_solidcraft.py",
     ],
-    env: { CAD_TELEMETRY: "0", CAD_UPDATE_CHECK: "0", CAD_STUDIO_ENGINE: "1" },
+    env: {
+      CAD_TELEMETRY: "0",
+      CAD_UPDATE_CHECK: "0",
+      CAD_STUDIO_ENGINE: "1",
+      ...(process.env.STUDIO_SOLIDCRAFT?.trim() === "1" ? { STUDIO_SOLIDCRAFT: "1" } : {}),
+    },
   };
   NodeFS.writeFileSync(NodePath.join(marketplace, "codex.mcp.json"), JSON.stringify(config));
   for (const name of [
@@ -119,8 +124,13 @@ if (dev) {
     "studio_solidcraft_assembly_faces.py",
     "studio_solidcraft_history_undo.py",
     "studio_solidcraft_finishing.py",
+    "studio_solidcraft_follow.py",
     "studio_solidcraft_sketch_writeback.py",
     "studio_solidcraft_history_writeback.py",
+    "studio_solidcraft_workspace_source.py",
+    "studio_solidcraft_built.py",
+    "studio_solidcraft_drawing.py",
+    "studio_solidcraft_check.py",
   ]) {
     NodeFS.copyFileSync(NodePath.join(appRoot, "scripts", name), NodePath.join(marketplace, name));
   }
@@ -135,6 +145,38 @@ if (dev) {
 const brandDir = NodePath.join(appRoot, "brand");
 const brand = JSON.parse(NodeFS.readFileSync(NodePath.join(brandDir, "brand.json"), "utf8"));
 
+const studioEnv = {
+  ...cadEnv,
+  T3CODE_PLUGIN_MARKETPLACE: marketplace,
+  T3CODE_DEFAULT_PLUGINS: "text-to-cad",
+  VITE_APP_BASE_NAME: brand.name,
+  T3CODE_BRAND_DIR: brandDir,
+  T3CODE_SAMPLES_DIR: NodePath.join(appRoot, "studio-sample"),
+};
+
+if (mode === "start:desktop") {
+  // The app as a person runs it, built from this checkout: no Vite server, no DevTools window and
+  // no dev runner, whose memory stop a large CAD job can trip. Linux has no packaged Studio.
+  const built = NodeChildProcess.spawnSync("vp run build:desktop", {
+    cwd: appRoot,
+    stdio: "inherit",
+    env: studioEnv,
+    shell: true,
+  });
+  if (built.status !== 0) process.exit(built.status ?? 1);
+  const app = NodeChildProcess.spawnSync(
+    process.execPath,
+    [NodePath.join(appRoot, "apps", "desktop", "scripts", "start-electron.mjs")],
+    {
+      cwd: appRoot,
+      stdio: "inherit",
+      // A profile of its own: unnamed, a built app would share T3 Code's.
+      env: { ...studioEnv, T3CODE_HOME: home, T3CODE_DESKTOP_PROFILE: "studio-checkout" },
+    },
+  );
+  process.exit(app.status ?? 1);
+}
+
 const run = NodeChildProcess.spawnSync(
   process.execPath,
   [
@@ -144,17 +186,6 @@ const run = NodeChildProcess.spawnSync(
     home,
     ...process.argv.slice(3),
   ],
-  {
-    cwd: appRoot,
-    stdio: "inherit",
-    env: {
-      ...cadEnv,
-      T3CODE_PLUGIN_MARKETPLACE: marketplace,
-      T3CODE_DEFAULT_PLUGINS: "text-to-cad",
-      VITE_APP_BASE_NAME: brand.name,
-      T3CODE_BRAND_DIR: brandDir,
-      T3CODE_SAMPLES_DIR: NodePath.join(appRoot, "studio-sample"),
-    },
-  },
+  { cwd: appRoot, stdio: "inherit", env: studioEnv },
 );
 process.exit(run.status ?? 1);

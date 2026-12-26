@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from studio_solidcraft_installed_test import needs_solidcraft
+
 from studio_solidcraft_native import Unsupported, projection
 
 
@@ -20,6 +22,7 @@ def plate():
 
 
 class ProjectionTests(unittest.TestCase):
+    @needs_solidcraft
     def test_unconsumed_sketch_stays_in_native_history(self):
         from studio_solidcraft import cli, invoke
         trace = plate()
@@ -36,6 +39,7 @@ class ProjectionTests(unittest.TestCase):
             self.assertEqual([f['type'] for f in features], ['sketch', 'extrude', 'sketch'])
             self.assertEqual(features[-1]['name'], 'Extra sketch')
 
+    @needs_solidcraft
     def test_builds_actual_native_sketch_and_extrude(self):
         from studio_solidcraft import cli, invoke
         result = projection(plate())
@@ -51,6 +55,24 @@ class ProjectionTests(unittest.TestCase):
             self.assertEqual(measured['body_count'], 1)
             self.assertAlmostEqual(measured['total']['volume_mm3'], 600, places=5)
 
+    @needs_solidcraft
+    def test_corners_held_on_a_circle_stay_on_it(self):
+        from studio_solidcraft import cli, invoke
+        trace = plate()
+        state = trace['sketches'][0]['state']
+        state['points'].append({'id': 'middle', 'x': 10, 'y': 5, 'fixed': True})
+        state['curves'].append({'id': 'ring', 'kind': 'circle', 'center': 'middle', 'radius': 125 ** 0.5, 'construction': True})
+        state['relations'] = [{'kind': 'coincident', 'refs': [f'p{i}', 'ring']} for i in range(4)]
+        result = projection(trace)
+        with tempfile.TemporaryDirectory() as tmp:
+            commands, native = Path(tmp)/'commands.json', Path(tmp)/'native.json'
+            commands.write_text(json.dumps(result['commands']))
+            replies = json.loads(invoke(cli(), 'run', str(commands), '--results', '--save', str(native)))
+            self.assertTrue(all(not r.get('error') for r in replies))
+            held = json.loads(native.read_text())['features'][0]['sketch']['constraints']
+            self.assertEqual([(k['type'], k['p'], k['c']) for k in held], [('point_on_curve', i, 4) for i in range(4)])
+
+    @needs_solidcraft
     def test_exact_hole_placement_survives_projection(self):
         import build123d as bd
         from studio_solidcraft import cli, invoke
@@ -73,6 +95,7 @@ class ProjectionTests(unittest.TestCase):
             import math
             self.assertAlmostEqual(measured['total']['volume_mm3'], 600 - 3*math.pi, places=5)
 
+    @needs_solidcraft
     def test_hole_on_rotated_plane_retains_axis_and_source_bindings(self):
         import build123d as bd
         import math

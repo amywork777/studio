@@ -1,6 +1,10 @@
-// @effect-diagnostics globalConsole:off globalTimers:off globalDate:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
+// @effect-diagnostics globalConsole:off globalTimers:off globalDate:off extendsNativeError:off - Browser-owned native synchronization uses wall-clock debounce and diagnostics outside the Effect runtime.
 import { sameSourceFiles } from "./nativeSessions";
+import { readElementFacts, readPartMesh, type ReadService } from "./partMesh";
+import { readOpenedDocument } from "../partContext";
 import { nativeDelta, type NativeBindings } from "./projection";
+import { plainSizes } from "./plainSizes";
+import { withScriptSolids } from "./solidText";
 import { sourceParameters } from "./sourceParameters";
 import type { DesignParameter } from "./designState";
 import type { ModelDimension } from "./dimensions";
@@ -17,13 +21,19 @@ interface Size {
 interface Trace {
   ok: boolean;
   error?: string;
+  /** Why it was not read, where the service names it: "no-script" for a file with no part script. */
+  reason?: string;
   unchanged?: boolean;
   name: string;
   document: string;
+  script?: string;
   units: string;
   files: Record<string, string>;
   components: unknown[];
-  sketches?: unknown[];
+  sketches?: {
+    consumed?: string | null;
+    state?: { frame?: { origin: number[] } } | null;
+  }[];
   rows?: unknown[];
   params: Size[];
   dimensions: (Pick<ModelDimension, "label" | "anchor" | "lines"> & {
@@ -42,6 +52,8 @@ interface Trace {
     rows: string[];
     sketch?: { label: string; plane: string } | null;
   }[];
+  partBuilt?: boolean;
+  partBuilding?: boolean;
   building?: { scripts: string[]; done: number; error: string | null; documents: string[] };
   change?: { name: string; from: string; to: string; file: string; line: number };
 }
@@ -65,18 +77,42 @@ export interface PartPort {
     note?: string;
     token?: string;
     unchanged?: boolean;
+    /** SolidCraft's part is not what the script makes with this change. */
+    rebuild?: boolean;
   }>;
+  read?: ReadService;
   note: (text: string) => void;
   built: () => void;
   exports?: (document: string, files: Record<string, string>) => Promise<void>;
   sync?: (payload: Record<string, unknown>, capture?: boolean) => Promise<unknown>;
 }
 
+/** The edit service answered, and the part's script is what stands in the way: asking again won't help. */
+export class ScriptProblem extends Error {}
+
 const route = "/api/v1/local/edit/";
+
+type PlacedSketch = NonNullable<Trace["sketches"]>[number];
+
+const sketchPlace = (sketch: PlacedSketch) => sketch.state?.frame?.origin;
+
+const offOrigin = (sketch: PlacedSketch) =>
+  sketchPlace(sketch)?.some((at) => Math.abs(at) > 1e-6) ?? false;
+
+/** Whether a sketch stands somewhere else after an edit that left the part with the same sketches. */
+function movedSketches(before: Trace, after: Trace) {
+  return after.sketches?.some((sketch, n) => {
+    const old = before.sketches?.[n];
+    const was = old && sketchPlace(old);
+    return sketchPlace(sketch)?.some((at, axis) => Math.abs(at - (was?.[axis] ?? at)) > 1e-6);
+  });
+}
+
 async function edit(port: PartPort, action: string, body: Record<string, unknown>) {
   const result = (await port.post(route + action, body)) as Trace | null;
-  if (!result?.ok)
-    throw new Error(result?.error || "Could not read this size. Check the part script.");
+  if (!result) throw new Error("The CAD service did not answer.");
+  if (!result.ok)
+    throw new Error(result.error || "Could not read this size. Check the part script.");
   return result;
 }
 
@@ -88,6 +124,17 @@ function sizes(trace: Trace) {
     ...trace.params.map((p) => p.value),
     ...editableDimensions(trace).map((d) => Number(d.display)),
   ];
+}
+
+/** What SolidCraft's design is worked out from: the same reading of a script asks for the same design. */
+export function designRequest(reading: unknown) {
+  const trace = reading as Trace;
+  return {
+    document: trace.document,
+    trace,
+    values: sizes(trace),
+    labels: [...trace.params.map((p) => p.name), ...editableDimensions(trace).map((d) => d.name)],
+  };
 }
 
 function snapshot(
@@ -129,6 +176,8 @@ function snapshot(
     revision,
     name: trace.name,
     path: trace.document,
+    /** The script as the project names it, for a person or an agent to read. */
+    file: scriptFile(trace),
     sourceFiles: trace.files,
     units: trace.units,
     timeline,
@@ -143,12 +192,27 @@ function snapshot(
 
 export type ScriptSnapshot = ReturnType<typeof snapshot>;
 
+function scriptFile(trace: Trace) {
+  return Object.keys(trace.files).find((file) => trace.script?.endsWith(`/${file}`)) ?? trace.name;
+}
+
 // A frame owns one projection. Only Text2CAD ever writes the project, using the hashes read with the value.
 export class ScriptPart {
   private trace: Trace;
+  /** The reading of the script that the model on screen was made from. */
+  private shown: Trace;
   private revision = 1;
   private loading = false;
+  /** The script did not read the last time it was asked for. */
+  private unread = false;
   private rebuilding = false;
+  /** The service was asked whether it holds this part's document. */
+  private asked = false;
+  /** Its first build here is still running, so all there is to show is the STEP saved beside it. */
+  private firstBuild = false;
+  private savedStep: Promise<{ kind: string; id: string } | null> | undefined;
+  /** The document the last mesh handed over is of. */
+  private meshed: { kind: string; id: string; version: string } | null = null;
   private dirty = true;
   private nativeSynced = false;
   private exportWanted = 0;
@@ -159,39 +223,59 @@ export class ScriptPart {
   private exportFilesRun: { revision: number; done: boolean; error?: unknown } | null = null;
   private exportFailure: string | null = null;
   private bindings: NativeBindings = { parameters: {} };
+  private design: string | null = null;
   private constructor(
     private file: string,
     private port: PartPort,
     trace: Trace,
   ) {
-    this.trace = trace;
+    this.trace = this.shown = trace;
   }
 
   get document() {
     return this.trace.document;
   }
 
-  static async open(file: string, port: PartPort) {
-    const trace = await edit(port, "state", { file });
+  /** The part's script, which names it when it was opened by its document id. */
+  get script() {
+    return this.trace.script ?? this.trace.name;
+  }
+
+  /** `known` is an earlier reading of the part: `refresh` checks its files before a model is made from it. */
+  static async open(file: string, port: PartPort, known?: unknown) {
+    const early = known as Trace | null | undefined;
+    if (early?.ok && early.document && early.files) return new ScriptPart(file, port, early);
+    const trace = (await port.post(`${route}state`, { file })) as Trace | null;
+    if (trace === null) throw new Error("The CAD service did not answer.");
+    if (!trace.ok && trace.reason === "no-script") return null;
+    if (!trace.ok) throw new ScriptProblem(trace.error || "The part’s script could not be read.");
     if (!trace.document || !trace.files) return null;
     return new ScriptPart(file, port, trace);
   }
 
   async call(name: string, args: Record<string, unknown>) {
+    // The model on screen stays in use while the script is read, so these never wait for it.
+    if (name === "editor_sync" || name === "editor_capture_reply")
+      return (await this.port.sync?.(args, name === "editor_capture_reply")) ?? {};
+    if (name === "editor_selection" || name === "editor_source_selection")
+      return await this.port.solid(
+        name === "editor_selection" ? "part_native_selection" : "part_source_selection",
+        { ...args, document: this.shown.document, trace: this.shown },
+      );
+    // Asked for while the design is being worked out, which is what it stands in for.
+    if (name === "editor_mesh") return (await this.mesh(args)) ?? { none: true };
+    if (name === "editor_facts")
+      return (
+        (this.port.read && this.meshed && args.version === this.meshed.version
+          ? await readElementFacts(this.port.read, this.meshed, args)
+          : null) ?? { none: true }
+      );
     if (this.loading) {
       if (name === "editor_state") return { unchanged: true, rebuilding: this.rebuilding };
       throw new Error("The part is updating. Try again.");
     }
     this.loading = true;
     try {
-      if (name === "editor_sync" || name === "editor_capture_reply")
-        return (await this.port.sync?.(args, name === "editor_capture_reply")) ?? {};
-      if (name === "editor_selection" || name === "editor_source_selection") {
-        return await this.port.solid(
-          name === "editor_selection" ? "part_native_selection" : "part_source_selection",
-          { ...args, document: this.trace.document, trace: this.trace },
-        );
-      }
       if (name === "editor_workspace_state" || name === "editor_workspace_save") {
         return await this.port.solid(
           name === "editor_workspace_state" ? "part_workspace_state" : "part_workspace_save",
@@ -239,11 +323,15 @@ export class ScriptPart {
       });
       const value = evaluated.parameters[index]?.value;
       if (!Number.isFinite(value)) throw new Error("SolidCraft could not resolve this size.");
+      const size = {
+        ...(literal >= 0 ? { literal: args.name } : { dimension: args.name }),
+        text: String(value),
+      };
+      const carried = await this.carriedSketches(size);
       const reply = await edit(this.port, "change", {
         file: this.file,
         files: trace.files,
-        ...(literal >= 0 ? { literal: args.name } : { dimension: args.name }),
-        text: String(value),
+        ...(carried?.change ?? size),
       });
       const change = reply.change;
       if (!change) throw new Error("No dimension changed.");
@@ -252,7 +340,8 @@ export class ScriptPart {
       this.dirty = true;
       this.rebuilding = true;
       this.port.note(
-        `In edit mode I changed ${change.name} from ${change.from} to ${change.to} (${change.file}, line ${change.line}).`,
+        carried?.note ??
+          `In edit mode I changed ${change.name} from ${change.from} to ${change.to} (${change.file}, line ${change.line}).`,
       );
       return { ok: true };
     } finally {
@@ -260,21 +349,78 @@ export class ScriptPart {
     }
   }
 
+  /** The built part's mesh, once the script it was built from is the one last read. */
+  private async mesh({ sourceFiles, after }: Record<string, unknown>) {
+    const { files, document } = this.trace;
+    // Until the service was asked, the reading may be one the script has moved past.
+    if (!this.port.read || !this.asked) return null;
+    if (this.rebuilding)
+      return this.firstBuild && !sourceFiles && after === undefined
+        ? this.savedMesh(this.port.read)
+        : null;
+    if (sourceFiles && sameSourceFiles(sourceFiles as Record<string, string>, files)) return null;
+    const mesh = await readPartMesh(
+      this.port.read,
+      { kind: "model", id: document },
+      typeof after === "string" ? after : undefined,
+    );
+    if (!mesh || this.rebuilding || this.trace.files !== files) return null;
+    this.meshed = { kind: "model", id: document, version: mesh.version };
+    return {
+      ...mesh,
+      name: this.trace.name,
+      file: scriptFile(this.trace),
+      sourceFiles: files,
+    };
+  }
+
+  private async savedMesh(read: ReadService) {
+    // The file a script writes is its first part's, which alone goes by the script's name.
+    const file =
+      scriptFile(this.trace).replace(/^.*\//, "") === `${this.trace.name}.py`
+        ? this.trace.script?.replace(/\.py$/i, ".step")
+        : null;
+    if (!file) return null;
+    this.savedStep ??= this.port.post("/api/v1/documents", { path: file }).then(readOpenedDocument);
+    const step = await this.savedStep;
+    const mesh = step && (await readPartMesh(read, step));
+    if (!step || !mesh || !this.rebuilding) return null;
+    this.meshed = { ...step, version: mesh.version };
+    return { ...mesh, name: this.trace.name, file: scriptFile(this.trace), saved: true };
+  }
+
+  /** The edit that resizes the part and keeps its sketches on the faces they are drawn on. */
+  private async carriedSketches(operation: Record<string, unknown>) {
+    if (!this.trace.sketches?.some((sketch) => sketch.consumed && offOrigin(sketch))) return null;
+    const { change, note } = await this.port.solid("part_resize", {
+      document: this.trace.document,
+      trace: this.trace,
+      operation,
+    });
+    return change ? { change, note } : null;
+  }
+
   private async nativeChange(args: Record<string, unknown>) {
     if (this.rebuilding || this.dirty || args.revision !== this.revision)
       throw new Error("The part changed. Read the current script before editing.");
     if (typeof args.before !== "string" || typeof args.after !== "string")
       throw new Error("Expected native design snapshots.");
-    const delta = nativeDelta(args.before, args.after, this.bindings);
+    const before = plainSizes(withScriptSolids(args.before, this.design));
+    const after = plainSizes(withScriptSolids(args.after, this.design));
+    const delta = nativeDelta(before, after, this.bindings);
     if (delta.kind === "unchanged") return { unchanged: true };
     const transaction = await this.port.solid("part_history_begin", {
       document: this.trace.document,
       trace: this.trace,
-      before: args.before,
-      after: args.after,
+      before,
+      after,
     });
     let operation: Record<string, unknown>;
     let note: string;
+    let resizes = delta.kind === "size";
+    // SolidCraft can't replay these parts itself, so the script rebuilds them.
+    let rebuilds = Boolean(this.bindings.solid || this.bindings.assembly?.scripted);
+    let stale = false;
     if (transaction.change) {
       operation = transaction.change;
       note = transaction.note ?? "Updated source from native undo/redo.";
@@ -298,13 +444,15 @@ export class ScriptPart {
             : {};
       if (!Object.keys(operation).length)
         throw new Error("This native dimension has no script mapping.");
-      note = `In SolidCraft I changed ${delta.name} to ${text}.`;
+      const carried = await this.carriedSketches(operation);
+      operation = carried?.change ?? operation;
+      note = carried?.note ?? `In SolidCraft I changed ${delta.name} to ${text}.`;
     } else {
       const translated = await this.port.solid("part_native_change", {
         document: this.trace.document,
         trace: this.trace,
-        before: args.before,
-        after: args.after,
+        before,
+        after,
         mapping: this.bindings,
       });
       if (translated.unchanged) return { unchanged: true };
@@ -315,14 +463,25 @@ export class ScriptPart {
       operation = translated.change;
       note =
         translated.note ?? `In SolidCraft I edited ${delta.types.join(", ")} in the part script.`;
+      resizes = "input" in operation;
+      stale = translated.rebuild === true;
+      const carried = resizes ? await this.carriedSketches(operation) : null;
+      operation = carried?.change ?? operation;
+      note = carried?.note ?? note;
     }
     const reply = await edit(this.port, "change", {
       ...operation,
       file: this.file,
       files: this.trace.files,
-      rebuild: false,
+      ...(rebuilds ? {} : { rebuild: false }),
     });
     if (!reply.change) throw new Error("No script change was saved.");
+    if (!rebuilds && (stale || (resizes && movedSketches(this.trace, reply)))) {
+      // SolidCraft leaves a sketch where it was drawn, and a size only where it was retyped, so the
+      // script's own part is shown instead.
+      rebuilds = true;
+      await edit(this.port, "change", { file: this.file, build: true });
+    }
     try {
       await this.port.solid("part_history_commit", {
         token: transaction.token,
@@ -332,8 +491,13 @@ export class ScriptPart {
     } catch (error) {
       console.warn("Native undo transaction unavailable", error);
     }
-    this.trace = reply;
+    this.trace = this.shown = reply;
     this.revision++;
+    if (rebuilds) {
+      this.dirty = this.rebuilding = true;
+      this.port.note(note);
+      return { ok: true, rebuilding: true };
+    }
     this.dirty = false;
     this.rebuilding = false;
     this.nativeSynced = true;
@@ -344,7 +508,7 @@ export class ScriptPart {
     try {
       const mapped = await this.port.solid("part_bindings", {
         trace: reply,
-        nativeDocument: args.after,
+        nativeDocument: after,
         previousMapping: this.bindings,
       });
       this.bindings = mapped.native ?? { parameters: {} };
@@ -416,6 +580,13 @@ export class ScriptPart {
     }
   }
 
+  /** Whether this part is still building. The parts that use it build after it, and nobody waits for them. */
+  private async pending(build: Trace["building"]) {
+    if (!build || build.done >= build.scripts.length) return false;
+    if (!build.documents.includes(this.trace.document)) return false;
+    return (await edit(this.port, "state", { file: this.file, probe: true })).partBuilding === true;
+  }
+
   private async refresh(args: Record<string, unknown>) {
     const { file, port } = this;
     if (
@@ -423,7 +594,10 @@ export class ScriptPart {
       !sameSourceFiles(args.sourceFiles as Record<string, string>, this.trace.files)
     )
       args = { ...args, revision: undefined };
-    const read = await edit(port, "state", { file, files: this.trace.files });
+    const read = await edit(port, "state", { file, files: this.trace.files }).catch((error) => {
+      this.unread = true;
+      throw error;
+    });
     if (read.unchanged) {
       try {
         await this.updateExports(read);
@@ -438,10 +612,14 @@ export class ScriptPart {
       }
     }
     let build = read.building;
+    // A build that ran while the script did not read says nothing about the one that does.
+    if (this.unread && this.rebuilding && read.unchanged)
+      build = (await edit(port, "change", { file, build: true })).building;
+    this.unread = false;
     if (!read.unchanged) {
-      if (!build?.documents.includes(read.document) || build.done >= build.scripts.length) {
+      // A build already running for an earlier change read an earlier script.
+      if (this.rebuilding || !(await this.pending(build)))
         build = (await edit(port, "change", { file, build: true })).building;
-      }
       this.nativeSynced = false;
       this.exportWanted = this.exportStarted = this.exportCompleted = this.exportFilesCompleted = 0;
       // Keep an older asynchronous writer as a barrier. Its hash check may reject
@@ -451,36 +629,36 @@ export class ScriptPart {
       this.dirty = true;
       this.rebuilding = true;
     }
-    if (
-      !this.nativeSynced &&
-      build?.documents.includes(this.trace.document) &&
-      build.done < build.scripts.length
-    ) {
-      this.rebuilding = true;
-      this.dirty = true;
+    if (!this.asked) {
+      // A part never built on this machine (a project just copied, an example) has no document to open.
+      const held = await edit(port, "state", { file, probe: true });
+      if (held.partBuilt === false && !this.rebuilding) {
+        if (!held.partBuilding)
+          build = (await edit(port, "change", { file, build: true })).building;
+        this.rebuilding = this.dirty = this.firstBuild = true;
+      }
+      this.asked = true;
+    }
+    if (this.rebuilding || !this.nativeSynced) {
+      if (await this.pending(build)) {
+        this.rebuilding = this.dirty = true;
+        return { unchanged: true, rebuilding: true };
+      }
     }
     if (this.rebuilding) {
-      if (build && build.done < build.scripts.length) return { unchanged: true, rebuilding: true };
       if (build?.error) throw new Error(build.error);
-      this.rebuilding = false;
       // Agent edits and version restores already rebuilt the source document. Reuse
       // that completed build to refresh sibling files without delaying native import.
-      this.exportWanted = this.exportCompleted = this.revision;
+      // A first build here follows no edit, and opening a part must not rewrite its files.
+      this.exportWanted = this.exportCompleted = this.firstBuild ? 0 : this.revision;
       this.exportStarted = 0;
+      this.rebuilding = this.firstBuild = false;
       await this.updateExports(read, true);
     }
     if (!this.dirty && this.nativeSynced && !args.force && args.revision === this.revision)
       return { unchanged: true, revision: this.revision };
     if (!this.dirty && !args.force && args.revision === this.revision) return { unchanged: true };
-    const result = await port.solid("part_design", {
-      document: this.trace.document,
-      trace: this.trace,
-      values: sizes(this.trace),
-      labels: [
-        ...this.trace.params.map((p) => p.name),
-        ...editableDimensions(this.trace).map((d) => d.name),
-      ],
-    });
+    const result = await port.solid("part_design", designRequest(this.trace));
     // STEP conversion can outlive an agent save. Never publish the old design with a newer script.
     const verified = await edit(port, "state", { file, files: this.trace.files });
     if (!verified.unchanged) {
@@ -488,7 +666,9 @@ export class ScriptPart {
       return { unchanged: true, rebuilding: true };
     }
     this.dirty = false;
+    this.shown = this.trace;
     this.bindings = result.native ?? { parameters: {} };
+    this.design = result.design;
     return snapshot(
       this.trace,
       result.parameters,

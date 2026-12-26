@@ -2,7 +2,7 @@
 /**
  * Builds a Studio plugin's editor page into the one HTML file its MCP Apps view serves: Studio frames
  * views from a single document, so script and styles are inlined. React and lucide come from the web
- * app and three.js from client-runtime, so the pages need no packages of their own.
+ * app. The script editor uses the CAD viewer’s three.js for its camera controls.
  */
 import * as NodeFS from "node:fs";
 import { build } from "esbuild";
@@ -27,11 +27,21 @@ export async function buildEditorPage(
       ? {
           loader: { ".js": "jsx" },
           // Viewer components from the submodule must share the editor’s React instance.
-          alias: { react: NodePath.join(appRoot, "apps", "web", "node_modules", "react") },
+          alias: {
+            react: NodePath.join(appRoot, "apps", "web", "node_modules", "react"),
+            "react-dom": NodePath.join(appRoot, "apps", "web", "node_modules", "react-dom"),
+            // From source, as the page’s own imports are, so nothing is built first or included twice.
+            "@cad/ui/utils": NodePath.join(appRoot, "text-to-cad/packages/ui/src/lib/utils.js"),
+            "@cad/ui": NodePath.join(appRoot, "text-to-cad", "packages", "ui", "src"),
+            "@cad/core": NodePath.join(appRoot, "text-to-cad", "packages", "core", "src"),
+          },
         }
       : {}),
     legalComments: "none",
     nodePaths: [
+      ...(NodePath.basename(editor) === "script-editor"
+        ? [NodePath.join(appRoot, "text-to-cad", "node_modules")]
+        : []),
       NodePath.join(appRoot, "apps", "web", "node_modules"),
       NodePath.join(appRoot, "packages", "client-runtime", "node_modules"),
     ],

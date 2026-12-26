@@ -130,6 +130,7 @@ apps/server/src/mcp/OrchestratorMcpService.ts
 apps/server/src/mcp/threadAccess.ts
 apps/server/src/mcp/ThreadMetadataMcpService.ts
 apps/server/src/mcp/toolkits/device/handlers.ts
+apps/server/src/mcp/toolkits/project/handlers.ts
 apps/server/src/mcp/toolkits/orchestrator/tools.ts
 apps/server/src/mcp/toolkits/pullRequests/tools.ts
 apps/server/src/mcp/toolkits/toolSearch/tools.ts
@@ -345,7 +346,19 @@ apps/web/src/desktopAppActivation.ts
 apps/web/src/hooks/useHandleNewThread.test.ts
 apps/web/src/hooks/useHandleNewThread.ts
 apps/web/src/hooks/useHtmlRenderTheme.ts
+apps/web/src/hooks/useRightPanelSurfaceClose.browser.test.tsx
+apps/web/src/hooks/useRightPanelSurfaceClose.ts
 apps/web/src/hooks/useSidebarProjectGroups.ts
+apps/web/src/i18n/translations/de.json
+apps/web/src/i18n/translations/en.json
+apps/web/src/i18n/translations/es.json
+apps/web/src/i18n/translations/fr.json
+apps/web/src/i18n/translations/ja.json
+apps/web/src/i18n/translations/ko.json
+apps/web/src/i18n/translations/pt-BR.json
+apps/web/src/i18n/translations/ru.json
+apps/web/src/i18n/translations/sv.json
+apps/web/src/i18n/translations/zh.json
 apps/web/src/index.css
 apps/web/src/legalLinks.ts
 apps/web/src/lib/bootError.ts

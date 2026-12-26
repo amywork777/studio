@@ -464,9 +464,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           };
         }
         const commandId = yield* newCommandId();
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
         return yield* projects
           .create({ ...input, workspaceRoot, commandId, projectId: ProjectId.make(commandId) })
-          .pipe(Effect.mapError(projectFailure));
+          .pipe(
+            (create) => folders.trustingNewFolder(workspaceRoot, create),
+            Effect.mapError(projectFailure),
+          );
       }),
     // Linked work may bring the repository it works in; an existing
     // registered workspace is still refused.

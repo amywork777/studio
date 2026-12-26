@@ -329,7 +329,7 @@ html.dark {
 
 /* A file's format on its small mark (`kinds.ts`): muted, and never red, amber or green. */
 html {
-  --kind-cad: var(--primary);
+  --kind-cad: var(--studio-icon-ink);
   --kind-electronics: oklch(0.5 0.15 295);
   --kind-analysis: oklch(0.5 0.1 195);
   --kind-document: oklch(0.52 0.15 350);
@@ -454,44 +454,16 @@ html[data-studio-focus="hardware"]
   [data-tab-end] {
   visibility: visible;
 }
-/*
- * A narrow quiet tab gives up its close, as Chrome's do, so its name takes every press. The narrow
- * tab in front gives up its ⋯ (its menu is its right-click too) and its close stands over the end of
- * its name as a quiet tab's does, so its name keeps the tab's width ("M3x8 s…crew", not "M…").
- */
+/* A narrow active tab reserves its close button; the optional menu stays on right-click. */
 @container (max-width: 7.5rem) {
-  html[data-studio-focus="hardware"]
-    [data-right-panel-tab-list]
-    [data-active-tab="false"]
-    [data-tab-end] {
-    display: none !important;
-  }
   html[data-studio-focus="hardware"]
     [data-right-panel-tab-list]
     [data-active-tab="true"]
     [data-tab-more] {
     display: none;
   }
-  html[data-studio-focus="hardware"]
-    [data-right-panel-tab-list]
-    [data-active-tab="true"]
-    [data-tab-end] {
-    position: absolute;
-    inset-block: 0.1875rem calc(var(--studio-tab-foot) + 0.1875rem);
-    right: 0.25rem;
-    visibility: hidden;
-    align-items: center;
-    border-radius: 0 0.375rem 0.375rem 0;
-    padding-inline-start: 0.25rem;
-    background: linear-gradient(to right, transparent, var(--background) 0.25rem);
-  }
-  html[data-studio-focus="hardware"]
-    [data-right-panel-tab-list]
-    [data-active-tab="true"]:is(:hover, :focus-within)
-    [data-tab-end] {
-    visibility: visible;
-  }
 }
+
 html[data-studio-focus="hardware"] [data-right-panel-tabbar] [data-active-tab] {
   position: relative;
   isolation: isolate;
@@ -728,17 +700,19 @@ html[data-studio-focus="hardware"] [data-active-tab] > button:focus-visible {
   --studio-icon-ink: #62b7ec;
 }
 
-/* Relative color preserves existing status and brand hues. Near-black
-   currentColor takes Studio's icon ink. Text color stays on its own token. */
-svg {
-  color: rgb(
-    from currentColor calc(r + (44 - r) * clamp(0, (40 - max(r, g, b)) / 8, 1))
-      calc(g + (113 - g) * clamp(0, (40 - max(r, g, b)) / 8, 1))
-      calc(b + (151 - b) * clamp(0, (40 - max(r, g, b)) / 8, 1))
-  );
-}
-svg:not([fill]) {
-  fill: currentColor;
+/* Near-black currentColor takes Studio's icon ink. In the base layer, so an icon's own colour
+   class (a status, a kind) still wins. Text color stays on its own token. */
+@layer base {
+  svg {
+    color: rgb(
+      from currentColor calc(r + (44 - r) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+        calc(g + (113 - g) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+        calc(b + (151 - b) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+    );
+  }
+  svg:not([fill]) {
+    fill: currentColor;
+  }
 }
 svg :is([fill="#000" i], [fill="#000000" i], [fill="black" i]):not(:is(mask, clipPath, filter) *) {
   fill: var(--studio-icon-ink);

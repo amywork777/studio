@@ -41,6 +41,11 @@ it("opens the copied model in the new project, including the name chosen to avoi
     ],
     newProjectName: "Knob",
   });
+  // The files came from elsewhere, so the project made for them is not trusted.
+  expect(commands.createNew).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { name: "Knob", startsRestricted: true },
+  });
   expect(result).toEqual({
     made: 1,
     first: "new-project",

@@ -23,6 +23,14 @@ describe("native editor target ownership", () => {
         arguments: { file: { resourceUri: "file:///part.step" } },
       }),
     ).toBeNull();
+    // A part's own tab is SolidCraft's from its first frame, however its file was written.
+    const file = (path: string, folder?: string) =>
+      initialScriptSource({ ...target, tool: "cad_file", arguments: {}, file: path }, folder);
+    expect(file("/demo/parts/arm.step")).toBe("/demo/parts/arm.step");
+    expect(file("./parts/arm.step", "/demo/")).toBe("/demo/parts/arm.step");
+    expect(file("parts\\arm.step", "C:\\demo")).toBe("C:\\demo/parts/arm.step");
+    expect(file("C:\\demo\\arm.step", "D:\\other")).toBe("C:\\demo\\arm.step");
+    expect(file("parts/arm.stl", "/demo")).toBeNull();
     expect(
       initialScriptSource({ ...target, arguments: { source: { path: "part.step" } } }),
     ).toBeNull();

@@ -64,6 +64,8 @@ import { ProjectSizes } from "./ProjectSizes";
 import { ProjectThreads } from "./ProjectThreads";
 import { useEngineeringInterface } from "./studioInterface";
 import { TITLE_TONE } from "./TitleBlock";
+import type { useProjectTrust } from "./projectTrust";
+import { TrustProjectNotice } from "./TrustProjectNotice";
 import { usePartContext } from "./usePartContext";
 import { usePictures } from "./usePictures";
 import { useProjectChecks } from "./useProjectChecks";
@@ -80,6 +82,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { deliverablesPlan, exportCounts } from "./deliverables";
 import { ProjectExportMenu } from "./ProjectExportMenu";
 import { useDeliverables } from "./useDeliverables";
+import { useReadAhead } from "./solidcraft/useReadAhead";
 import { useProjectModels } from "./useFolderModels";
 import { projectChats } from "./workspaceTitle";
 import { waitingChats } from "./allChats";
@@ -467,6 +470,8 @@ export function ProjectOverview(props: {
   readonly mutationId: string | null;
   readonly composerRef: ComposerHandleRef | null;
   readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
+  /** Whether the project's scripts may run before a part is opened, and how to say so. */
+  readonly trust: ReturnType<typeof useProjectTrust>;
   readonly folderNames: ReadonlyMap<string, string> | null;
   readonly currentThreadId: ThreadId | null;
   readonly onOpen: (root: string, path: string) => void;
@@ -633,6 +638,9 @@ export function ProjectOverview(props: {
   const { folded, toggle } = useFoldedModules(props.folders[0] ?? "");
   const partCount = byFolder.reduce((total, folder) => total + folder.parts.length, 0);
   const engineering = useEngineeringInterface();
+  // Reading ahead runs the parts' scripts, so only for a project the person trusts.
+  const { trust, answer: answerTrust } = props.trust;
+  useReadAhead(props.threadRef, engineering && trust === "trusted" ? versioned : []);
   const chatsRef = useRef<HTMLDivElement>(null);
   const issuesPanel = (
     <OpenIssues
@@ -761,6 +769,9 @@ export function ProjectOverview(props: {
 
   return (
     <div className="@container flex min-w-0 flex-col gap-5">
+      {engineering && trust === "ask" && answerTrust !== null && versioned.length > 0 ? (
+        <TrustProjectNotice onAnswer={answerTrust} />
+      ) : null}
       {props.heading === null ? null : (
         // The project first, by its own name: how it stands, what to answer, what failed.
         <div className={SECTION_STACK}>
@@ -773,6 +784,7 @@ export function ProjectOverview(props: {
             onShowFolder={props.heading.onShowFolder}
             backup={props.heading.backup}
             exportMenu={exportMenu}
+            trust={props.trust}
           />
           <OpenQuestions
             environmentId={props.environmentId}

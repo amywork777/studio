@@ -2,10 +2,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from unittest.mock import patch
 import studio_solidcraft_workspace as workspace
 
 
+@needs_solidcraft
 class Workspace(unittest.TestCase):
     def test_persistence_hash_conflict_and_source_drift(self):
         with tempfile.TemporaryDirectory() as folder:

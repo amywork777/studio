@@ -1,5 +1,7 @@
 import copy
 import unittest
+
+from studio_solidcraft_installed_test import needs_solidcraft
 from studio_solidcraft_history_writeback import classify_history
 
 
@@ -77,6 +79,7 @@ class HistoryWriteback(unittest.TestCase):
             pattern_command(native, mapping, trace)
 
 
+@needs_solidcraft
 class HistoryGeometry(unittest.TestCase):
     def test_assigned_cut_pattern_uses_consumer_and_rebuilds_exactly(self):
         import json

@@ -1,3 +1,4 @@
+import { hasEngineeringSurfaces } from "../components/workbench/studioInterface";
 import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
@@ -110,9 +111,9 @@ export function useRightPanelSurfaceClose(input: {
     if (!threadRef) return;
     const store = useRightPanelStore.getState();
     const activeId = selectThreadRightPanelState(store.byThreadKey, threadRef).activeSurfaceId;
-    const ordered = toClose.toSorted(
-      (left, right) => Number(left.id === activeId) - Number(right.id === activeId),
-    );
+    const ordered = toClose
+      .filter((surface) => !hasEngineeringSurfaces() || surface.kind !== "files")
+      .toSorted((left, right) => Number(left.id === activeId) - Number(right.id === activeId));
     for (const surface of ordered) {
       // Releasing a browser drops its session, which prunes the tab automatically; close it
       // first so the close stays a user action that hides the panel after the last tab.

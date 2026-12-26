@@ -1,0 +1,38 @@
+[
+  {
+    "command": "sketch.create",
+    "params": {
+      "name": "Rim",
+      "plane": "XY",
+      "offset": 0
+    }
+  },
+  {
+    "command": "sketch.arc.three_point",
+    "params": {
+      "start": [-24, 0],
+      "through": [0, 10],
+      "end": [24, 0]
+    }
+  },
+  {
+    "command": "sketch.finish",
+    "params": {}
+  },
+  {
+    "command": "surface.extrude",
+    "params": {
+      "sketch": "Rim",
+      "curves": ["a1"],
+      "distance": 110,
+      "body_name": "Handle skin"
+    }
+  },
+  {
+    "command": "surface.thicken",
+    "params": {
+      "bodies": ["Handle skin"],
+      "thickness": 2.5
+    }
+  }
+]

@@ -58,6 +58,22 @@ describe("one thing per run", () => {
   const viewer = (path: string) => /\.(?:step|glb|kicad_pcb|dxf)$/i.test(path);
   const none = () => false;
 
+  it("shows the part, not the print copy rebuilt beside it", () => {
+    const cad = (path: string) => /\.(?:step|stl|3mf)$/i.test(path);
+    expect(pickFollow(["parts/arm.step", "parts/arm.stl", "parts/arm.3mf"], cad, none)).toEqual({
+      kind: "viewer",
+      path: "parts/arm.step",
+    });
+    // Only the copy was written again: the part it copies stays in front.
+    const open = (path: string) => path === "parts/arm.step";
+    expect(pickFollow(["parts/arm.stl"], cad, none, open)).toBeNull();
+    expect(pickFollow(["parts/arm.py", "parts/arm.3mf"], cad, none)).toBeNull();
+    expect(pickFollow(["parts/arm.stl"], cad, none)).toEqual({
+      kind: "viewer",
+      path: "parts/arm.stl",
+    });
+  });
+
   it("opens a report over a result, a result over a model, a model over a table", () => {
     const made = [
       "parts/bracket.step",
@@ -104,5 +120,11 @@ describe("one thing per run", () => {
       kind: "viewer",
       path: "studies/servo_bracket/result.glb",
     });
+  });
+
+  it("opens the part whose SolidCraft drawing a run made over the models it only rebuilt", () => {
+    const made = ["parts/bracket.solidcraft.json", "parts/clip.step"];
+    expect(pickFollow(made, viewer, none)).toEqual({ kind: "viewer", path: "parts/bracket.step" });
+    expect(pickFollow(made, viewer, (path) => path === "parts/bracket.step")).toBeNull();
   });
 });

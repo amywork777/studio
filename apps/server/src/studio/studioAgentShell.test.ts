@@ -74,7 +74,7 @@ describe("Studio's agent shell", () => {
     if (!HAS_ZSH) return;
     const { run, studio } = setup();
     const ask =
-      "command -v cad; cad; printf %s \"$PATH\" | tr : '\\n' | grep -c -x -F " +
+      "whence -p cad; cad; printf %s \"$PATH\" | tr : '\\n' | grep -c -x -F " +
       JSON.stringify(studio);
     for (const args of [["-c"], ["-lc"], ["-ic"], ["-lic"]]) {
       expect(
@@ -109,11 +109,20 @@ describe("Studio's agent shell", () => {
   it("gives a non-interactive bash Studio's cad after the person's own BASH_ENV", () => {
     if (!HAS_BASH) return;
     const { run, studio } = setup();
-    expect(run("bash", ["-c", "command -v cad; cad; echo $SAW_bashenv"]).split("\n")).toEqual([
+    expect(run("bash", ["-c", "type -P cad; cad; echo $SAW_bashenv"]).split("\n")).toEqual([
       `${studio}/cad`,
       "cad 0.11.16",
       "1",
     ]);
+  });
+});
+
+describe("a shell that sets PATH again after its startup files", () => {
+  it("still runs Studio's cad", () => {
+    const { run } = setup();
+    for (const shell of [...(HAS_ZSH ? ["zsh"] : []), ...(HAS_BASH ? ["bash"] : [])]) {
+      expect(run(shell, ["-c", 'export PATH="$HOME/.local/bin:$PATH"; cad'])).toBe("cad 0.11.16");
+    }
   });
 });
 

@@ -39,7 +39,7 @@ class Kernel {
       doc().saved = doc().revision;
     } else if (method === "document.close") {
       expect(params.document_id).toBe(this.active);
-      if (doc().saved !== doc().revision) throw new Error("dirty document");
+      if (doc().saved !== doc().revision && !params.discard) throw new Error("dirty document");
       this.docs.delete(this.active);
       this.active = String(params.then_activate ?? this.docs.keys().next().value ?? "blank");
     } else throw new Error(method);
@@ -78,6 +78,25 @@ it("invalidates background edits even when a replacement ScriptPart reuses revis
   expect(next.hit).toBe(false);
   expect(kernel.docs.size).toBe(1);
   expect(kernel.imports).toBe(2);
+});
+it("replaces an edit the script never got only when the person reloads", async () => {
+  const { kernel, cache } = setup();
+  await cache.load("thread", source("a"), workspace, "w", () => true);
+  kernel.docs.get(kernel.active)!.revision++;
+  await expect(
+    cache.load("thread", source("a", "agent-edit"), workspace, "w", () => true),
+  ).rejects.toThrow("dirty");
+  await cache.load("thread", source("a", "agent-edit"), workspace, "w", () => true, true);
+  expect(kernel.docs.size).toBe(1);
+});
+it("lets a model go once the script has its edits, and never shows it for the files it came from", async () => {
+  const { kernel, cache } = setup();
+  const first = await cache.load("thread", source("a"), workspace, "w", () => true);
+  const revision = ++kernel.docs.get(kernel.active)!.revision;
+  await cache.supersede({ ...first.baseline, revision });
+  const next = await cache.load("thread", source("a"), workspace, "w", () => true);
+  expect(next.hit).toBe(false);
+  expect(kernel.docs.size).toBe(1);
 });
 it("does not reuse sessions across scope or changed workspace CAS token", async () => {
   const { kernel, cache } = setup();
@@ -241,4 +260,29 @@ it("replaces a deserialized snapshot with evaluation errors using the source des
   expect(kernel.docs.size).toBe(1);
   expect(kernel.imports).toBe(2);
   expect(cache.persistentHits).toBe(0);
+});
+it("shows a held part again as it was left, giving up the room made for another", async () => {
+  const { kernel, cache } = setup();
+  const a = await cache.load("a", source("a"), workspace, "w", () => true);
+  await cache.load("b", source("b"), workspace, "w", () => true);
+  await cache.makeRoom();
+  expect(kernel.docs.size).toBe(3);
+  expect((await cache.resume("a"))?.baseline).toBe(a.baseline);
+  expect(kernel.active).toBe(a.baseline.document_id);
+  expect(kernel.docs.size).toBe(2);
+  expect(await cache.resume("c")).toBeUndefined();
+});
+it("never resumes a document that changed after it was last read", async () => {
+  const { kernel, cache } = setup();
+  await cache.load("a", source("a"), workspace, "w", () => true);
+  kernel.docs.get(kernel.active)!.revision++;
+  expect(await cache.resume("a")).toBeUndefined();
+});
+it("fills the room made ahead and leaves the last part held", async () => {
+  const { kernel, cache } = setup(2);
+  const a = await cache.load("a", source("a"), workspace, "w", () => true);
+  await cache.makeRoom();
+  await cache.load("b", source("b"), workspace, "w", () => true);
+  expect([...kernel.docs.keys()]).toContain(a.baseline.document_id);
+  expect(kernel.docs.size).toBe(2);
 });

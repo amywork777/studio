@@ -1,0 +1,50 @@
+[
+  {
+    "command": "sheet.manage_rules",
+    "params": {
+      "name": "Steel 1.5 mm",
+      "thickness": "1.5 mm",
+      "k_factor": "0.44",
+      "bend_radius": "1.5 mm",
+      "active": true
+    }
+  },
+  {
+    "command": "sketch.create",
+    "params": {
+      "name": "Base outline",
+      "plane": "XY",
+      "offset": 0
+    }
+  },
+  {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+      "p0": [0, 0],
+      "p1": [80, 50]
+    }
+  },
+  {
+    "command": "sketch.finish",
+    "params": {}
+  },
+  {
+    "command": "sheet.flange",
+    "params": {
+      "sketch": "Base outline",
+      "rule": "Steel 1.5 mm",
+      "name": "Base sheet",
+      "body_name": "Bent bracket"
+    }
+  },
+  {
+    "command": "sheet.flange",
+    "params": {
+      "type": "edge",
+      "edges": [[80, 25, 0]],
+      "height": "30 mm",
+      "angle": "90 deg",
+      "name": "Wall"
+    }
+  }
+]

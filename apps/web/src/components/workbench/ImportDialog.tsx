@@ -280,10 +280,12 @@ function ImportDialog(props: {
         const draft = project === null ? null : await handleNewThread(projectRef).catch(() => null);
         if (draft !== null) {
           const threadRef = scopeThreadRef(environmentId, draft.threadId);
-          showProject(threadRef);
-          // One part brought in opens on its own, as a CAD tool opens the STEP it imports.
-          const part = total === 1 ? importedToOpen(firstFiles) : null;
-          if (part !== null) openFromOverview(plugins, threadRef, part);
+          // One model brought in opens on its own, as a CAD tool opens the STEP it imports. A script,
+          // or a folder that may hold one, waits until the project is trusted (`showProject`).
+          const part = total === 1 && chosen.length === 0 ? importedToOpen(firstFiles) : null;
+          const opened =
+            part !== null && !/\.py$/i.test(part) && openFromOverview(plugins, threadRef, part);
+          if (!opened) showProject(threadRef);
         }
       }
     } catch (error) {

@@ -296,17 +296,41 @@ export function cadHttpArguments(url: string, body?: unknown) {
  */
 export async function readTunnelJson(result: unknown): Promise<unknown> {
   const reply = isRecord(result) ? result.structuredContent : null;
-  const answered = isRecord(reply) && (reply.status === 200 || reply.status === 201);
-  if (!answered || typeof reply.body !== "string") return null;
-  const binary = atob(reply.body);
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  const text =
-    reply.encoding === "gzip"
-      ? await new Response(
+  if (!isRecord(reply) || (reply.status !== 200 && reply.status !== 201)) return null;
+  const bytes = await tunnelBody(reply);
+  return bytes && (JSON.parse(new TextDecoder().decode(bytes)) as unknown);
+}
+
+async function tunnelBody(reply: Record<string, unknown>) {
+  if (typeof reply.body !== "string") return null;
+  const bytes = Uint8Array.from(atob(reply.body), (char) => char.charCodeAt(0));
+  return reply.encoding === "gzip"
+    ? new Uint8Array(
+        await new Response(
           new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
-        ).text()
-      : new TextDecoder().decode(bytes);
-  return JSON.parse(text) as unknown;
+        ).arrayBuffer(),
+      )
+    : bytes;
+}
+
+/** The most of a body one `cad_http` reply carries, so a longer one is asked for in ranges of it. */
+const TUNNEL_RANGE_BYTES = 4 * 1024 * 1024;
+
+export const cadRangeArguments = (url: string, from: number) => ({
+  method: "GET",
+  url,
+  headers: { "x-cad-viewer": "1", range: `bytes=${from}-${from + TUNNEL_RANGE_BYTES - 1}` },
+});
+
+/** The part of a body `cadRangeArguments` asked for, and how long the whole is. */
+export async function readTunnelRange(result: unknown) {
+  const reply = isRecord(result) ? result.structuredContent : null;
+  if (!isRecord(reply) || (reply.status !== 200 && reply.status !== 206)) return null;
+  const bytes = await tunnelBody(reply);
+  if (!bytes) return null;
+  const range = isRecord(reply.headers) ? reply.headers["content-range"] : undefined;
+  const total = typeof range === "string" ? Number(range.split("/")[1]) : bytes.length;
+  return Number.isSafeInteger(total) ? { bytes, total } : null;
 }
 
 /**
