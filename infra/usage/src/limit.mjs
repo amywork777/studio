@@ -10,6 +10,12 @@ export const FORGET_LIMIT = { limit: 5, windowMs: 10 * 60_000, size: 1000 };
 /** Per client address, with room for older builds and multiple installs behind one address. */
 export const EVENTS_LIMIT = { limit: 120, windowMs: 60_000, size: 1000 };
 
+/**
+ * Rows of one event from one install an hour, past which they are taken and not kept: builds before
+ * 0.1.20 count a model reopened by its view each second. Studio itself sends at most 30 an hour.
+ */
+export const ROWS_LIMIT = { limit: 30, windowMs: 60 * 60_000, size: 20_000 };
+
 /** Wrong passwords for the numbers page (`/`): ten per address every ten minutes. */
 export const PASSWORD_LIMIT = { limit: 10, windowMs: 10 * 60_000, size: 1000 };
 

@@ -20,7 +20,9 @@ receiver's address, and only the receiver holds the database key.
   never the address. Each instance allows 120 batches a minute per client address
   (`EVENTS_LIMIT` in `src/limit.mjs`): Studio sends at most one batch a second, so that is twice
   what one Studio can send. Past that it answers `429` with `Retry-After` and keeps nothing, and
-  Studio keeps the batch and tries it again, five times in all.
+  Studio keeps the batch and tries it again, five times in all. It also keeps at most 30 rows of one
+  event from one install an hour (`ROWS_LIMIT`); past that it still answers `204` and keeps
+  nothing more, so a build that counts in a loop is not sending its rows again and again.
 - `POST /v1/forget`: `{install}` → `204` once every row under that id is deleted. Studio calls
   this when Share usage data is turned off, and keeps asking until it gets a `2xx`. Each instance
   allows 5 calls per 10 minutes per client address and per install id (`src/limit.mjs`, copied
