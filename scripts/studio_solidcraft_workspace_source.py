@@ -41,6 +41,8 @@ SOLIDCRAFT_WORKSPACE = {workspace!r}
 def {name}():
     runtime = Path.home() / ".local/share/studio/solidcraft-occt"
     program = runtime / ("solidcraft-cli.exe" if os.name == "nt" else "solidcraft-cli")
+    if not program.is_file():
+        raise ValueError("This part was made with SolidCraft, which isn't on this computer.")
     env = dict(os.environ, SOLIDCRAFT_KERNEL="occt")
     env.pop("SOLIDCRAFT_KERNEL_ROUTE", None)
     env.pop("SOLIDCRAFT_KERNEL_FALLBACK", None)

@@ -37,6 +37,35 @@ export function sourcePart(
   return parts.length === 1 ? parts[0]! : null;
 }
 
+/**
+ * Whether a file opens on the viewer's own part screen, which has its toolbar: a part script, or the
+ * STEP one writes beside itself. Null while the folder's files are not known.
+ */
+export function hasScript(file: string, paths: ReadonlyArray<string> | undefined): boolean | null {
+  if (/\.py$/i.test(file)) return true;
+  if (!/\.(step|stp|xbf)$/i.test(file)) return false;
+  return paths === undefined ? null : paths.includes(file.replace(/\.[^.]+$/, ".py"));
+}
+
+export function useHasScript(
+  environmentId: EnvironmentId,
+  cwd: string | undefined,
+  file: string | undefined,
+): boolean | null {
+  const path = cwd === undefined || file === undefined ? null : within(cwd, file);
+  const listing = useEnvironmentQuery(
+    cwd === undefined || path === null
+      ? null
+      : projectEnvironment.listEntries({ environmentId, input: { cwd } }),
+  );
+  return path === null
+    ? false
+    : hasScript(
+        path,
+        listing.data?.entries.map((entry) => entry.path),
+      );
+}
+
 export function useSourcePart(
   environmentId: EnvironmentId,
   cwd: string | undefined,

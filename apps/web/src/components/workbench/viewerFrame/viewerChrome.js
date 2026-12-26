@@ -38,6 +38,17 @@
 
   const modes = make("nav", { id: "studio-modes", ariaLabel: "Workspace" });
   const ribbon = make("div", { id: "studio-ribbon", role: "group", ariaLabel: "Common tools" });
+  // Without SolidCraft a part with a script keeps the viewer's own screen, toolbar and tree, and
+  // other files of a part only go to that part. Studio says which this is once it knows.
+  const alone = "studioAlone" in root.dataset;
+  const isOwn = () => "studioOwn" in root.dataset;
+  const look = document.querySelector("style[data-studio-frame]");
+  function setOwn(own) {
+    root.toggleAttribute("data-studio-own", own);
+    look.disabled = own;
+    if (own) for (const row of [modes, ribbon]) row.remove();
+  }
+  setOwn(alone);
   let hasPart = false;
   let canRun = false;
 
@@ -69,7 +80,9 @@
     };
     const main = mainModes.find(([id]) => id === kind);
     // A file with no part here has no other mode to go to, so it shows only its own.
-    if (!hasPart) return modes.replaceChildren(button(main ?? [kind, kind]));
+    if (!hasPart || (alone && kind === "part"))
+      return modes.replaceChildren(button(main ?? [kind, kind]));
+    if (alone) return modes.replaceChildren(button(mainModes[0]), button(main ?? [kind, kind]));
     const summary = make(
       "summary",
       { className: "studio-pill", ariaLabel: "More workspaces" },
@@ -265,10 +278,26 @@
     for (const element of [line, notice]) if (!element.isConnected) document.body.append(element);
   }
 
+  // A part made with SolidCraft can't be built here, which its script says as a path that isn't there.
+  function sayMissing() {
+    for (const alert of document.querySelectorAll('[role="alert"]')) {
+      const words = document.createTreeWalker(alert, NodeFilter.SHOW_TEXT);
+      while (words.nextNode())
+        if (
+          /No such file[^]*solidcraft-occt|made with SolidCraft, which isn't/.test(
+            words.currentNode.data,
+          )
+        )
+          words.currentNode.data =
+            "This part was made with SolidCraft, which isn’t on this computer. It’s shown as it was last saved and can’t be changed here.";
+    }
+  }
+
   let queued = false;
   function update() {
     queued = false;
-    if (!frame.view()) return;
+    if (alone) sayMissing();
+    if (isOwn() || !frame.view()) return;
     for (const element of [modes, ribbon]) if (!element.isConnected) document.body.append(element);
     // Preview puts the tools away.
     root.toggleAttribute("data-studio-picture", find("[data-view-top-layer]")?.hidden === true);
@@ -296,7 +325,7 @@
       if (!element || Object.hasOwn(element, "getBoundingClientRect")) continue;
       element.getBoundingClientRect = () => {
         const box = Element.prototype.getBoundingClientRect.call(element);
-        return box.width > 0 && box.width < least
+        return !isOwn() && box.width > 0 && box.width < least
           ? new DOMRect(box.x, box.y, least, box.height)
           : box;
       };
@@ -327,6 +356,7 @@
     if (run?.ask in again) ask(again[run.ask]);
     const bar = event.data?.studioViewerBar;
     if (!bar) return;
+    setOwn(bar.ownScreen === true);
     for (const side of ["start", "end", "height"])
       if (Number.isFinite(bar[side])) root.style.setProperty(`--bar-${side}`, `${bar[side]}px`);
     for (const name of ["ink", "raised"])

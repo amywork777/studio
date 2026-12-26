@@ -329,7 +329,7 @@ html.dark {
 
 /* A file's format on its small mark (`kinds.ts`): muted, and never red, amber or green. */
 html {
-  --kind-cad: var(--primary);
+  --kind-cad: var(--studio-icon-ink);
   --kind-electronics: oklch(0.5 0.15 295);
   --kind-analysis: oklch(0.5 0.1 195);
   --kind-document: oklch(0.52 0.15 350);
@@ -700,17 +700,19 @@ html[data-studio-focus="hardware"] [data-active-tab] > button:focus-visible {
   --studio-icon-ink: #62b7ec;
 }
 
-/* Relative color preserves existing status and brand hues. Near-black
-   currentColor takes Studio's icon ink. Text color stays on its own token. */
-svg {
-  color: rgb(
-    from currentColor calc(r + (44 - r) * clamp(0, (40 - max(r, g, b)) / 8, 1))
-      calc(g + (113 - g) * clamp(0, (40 - max(r, g, b)) / 8, 1))
-      calc(b + (151 - b) * clamp(0, (40 - max(r, g, b)) / 8, 1))
-  );
-}
-svg:not([fill]) {
-  fill: currentColor;
+/* Near-black currentColor takes Studio's icon ink. In the base layer, so an icon's own colour
+   class (a status, a kind) still wins. Text color stays on its own token. */
+@layer base {
+  svg {
+    color: rgb(
+      from currentColor calc(r + (44 - r) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+        calc(g + (113 - g) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+        calc(b + (151 - b) * clamp(0, (40 - max(r, g, b)) / 8, 1))
+    );
+  }
+  svg:not([fill]) {
+    fill: currentColor;
+  }
 }
 svg :is([fill="#000" i], [fill="#000000" i], [fill="black" i]):not(:is(mask, clipPath, filter) *) {
   fill: var(--studio-icon-ink);

@@ -1,4 +1,6 @@
 // Studio's WebSocket handlers and usage counts, each taken into T3 Code's `ws.ts` with one line.
+import * as NodeOS from "node:os";
+
 import {
   OrchestrationDispatchCommandError,
   type OrchestrationV2Command,
@@ -21,6 +23,7 @@ import * as SkillUse from "../telemetry/SkillUse.ts";
 import * as StudioAnalytics from "../telemetry/StudioAnalytics.ts";
 import * as StudioDeliverables from "./StudioDeliverables.ts";
 import * as StudioGitHubSignIn from "./StudioGitHubSignIn.ts";
+import { solidcraftInstalled } from "./solidcraftInstalled.ts";
 import { aheadPause, readCpuShare } from "./studioMachineLoad.ts";
 import * as StudioProjects from "./StudioProjects.ts";
 import * as StudioProjectTrust from "./StudioProjectTrust.ts";
@@ -81,15 +84,21 @@ export const configObservability = Effect.all({
   usageId: StudioAnalytics.usageId.pipe(Effect.orElseSucceed(() => null)),
 });
 
-/** The finished sample projects an app built on T3 ships (Studio's examples). */
-export const configSamples = Effect.gen(function* () {
+/** Studio's part of the config: SolidCraft being here, and the sample projects the app ships. */
+export const configStudio = Effect.gen(function* () {
   const samplesDir = yield* Config.String("T3CODE_SAMPLES_DIR").pipe(
     Config.withDefault(""),
     Config.map((folder) => folder.trim()),
     Effect.orElseSucceed(() => ""),
   );
+  const webFolder = yield* Config.String("STUDIO_SOLIDCRAFT_WEB_DIR").pipe(
+    Config.withDefault(""),
+    Config.map((folder) => folder.trim()),
+    Effect.orElseSucceed(() => ""),
+  );
+  const solidcraft = yield* solidcraftInstalled(NodeOS.homedir(), webFolder);
   const samples = samplesDir === "" ? [] : yield* StudioSamples.readSamples(samplesDir);
-  return samples.length === 0 ? {} : { samples };
+  return { solidcraft, ...(samples.length === 0 ? {} : { samples }) };
 });
 
 /** The handlers for Studio's RPCs (`packages/contracts/src/studioRpc.ts`). */

@@ -769,6 +769,8 @@ export const ServerConfig = Schema.Struct({
    * (`T3CODE_SAMPLES_DIR`).
    */
   samples: Schema.optionalKey(Schema.Array(StudioSample)),
+  /** Whether SolidCraft is on this server's computer. Without it Studio's own viewer shows every part. */
+  solidcraft: Schema.optionalKey(Schema.Boolean),
   /**
    * The latest stall long enough to notice, sent only for a few minutes after
    * it. A client that reconnects reads it to say why the host stopped

@@ -2,18 +2,27 @@ import { Button } from "../../ui/button";
 import { useEditorMode, type EditorMode } from "./editorMode";
 
 /** The end of the top row over every view of a part: how much of the window it takes. */
-export function EditorModeButtons({ presentation }: { presentation: Exclude<EditorMode, "auto"> }) {
+export function EditorModeButtons({
+  presentation,
+  auto = true,
+}: {
+  presentation: Exclude<EditorMode, "auto">;
+  /** Whether the size can follow the panel's width, which Studio's viewers alone don't. */
+  auto?: boolean;
+}) {
   const { mode, choose } = useEditorMode();
   return (
     <>
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        aria-pressed={mode === "auto"}
-        onClick={() => choose("auto")}
-      >
-        Auto
-      </Button>
+      {auto && (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-pressed={mode === "auto"}
+          onClick={() => choose("auto")}
+        >
+          Auto
+        </Button>
+      )}
       <Button
         size="xs"
         variant="secondary"

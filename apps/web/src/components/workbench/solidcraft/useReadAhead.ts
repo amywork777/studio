@@ -9,6 +9,7 @@ import { documentApi, readOpenedDocument } from "../partContext";
 import { useCadService, useEnvironmentCadGet } from "../useVersions";
 import { isScriptSource } from "./editorTarget";
 import { designRequest } from "./scriptPart";
+import { useSolidCraft } from "./useSolidCraft";
 
 /** What was read ahead, once for each version of a part while the app runs. */
 const asked = new Set<string>();
@@ -47,7 +48,7 @@ interface ListedPart {
 
 /**
  * Gets the listed parts ready before anyone opens them: reads each script, which runs it, builds a
- * part never built here, then works out its SolidCraft design. The project's files do not change.
+ * part never built here, then works out its design where SolidCraft is installed. The project's files do not change.
  * List parts only for a trusted project (`projectTrust.ts`). Each waits for a computer with room.
  */
 export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedPart[]) {
@@ -58,6 +59,7 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
   );
   const { environmentId } = threadRef;
   const get = useEnvironmentCadGet(environmentId);
+  const installed = useSolidCraft(environmentId);
   const draw = useStableCallback(async (path: string) => {
     const board = readOpenedDocument(await service?.("/api/v1/documents", { path }));
     if (!board || !get) return;
@@ -72,6 +74,7 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
     const result = await askPause({ environmentId, input: {} });
     return result._tag === "Success" && result.value.pause !== null;
   });
+  const installedNow = useStableCallback(() => installed === true);
   const make = useStableCallback(async (file: string, reading: unknown, still: () => boolean) => {
     const { ok, document, files } = (reading ?? {}) as Record<string, unknown>;
     if (!ok || !document || !files) return;
@@ -89,7 +92,7 @@ export function useReadAhead(threadRef: ScopedThreadRef, parts: readonly ListedP
       held = await probe();
       if (held?.partBuilt === false && !held.partBuilding) return;
     }
-    if (!held?.partBuilt || !still()) return;
+    if (!installedNow() || !held?.partBuilt || !still()) return;
     await request({
       environmentId,
       input: {

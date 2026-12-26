@@ -8,6 +8,7 @@ import {
   retryNative,
   subscribeNativeHost,
 } from "../workbench/solidcraft/nativeHostStore";
+import { useSolidCraft } from "../workbench/solidcraft/useSolidCraft";
 import { useScriptPart } from "../workbench/solidcraft/useScriptPart";
 import type { ScriptPart } from "../workbench/solidcraft/scriptPart";
 import { viewFailure, viewFailureRequest } from "../workbench/cadToolsCause";
@@ -278,6 +279,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   const note = useStableCallback((text: string) =>
     add?.([{ type: "text", text, _meta: { "openai/title": "Hand edit · SolidCraft" } }]),
   );
+  const solidCraft = useSolidCraft(target.environmentId);
   const {
     part: opened,
     pending,
@@ -289,7 +291,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   } = useScriptPart(
     target,
     props.projectFolder,
-    !props.nativeEditor && !props.scriptPart,
+    solidCraft === true && !props.nativeEditor && !props.scriptPart,
     add ? note : undefined,
     reached,
     generation,
@@ -306,7 +308,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
   // The document becomes a frame: staged on desktop, inline elsewhere.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stages the document with the desktop bridge and releases the staged URL when the document changes or the frame unmounts
   useEffect(() => {
-    if (document_ === null || nativeCovered) {
+    if (document_ === null || nativeCovered || solidCraft === null) {
       // oxlint-disable-next-line react/set-state-in-effect -- A part SolidCraft shows gives up its staged viewer.
       setFrame(null);
       return;
@@ -314,13 +316,18 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
     const bridge = readPluginViewsBridge();
     if (bridge === null) {
       // The srcdoc is ready at once; staging is async.
-      setFrame({ srcdoc: withViewerFrame(srcdocPluginViewHtml(document_), target.file) });
+      setFrame({
+        srcdoc: withViewerFrame(srcdocPluginViewHtml(document_), target.file, solidCraft),
+      });
       return;
     }
     let cancelled = false;
     let staged: string | null = null;
     void bridge
-      .stage(withViewerFrame(stagedPluginViewHtml(document_), target.file), document_.csp)
+      .stage(
+        withViewerFrame(stagedPluginViewHtml(document_), target.file, solidCraft),
+        document_.csp,
+      )
       .then(
         (url) => {
           staged = url;
@@ -338,7 +345,7 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
       cancelled = true;
       if (staged !== null) void bridge.release(staged);
     };
-  }, [document_, nativeCovered, target.file]);
+  }, [document_, nativeCovered, solidCraft, target.file]);
 
   const simple = useSimpleView();
   // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
@@ -842,6 +849,8 @@ export function PluginViewFrame(props: PluginViewFrameProps) {
               target={target}
               folder={props.projectFolder}
               reopen={reload}
+              solidCraft={solidCraft === true}
+              editStateKey={props.editStateKey}
             />
           )}
         </div>

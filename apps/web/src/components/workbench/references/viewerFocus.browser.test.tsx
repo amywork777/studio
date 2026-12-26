@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     _tag: "Success" as const,
     value: { html: "<html></html>", csp: undefined, toolInput: {}, toolResult: undefined },
   }),
+  solidCraft: true,
   request: async ({
     input,
   }: {
@@ -35,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     return { _tag: "Success" as const, value: { result: {} } };
   },
 }));
+vi.mock("../solidcraft/useSolidCraft", () => ({ useSolidCraft: () => mocks.solidCraft }));
 vi.mock("~/state/plugins", () => ({
   // No plugins listed: a script the view sends back to opens as a document, as it would with them.
   pluginEnvironment: { openView: "openView", request: "request", list: () => null },
@@ -77,6 +79,7 @@ const tabs = () => selectThreadRightPanelState(useRightPanelStore.getState().byT
 const askOf = (file: string) => viewerFocusOf(useViewerFocusStore.getState(), threadKey, file);
 
 function setup() {
+  mocks.solidCraft = true;
   useViewerFocusStore.setState({ byThread: {} });
   useRightPanelStore.setState({
     byThreadKey: {},
@@ -225,6 +228,23 @@ it("leaves a part SolidCraft has no script for in Studio's viewer", async () => 
     ).toBe(false),
   );
   expect(screen.container.querySelector("[data-native-runtime-slot]")).toBeNull();
+});
+
+it("shows a part in Studio's viewer alone, and says nothing of SolidCraft, where it is not installed", async () => {
+  setup();
+  mocks.solidCraft = false;
+  const native = nativeHostSnapshot();
+  const direct = { ...target, tool: "cad_open", arguments: { source: "part" } };
+  await using screen = await render(
+    <PluginViewFrame target={direct} editStateKey="alone" onAddContext={() => {}} />,
+  );
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector('iframe[aria-label="bracket.step"]')).not.toBeNull(),
+  );
+  await settle();
+  expect(screen.container.querySelector("[data-native-runtime-slot]")).toBeNull();
+  expect(screen.container.textContent).not.toContain("SolidCraft");
+  expect(nativeHostSnapshot()).toBe(native);
 });
 
 it("keeps a read-only mesh view visible when it does not report an edit state", async () => {

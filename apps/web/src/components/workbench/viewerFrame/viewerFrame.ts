@@ -9,16 +9,23 @@ import chrome from "./viewerChrome.js?raw";
 const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
 /**
- * The text-to-cad viewer's page in the frame SolidCraft has: the same rows, Browser, change box
- * and command search (`viewerChrome.js`). The viewer is the plugin's, so this works from
- * outside, on the regions it marks. `file` names what is open, which its mode comes from.
+ * The text-to-cad viewer's page in the frame SolidCraft has (`viewerChrome.js`), put on from outside
+ * as the viewer is the plugin's. `file` names what is open. Without SolidCraft the view cube, and all
+ * of a scripted part's screen, stay the viewer's own.
  */
-export function withViewerFrame(html: string, file: string | undefined): string {
+export function withViewerFrame(
+  html: string,
+  file: string | undefined,
+  solidCraft: boolean,
+): string {
   const scripts = [icons, parts, browser, view, search, chrome]
     .map((script) => `<script data-file="${attribute(file ?? "")}">${script}</script>`)
     .join("");
+  const alone = solidCraft
+    ? ""
+    : '<script>document.documentElement.dataset.studioAlone = "";</script><style>[data-studio-own] [id^="studio-"]{display:none!important}</style>';
   return html.replace(
     /^\uFEFF?\s*<!doctype[^>]*>/i,
-    (doctype) => `${doctype}<style>${css}</style>${scripts}`,
+    (doctype) => `${doctype}<style data-studio-frame>${css}</style>${alone}${scripts}`,
   );
 }

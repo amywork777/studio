@@ -7,7 +7,9 @@ import { EditorModeButtons } from "../solidcraft/EditorModeButtons";
 import { resolveEditorMode, useEditorMode } from "../solidcraft/editorMode";
 import { useTrafficLightsWidth } from "../solidcraft/trafficLights";
 import type { PluginViewTarget } from "../../plugins/PluginViewFrame";
+import { useViewerEditState } from "../viewerEditState";
 import { useCheckRun } from "./checkRun";
+import { useHasScript } from "./sourcePart";
 import { wantWorkspace } from "../solidcraft/wantedWorkspace";
 
 /** Over the whole window in place: the box keeps its spot in the page, so its iframe never reloads. */
@@ -36,6 +38,8 @@ export function ViewerFrameControls({
   target,
   folder,
   reopen,
+  solidCraft,
+  editStateKey,
 }: {
   box: RefObject<HTMLDivElement | null>;
   frame: RefObject<HTMLIFrameElement | null>;
@@ -45,6 +49,9 @@ export function ViewerFrameControls({
   target: PluginViewTarget;
   folder: string | undefined;
   reopen: () => void;
+  /** Whether SolidCraft shows the parts. Without it a part has the viewer's own toolbar and no row here. */
+  solidCraft: boolean;
+  editStateKey: string | undefined;
 }) {
   const canRun = useCheckRun(frame, target, folder, part, reopen);
   const [drawn, setDrawn] = useState(false);
@@ -53,8 +60,13 @@ export function ViewerFrameControls({
   const start = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
   const trafficLights = useTrafficLightsWidth();
-  const presentation = resolveEditorMode(mode, width);
-  const expanded = drawn && front && presentation === "full";
+  const scripted = useHasScript(target.environmentId, folder, target.file);
+  const editable = useViewerEditState(
+    (store) => editStateKey !== undefined && store.byView[editStateKey]?.editable === true,
+  );
+  const ownScreen = !solidCraft && (editable || scripted !== false);
+  const presentation = mode === "auto" && !solidCraft ? "narrow" : resolveEditorMode(mode, width);
+  const expanded = drawn && !ownScreen && front && presentation === "full";
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears the viewer page's row being drawn and the mode picked on it
   useEffect(() => {
@@ -63,12 +75,12 @@ export function ViewerFrameControls({
       if (event.data?.studioViewerChrome === true) setDrawn(true);
       const wanted: unknown = event.data?.studioViewerMode;
       if (typeof wanted !== "string" || part === null || !openPart) return;
-      wantWorkspace(part, wanted);
+      if (solidCraft) wantWorkspace(part, wanted);
       openPart(part);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [frame, part, openPart]);
+  }, [frame, part, openPart, solidCraft]);
 
   // The box's width in the panel, which a whole-window box no longer has.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the panel the box sits in to choose its size
@@ -102,20 +114,21 @@ export function ViewerFrameControls({
   const canOpen = part !== null && openPart !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the viewer's page how much of its row these controls cover
   useLayoutEffect(() => {
-    if (!drawn || !start.current || !controls.current) return;
+    if (!drawn) return;
     const before = start.current;
     const after = controls.current;
     const send = () => {
       frame.current?.contentWindow?.postMessage(
         {
           studioViewerBar: {
-            start: before.offsetWidth,
-            end: after.offsetWidth,
-            height: after.offsetHeight,
+            start: before?.offsetWidth ?? 0,
+            end: after?.offsetWidth ?? 0,
+            height: after?.offsetHeight ?? 0,
             hasPart: canOpen,
             ink,
             raised,
             look: theme.appearance,
+            ownScreen,
             canRun,
             part: part?.replace(/^.*[\\/]|\.[^.]+$/g, ""),
           },
@@ -124,10 +137,10 @@ export function ViewerFrameControls({
       );
     };
     send();
-    return observeResize([before, after], send);
-  }, [drawn, frame, canOpen, canRun, part, ink, raised, theme.appearance]);
+    return before && after ? observeResize([before, after], send) : undefined;
+  }, [drawn, frame, ownScreen, canOpen, canRun, part, ink, raised, theme.appearance]);
 
-  if (!drawn) return null;
+  if (!drawn || ownScreen) return null;
   return (
     <div
       className="@container pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-between"
@@ -143,7 +156,7 @@ export function ViewerFrameControls({
             : undefined
         }
       >
-        <EditorModeButtons presentation={expanded ? "full" : "narrow"} />
+        <EditorModeButtons presentation={expanded ? "full" : "narrow"} auto={solidCraft} />
       </div>
     </div>
   );

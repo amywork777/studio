@@ -699,18 +699,18 @@ details:has(> .studio-tool-menu) {
   margin: 4px -4px;
 }
 
-/* SolidCraft's place for it. */
-[data-slot="cad-file-view"] [data-view-cube] {
+/* SolidCraft's place for it, where its parts are shown beside these. */
+:root:not([data-studio-alone]) [data-slot="cad-file-view"] [data-view-cube] {
   margin: 31px 0.5px 0 0;
   --background: var(--card);
   --foreground: var(--muted-foreground);
 }
 /* SolidCraft's cube fades until the pointer comes near; its axes don't. */
-[data-view-cube]:not(:hover, :focus-within) svg > g[role="button"] {
+:root:not([data-studio-alone]) [data-view-cube]:not(:hover, :focus-within) svg > g[role="button"] {
   opacity: 0.25;
 }
 [data-studio-tree][data-studio-dock="right"] [data-view-cube] {
-  margin-right: 250.5px;
+  margin-right: 250.5px !important;
 }
 
 /* Menus */
