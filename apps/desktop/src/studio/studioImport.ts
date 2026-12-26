@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the IPC handlers check paths and write a PDF with Node.
+import { installStudioLocalMcp } from "./studioLocalMcp.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -34,6 +35,7 @@ const isAbsolutePath = (value: unknown): value is string =>
 
 export const installStudioImport = Effect.fn("desktop.studioImport.install")(function* () {
   yield* Effect.sync(() => {
+    installStudioLocalMcp();
     // Where the system says they are, not the home folder: OneDrive's backup moves them on Windows.
     ipcMain.handle(STUDIO_IMPORT_ROOTS_CHANNEL, () => defaultRoots((name) => app.getPath(name)));
     ipcMain.handle(STUDIO_IMPORT_SCAN_CHANNEL, (_event, root: unknown) => {
