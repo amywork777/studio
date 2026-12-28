@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isArchivedPath, issueKey, partGone } from "./issuesAside";
+import { isArchivedPath, partGone } from "./issuesAside";
 import type { ProjectModel } from "./projectModels";
 
 const BRACKET = "7dde5cd8-809d-5212-afd0-2a5e48278472";
@@ -43,17 +43,5 @@ describe("partGone", () => {
 
   it("looks in every folder of the project", () => {
     expect(partGone("arm.step", [...read(["a.step"]), ...read(["parts/arm.step"])])).toBe(false);
-  });
-});
-
-describe("issueKey", () => {
-  it("is the same finding of the same run, and another once the check runs again", () => {
-    const issue = { severity: "error", summary: "It yields", detail: "safety factor 0.8" } as const;
-    const run = { path: "studies/tip-load/result.json", written: 100 };
-    expect(issueKey("/work", run, issue)).toBe(issueKey("/work", { ...run }, { ...issue }));
-    expect(issueKey("/work", { ...run, written: 200 }, issue)).not.toBe(
-      issueKey("/work", run, issue),
-    );
-    expect(issueKey("/other", run, issue)).not.toBe(issueKey("/work", run, issue));
   });
 });

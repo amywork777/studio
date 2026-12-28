@@ -25,6 +25,7 @@ const folders: ReadonlyArray<FolderChecks> = [
       "FEA/bracket.bracket-load.json",
     ],
     results: [study],
+    dismissals: [],
   },
 ];
 
@@ -77,6 +78,7 @@ describe("the checks of the file on screen", () => {
         root: "/work/plate",
         paths: ["parts/plate.py", "FEA/plate.fea.glb", "FEA/plate.fea.json"],
         results: [byId, study],
+        dismissals: [],
       },
     ];
 

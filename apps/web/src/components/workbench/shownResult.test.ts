@@ -41,6 +41,7 @@ const folders = (written?: string, root = ROOT): ReadonlyArray<FolderChecks> => 
     root,
     paths: ["parts/bracket.py", "FEA/bracket.fea.json", "FEA/bracket.fea.glb"],
     results: [study(written)],
+    dismissals: [],
   },
 ];
 
@@ -148,6 +149,7 @@ describe("a text-to-cad 0.11 study's result on screen, its part's script edited 
         "studies/current-refined/result.glb",
       ],
       results: [answer(path)],
+      dismissals: [],
     },
   ];
 

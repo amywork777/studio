@@ -33,8 +33,8 @@ import {
   resultsFor,
   worstStatus,
 } from "./checkResults";
-import { useDismissedIssues } from "./dismissedIssues";
-import { ASIDE_LABELS, type AsideReason, isArchivedPath, issueKey, partGone } from "./issuesAside";
+import { isDismissed } from "./dismissedIssues";
+import { ASIDE_LABELS, type AsideReason, isArchivedPath, partGone } from "./issuesAside";
 import { KIND_ICONS } from "./kinds";
 import { humanName, partName } from "./partNames";
 import { leadPartOf } from "./leadPart";
@@ -82,6 +82,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { deliverablesPlan, exportCounts } from "./deliverables";
 import { ProjectExportMenu } from "./ProjectExportMenu";
 import { useDeliverables } from "./useDeliverables";
+import { useDismissIssues } from "./useDismissIssues";
 import { folderModelsKnown, useProjectModels } from "./useFolderModels";
 import { projectChats } from "./workspaceTitle";
 import { waitingChats } from "./allChats";
@@ -350,12 +351,13 @@ function OpenIssues(props: {
   readonly composerRef: ComposerHandleRef | null;
   readonly linkTo: (root: string, path: string) => string;
   readonly onShow: (issue: Issue) => void;
+  /** Dismisses an open issue, or restores a dismissed one. */
+  readonly onDismiss: (issue: Issue) => void;
   /** Brings the chat into view, where an ask is written. */
   readonly onShowChat: () => void;
 }) {
   const [all, setAll] = useState(false);
   const [withAside, setWithAside] = useState(false);
-  const toggleDismissed = useDismissedIssues((state) => state.toggle);
   const listed = withAside ? [...props.issues, ...props.aside] : props.issues;
   const shown = all ? listed : listed.slice(0, FIRST_ISSUES);
   const propose = (entry: Issue) => {
@@ -403,7 +405,12 @@ function OpenIssues(props: {
         <ul className="flex flex-col border-t border-border">
           {shown.map((entry) => {
             const error = entry.issue.severity === "error";
-            const key = issueKey(entry.root, entry.result, entry.issue);
+            const key = JSON.stringify([
+              entry.root,
+              entry.result.path,
+              entry.issue.summary,
+              entry.issue.detail,
+            ]);
             return (
               <li key={key} className="flex flex-col gap-2 border-b border-border p-3">
                 <div className="flex min-w-0 items-start gap-2">
@@ -436,7 +443,7 @@ function OpenIssues(props: {
                     Show the result
                   </Button>
                   {entry.aside === null || entry.aside === "dismissed" ? (
-                    <Button size="sm" variant="ghost-muted" onClick={() => toggleDismissed(key)}>
+                    <Button size="sm" variant="ghost-muted" onClick={() => props.onDismiss(entry)}>
                       {entry.aside === null ? "Dismiss" : "Restore"}
                     </Button>
                   ) : null}
@@ -549,7 +556,7 @@ export function ProjectOverview(props: {
     models: models.get(folder.root) ?? [],
   }));
 
-  const dismissed = useDismissedIssues((state) => state.dismissed);
+  const dismissIssues = useDismissIssues(props.environmentId);
 
   const { byFolder, issues, aside, checked, reading } = (() => {
     const sources = folders.map((folder) => ({
@@ -580,7 +587,7 @@ export function ProjectOverview(props: {
             STATUS_ORDER[worstStatus(a.results) ?? "none"] -
             STATUS_ORDER[worstStatus(b.results) ?? "none"],
         );
-      return { root: folder.root, parts, results, archived, gone };
+      return { ...folder, parts, results, archived, gone };
     });
     const found = byFolder
       .flatMap((folder) => {
@@ -595,9 +602,7 @@ export function ProjectOverview(props: {
               result,
               issue,
               part,
-              aside:
-                reason ??
-                (dismissed.includes(issueKey(folder.root, result, issue)) ? "dismissed" : null),
+              aside: reason ?? (isDismissed(folder.dismissals, result, issue) ? "dismissed" : null),
             }));
         };
         return [
@@ -698,6 +703,7 @@ export function ProjectOverview(props: {
       composerRef={props.composerRef}
       linkTo={props.linkTo}
       onShow={(entry) => props.onOpen(entry.root, entry.result.model)}
+      onDismiss={(entry) => void dismissIssues(entry.root, [entry], entry.aside !== "dismissed")}
       onShowChat={showChat}
     />
   );

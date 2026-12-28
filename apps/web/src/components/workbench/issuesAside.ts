@@ -1,6 +1,5 @@
 import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 
-import type { CheckIssue, CheckResult } from "./checkResults";
 import { SOLIDCRAFT_DESIGN } from "./partNames";
 import type { ProjectModel } from "./projectModels";
 
@@ -56,21 +55,3 @@ export function partGone(part: string, folders: ReadonlyArray<PartSources>): boo
     }) && !models.some((model) => model.name.toLowerCase() === stem)
   );
 }
-
-/**
- * An issue as its dismissal remembers it: this finding of this run. A later run of the check that
- * finds it again is news, and shows.
- */
-export const issueKey = (
-  root: string,
-  result: Pick<CheckResult, "path" | "written">,
-  issue: Pick<CheckIssue, "severity" | "summary" | "detail">,
-) =>
-  JSON.stringify([
-    root,
-    result.path,
-    result.written ?? null,
-    issue.severity,
-    issue.summary,
-    issue.detail,
-  ]);
