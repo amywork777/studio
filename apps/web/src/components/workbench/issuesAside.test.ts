@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isArchivedPath, partGone } from "./issuesAside";
+import { isArchivedPath, partGone, sameIssues } from "./issuesAside";
 import type { ProjectModel } from "./projectModels";
 
 const BRACKET = "7dde5cd8-809d-5212-afd0-2a5e48278472";
@@ -44,4 +44,31 @@ describe("partGone", () => {
   it("looks in every folder of the project", () => {
     expect(partGone("arm.step", [...read(["a.step"]), ...read(["parts/arm.step"])])).toBe(false);
   });
+});
+
+describe("sameIssues", () => {
+  const tee = {
+    root: "/work",
+    result: { part: "tee.step", check: "Strength", written: 100 },
+    issue: { severity: "error", summary: "It yields under the load" },
+    part: { path: "parts/tee.step" },
+    aside: null,
+  } as const;
+
+  it("lists what several results say of one part once, the newest run first", () => {
+    const rerun = { ...tee, result: { ...tee.result, written: 300 } };
+    const untimed = { ...tee, result: { part: "tee.step", check: "Strength" } };
+    const other = { ...tee, issue: { ...tee.issue, summary: "It bends too far" } };
+    expect(sameIssues([untimed, tee, other, rerun])).toEqual([[rerun, tee, untimed], [other]]);
+  });
+
+  it.each([
+    ["folder", { root: "/other" }],
+    ["part", { part: { path: "parts/elbow.step" } }],
+    ["check", { result: { ...tee.result, check: "Vibration" } }],
+    ["severity", { issue: { ...tee.issue, severity: "warning" as const } }],
+    ["reason to be hidden", { aside: "dismissed" as const }],
+  ])("keeps another %s apart", (_, change) =>
+    expect(sameIssues([tee, { ...tee, ...change }])).toHaveLength(2),
+  );
 });

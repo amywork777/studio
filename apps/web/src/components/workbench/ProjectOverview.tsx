@@ -34,7 +34,13 @@ import {
   worstStatus,
 } from "./checkResults";
 import { isDismissed } from "./dismissedIssues";
-import { ASIDE_LABELS, type AsideReason, isArchivedPath, partGone } from "./issuesAside";
+import {
+  ASIDE_LABELS,
+  type AsideReason,
+  isArchivedPath,
+  partGone,
+  sameIssues,
+} from "./issuesAside";
 import { KIND_ICONS } from "./kinds";
 import { humanName, partName } from "./partNames";
 import { leadPartOf } from "./leadPart";
@@ -344,15 +350,16 @@ function LeadPart(props: {
 
 /** What the checks found, errors first, each with the fix it suggests and a way to ask for one. */
 function OpenIssues(props: {
-  readonly issues: ReadonlyArray<Issue>;
+  /** Each issue once, with every result that found it, the newest first (`sameIssues`). */
+  readonly issues: ReadonlyArray<ReadonlyArray<Issue>>;
   /** The issues archived, dismissed or of a part since gone, listed only when asked for. */
-  readonly aside: ReadonlyArray<Issue>;
+  readonly aside: ReadonlyArray<ReadonlyArray<Issue>>;
   readonly checked: boolean;
   readonly composerRef: ComposerHandleRef | null;
   readonly linkTo: (root: string, path: string) => string;
   readonly onShow: (issue: Issue) => void;
-  /** Dismisses an open issue, or restores a dismissed one. */
-  readonly onDismiss: (issue: Issue) => void;
+  /** Dismisses an open issue, or restores a dismissed one, in every result that found it. */
+  readonly onDismiss: (issue: ReadonlyArray<Issue>) => void;
   /** Brings the chat into view, where an ask is written. */
   readonly onShowChat: () => void;
 }) {
@@ -403,16 +410,15 @@ function OpenIssues(props: {
       ) : null}
       {shown.length === 0 ? null : (
         <ul className="flex flex-col border-t border-border">
-          {shown.map((entry) => {
+          {shown.map((group) => {
+            const entry = group[0]!;
             const error = entry.issue.severity === "error";
-            const key = JSON.stringify([
-              entry.root,
-              entry.result.path,
-              entry.issue.summary,
-              entry.issue.detail,
-            ]);
+            const results = new Set(group.map(({ result }) => result.path)).size;
             return (
-              <li key={key} className="flex flex-col gap-2 border-b border-border p-3">
+              <li
+                key={`${entry.root}\n${entry.result.path}\n${entry.issue.severity}\n${entry.issue.summary}`}
+                className="flex flex-col gap-2 border-b border-border p-3"
+              >
                 <div className="flex min-w-0 items-start gap-2">
                   <Badge variant={error ? "error" : "warning"}>
                     {error ? (
@@ -429,6 +435,7 @@ function OpenIssues(props: {
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {issuePart(entry)} · {entry.result.check}
+                  {results > 1 ? ` · in ${results} results, newest shown` : null}
                 </p>
                 {entry.issue.detail === null ? null : (
                   <p className="line-clamp-2 text-xs text-muted-foreground">{entry.issue.detail}</p>
@@ -443,7 +450,7 @@ function OpenIssues(props: {
                     Show the result
                   </Button>
                   {entry.aside === null || entry.aside === "dismissed" ? (
-                    <Button size="sm" variant="ghost-muted" onClick={() => props.onDismiss(entry)}>
+                    <Button size="sm" variant="ghost-muted" onClick={() => props.onDismiss(group)}>
                       {entry.aside === null ? "Dismiss" : "Restore"}
                     </Button>
                   ) : null}
@@ -616,8 +623,8 @@ export function ProjectOverview(props: {
       );
     return {
       byFolder,
-      issues: found.filter((entry) => entry.aside === null),
-      aside: found.filter((entry) => entry.aside !== null),
+      issues: sameIssues(found.filter((entry) => entry.aside === null)),
+      aside: sameIssues(found.filter((entry) => entry.aside !== null)),
       checked: folders.some((folder) => folder.results.length > 0),
       reading: folders.some((folder) => folder.paths === null),
     };
@@ -703,7 +710,9 @@ export function ProjectOverview(props: {
       composerRef={props.composerRef}
       linkTo={props.linkTo}
       onShow={(entry) => props.onOpen(entry.root, entry.result.model)}
-      onDismiss={(entry) => void dismissIssues(entry.root, [entry], entry.aside !== "dismissed")}
+      onDismiss={(group) =>
+        void dismissIssues(group[0]!.root, group, group[0]!.aside !== "dismissed")
+      }
       onShowChat={showChat}
     />
   );

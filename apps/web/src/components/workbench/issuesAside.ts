@@ -1,5 +1,6 @@
 import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 
+import type { CheckIssue, CheckResult } from "./checkResults";
 import { SOLIDCRAFT_DESIGN } from "./partNames";
 import type { ProjectModel } from "./projectModels";
 
@@ -53,5 +54,36 @@ export function partGone(part: string, folders: ReadonlyArray<PartSources>): boo
       // A STEP is exported from the script or design of its name, and may not be kept.
       return file === name || (makesPart(path) && stemOf(file) === stem);
     }) && !models.some((model) => model.name.toLowerCase() === stem)
+  );
+}
+
+/** A finding of one result, as the open issues list it. */
+interface Found {
+  readonly root: string;
+  readonly result: Pick<CheckResult, "part" | "check" | "written">;
+  readonly issue: Pick<CheckIssue, "severity" | "summary">;
+  readonly part: { readonly path: string } | null;
+  readonly aside: AsideReason | null;
+}
+
+/**
+ * The findings with those that say the same of one part together (a load solved three times into
+ * three results), the newest run first in each, in the order each was first met.
+ */
+export function sameIssues<T extends Found>(found: ReadonlyArray<T>): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const entry of found) {
+    const key = JSON.stringify([
+      entry.root,
+      entry.part?.path ?? entry.result.part.toLowerCase(),
+      entry.result.check,
+      entry.issue.severity,
+      entry.issue.summary,
+      entry.aside,
+    ]);
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  return [...groups.values()].map((group) =>
+    group.toSorted((a, b) => (b.result.written ?? 0) - (a.result.written ?? 0)),
   );
 }
