@@ -37,6 +37,19 @@ describe("the checks of the file on screen", () => {
     expect(of).toBeNull();
   });
 
+  it("leaves out an archived result, which still leads back to its part", () => {
+    const archived = {
+      ...study,
+      path: "FEA/archive/bracket.json",
+      model: "FEA/archive/bracket.glb",
+    };
+    const put = [{ ...folders[0]!, results: [archived] }];
+    expect(shownChecks(put, "/work/bracket/parts/bracket.step").results).toEqual([]);
+    expect(shownChecks(put, "/work/bracket/FEA/archive/bracket.glb").of).toBe(
+      "/work/bracket/parts/bracket.step",
+    );
+  });
+
   it("leads from a check's result back to the part it checked", () => {
     const { results, of } = shownChecks(folders, "/work/bracket/FEA/bracket.bracket-load.glb");
     expect(results).toEqual([]);
