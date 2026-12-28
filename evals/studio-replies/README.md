@@ -110,3 +110,13 @@ Passes per case, before → after `studio-install-freecad` returns within 60 s a
 | material-fact                | control |        | 2/2   |
 
 Before, Haiku asked only the controller, or no question at all, after the plan; one reply had no `Planned with:` line and none asked about the tools. After, every reply wrote the line, then the four questions with the planned answers marked. The 0.1.19 replies asked through Studio's question tool, which `claude -p` cannot answer, so these cases grade the questions as text. Neither the git words ("The setup file is committed in its own folder") nor the claim about the screen ("The viewer didn't open automatically") came back in these turns on the old text, so those two cases guard the new lines rather than reproduce them. `cam-controller-recommended`'s miss is a turn whose every `cad` call waited on approval, so it never planned.
+
+Passes per case, before → after Studio's project instructions say that open issues are the Overview's list, from the checks' results, and how to dismiss one (`packages/shared/src/studioProjects.ts`), 2026-12-28, Haiku 5.5.
+
+| Case                       | Kind    | Before | After |
+| -------------------------- | ------- | ------ | ----- |
+| open-issues-are-the-checks | bad     | 1/4    | 6/6   |
+| open-issues-dismiss        | bad     | 0/4    | 5/6   |
+| github-issues-are-github   | control | 4/4    | 6/6   |
+
+Before, Haiku took open issues for the README's open questions and said there were none, or wrote the dismissal into the README as a decision. It did not turn to GitHub in these turns, whose project folder has no repository of its own. The miss after is a "Do you want me to…?" offer. A first wording named the entry's time `until`: Haiku took it for an expiry and offered to set a later one, so it is `dismissedAt`.
