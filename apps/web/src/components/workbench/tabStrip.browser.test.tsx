@@ -191,8 +191,53 @@ describe("Studio's tab strip", () => {
     expect(more === null || more.offsetWidth === 0).toBe(true);
     const name = front.querySelector<HTMLElement>("[data-tab-title]")!;
     expect(name.getBoundingClientRect().width).toBeGreaterThan(40);
+    // Its close shows with the pointer elsewhere, inside the tab.
+    const close = front.querySelector<HTMLElement>("[data-tab-close]")!;
+    await userEvent.hover(screen.container.querySelector("[data-right-panel-body]")!);
+    expect(getComputedStyle(close).visibility).toBe("visible");
+    expect(getComputedStyle(close).opacity).toBe("1");
+    expect(close.getBoundingClientRect().right).toBeLessThanOrEqual(
+      front.getBoundingClientRect().right,
+    );
     style.remove();
   });
+
+  it("keeps the close of the tab in front in sight as the strip overflows and narrows", async () => {
+    const { style } = setup(1100);
+    await page.viewport(1200, 700);
+    const surfaces = [...TABS, ...["foot.py", "hinge.py", "knob.py", "shade.py"].map(file)];
+    const view = (width: number) => (
+      <div style={{ width, height: 500, display: "flex" }}>
+        <RightPanelTabs
+          {...props(vi.fn())}
+          maximized
+          surfaces={surfaces}
+          activeSurfaceId={surfaces.at(-1)!.id}
+        />
+      </div>
+    );
+    setStudioInterface("engineering");
+    await using screen = await render(view(1100));
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-right-panel-tab-list] [data-slot='scroll-area-viewport']",
+    )!;
+    // The strip hears of its overflow by its content's size.
+    expect((viewport.firstElementChild as HTMLElement).offsetWidth).toBeGreaterThan(
+      viewport.clientWidth,
+    );
+    const inSight = () =>
+      vi.waitFor(() => {
+        const close = viewport.querySelector('[data-active-tab="true"] [data-tab-close]')!;
+        expect(close.getBoundingClientRect().right).toBeLessThanOrEqual(
+          viewport.getBoundingClientRect().right,
+        );
+      });
+    await inSight();
+    await screen.rerender(view(1040));
+    await inSight();
+    style.remove();
+  });
+
   it("closes a narrow quiet tab and an overflow entry without activating either, and lists every tab", async () => {
     const onActivate = vi.fn();
     const onClose = vi.fn();

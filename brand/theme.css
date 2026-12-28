@@ -407,6 +407,8 @@ html[data-studio-focus="hardware"]
   > [data-slot="scroll-area-viewport"]
   > div {
   width: 100%;
+  /* Grows once the tabs overflow: its size is what tells the list to scroll to the tab in front. */
+  min-width: min-content;
   /* Room for the first tab's flare. */
   padding-inline-start: 0.5rem;
 }
