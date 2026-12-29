@@ -44,6 +44,7 @@ import {
   stagedPluginViewHtml,
   stagedPluginViewOrigin,
 } from "./pluginViewHost";
+import { useEditorMode } from "../workbench/editorMode";
 import { setSimpleView, useSimpleView, viewerEditLayout } from "../workbench/simpleView";
 import { sendsWithoutAsking } from "./sendWithoutAsking";
 import {
@@ -268,6 +269,8 @@ export function PluginViewFrame(props: {
 
   // Studio: the CAD views take Simple view's layout, or the full workspace's (`workbench/simpleView.ts`).
   const editLayout = viewerEditLayout(useSimpleView());
+  // Studio: how much room their tools take (`workbench/editorMode.ts`).
+  const editorMode = useEditorMode();
   // Studio: where a reference opens this part's view (`workbench/references/viewerFocus.ts`), and
   // its script, where no feature of the part holds the cited line.
   const focus = useViewerFocus(props.focusPlace);
@@ -288,6 +291,7 @@ export function PluginViewFrame(props: {
     props,
     request,
     editLayout,
+    editorMode,
     focus,
     select,
     working,
@@ -339,6 +343,7 @@ export function PluginViewFrame(props: {
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
         "openai/modelContext": modelContext.current,
         "studio/editLayout": current.editLayout,
+        "studio/editorMode": current.editorMode,
         "studio/focus": current.focus,
         "studio/select": current.select,
         "studio/working": current.working,
@@ -553,7 +558,7 @@ export function PluginViewFrame(props: {
   useEffect(() => {
     hostRef.current?.updateHostContext();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Context changes trigger a resend.
-  }, [theme, size, editLayout, focus, select, working, viewerControls]);
+  }, [theme, size, editLayout, editorMode, focus, select, working, viewerControls]);
 
   const reload = () => {
     setClosed(false);
