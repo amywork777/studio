@@ -38,6 +38,8 @@
         // Studio: build-studio-app.sh runs its app check by path; T3's release workflows, which
         // Studio leaves out, run the other two.
         "studio-app-open-check.mjs",
+        // Studio: run by hand beside studio-edit-latency.py, which writes its cases.
+        "studio-sketch-solver-latency.mjs",
         "resolve-nightly-release.ts",
         "smoke-cli-archive.ts",
       ],
