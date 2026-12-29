@@ -868,6 +868,17 @@ as they were.
   routes, and `commands.py`, which matches a selection to the part by its geometry and writes a
   command's line); the frame is `text-to-cad/packages/ui/src/renderers/xbf/edit/`. The CAD skill's
   `references/edit-mode.md` tells the agent how to write parts that edit well.
+- **The editor's workspaces and size.** The toolbar's left end is the workspace: Design, Assemble,
+  Drawing or Render (`xbf/edit/workspaces.js`). Design and Drawing are two sets of tabs over the same
+  part. Assemble on a part opens an assembly that places it, and an assembly is always in it. Render
+  is the viewer's own Preview. One that can not be turned to is dimmed and says why. The size,
+  Auto, Narrow or Full, is on Studio's bar (`workbench/EditorModeControl.tsx`), one choice for the
+  person kept on this device (`studio:editor-mode`). Narrow folds the toolbar to one row of common
+  commands, Full hides the chat until something needs it, and Auto is narrow while the model's view
+  is under 900 px. The viewer takes it from its host context (`studio/editorMode`,
+  `kit/shell/editorMode.js`), and the design tree is open until the person closes it, remembered for
+  each layout. Turning to Full hides the chat with CSS and never moves the viewer's frame in the
+  page, which would load the model again.
 - **Hide CAD tools.** One view: a part opens with its CAD tools (the full workspace, edit mode),
   where the pick bar's Quick Edit opens Quick Edit. Hide CAD tools on Studio's bar (Show CAD tools
   once hidden; `workbench/CadToolsButton.tsx`) puts them away: the viewer's ai layout, text-to-cad's

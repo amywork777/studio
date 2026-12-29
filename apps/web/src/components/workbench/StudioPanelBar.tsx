@@ -6,6 +6,8 @@ import { selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelS
 import { ImportDialogHost } from "./ImportDialog";
 import { FindButton } from "./FindButton";
 import { CadToolsButton } from "./CadToolsButton";
+import { EditorModeControl } from "./EditorModeControl";
+import { useEditorWindow } from "./editorMode";
 import { useOpenWorkspaceStore } from "./openWorkspace";
 import { usePanelTabShortcuts } from "./panelTabShortcuts";
 import { handToChat } from "./handToChat";
@@ -95,8 +97,8 @@ export function usePartForJobs(
 }
 
 /**
- * The workspace panel's toolbar, at the right end of its tab row: Hide or Show CAD tools where the
- * viewer in front has them (`CadToolsButton`, the one way between them), then Find (⌘K). New and
+ * The workspace panel's toolbar, at the right end of its tab row: the CAD tools' size (`EditorModeControl`) and
+ * Hide or Show CAD tools where the viewer in front has them (`CadToolsButton`, the one way between them), then Find (⌘K). New and
  * Import are the + after the tabs (`NewTabButton`); New's dialog and Import's stay here. ⌘K's and the Toolbox's jobs are
  * for the same part (`usePartForJobs`).
  */
@@ -121,6 +123,7 @@ export function StudioPanelBar(props: {
   const toggle = useViewerEditState((store) =>
     simpleViewToggle(frontView === null ? undefined : store.byView[frontView]),
   );
+  useEditorWindow(frontView !== null, !simpleView);
   // ⌘K's part, the Toolbox's too.
   const { part: subject, process } = usePartForJobs(threadRef, folder, props.mutationId);
   const addPart = useAddPart(threadRef, folder);
@@ -155,6 +158,8 @@ export function StudioPanelBar(props: {
     <div className="flex items-center gap-2" data-studio-toolbar="">
       <StudioTour chatBusy={props.chatBusy} />
       {/* Hide CAD tools, then Find; New and Import are the + after the tabs. */}
+      {/* By the view in front and not by its part: Full's way back stays while a part opens. */}
+      {frontView === null || simpleView ? null : <EditorModeControl />}
       {toggle === "hidden" ? null : (
         <>
           <CadToolsButton

@@ -389,6 +389,25 @@ html.dark[data-studio-focus="hardware"] [data-chat-header],
 html.dark[data-studio-focus="hardware"] [data-right-panel-tabbar] {
   --studio-tab-strip: color-mix(in oklab, var(--background), black 48%);
 }
+/*
+ * The CAD editor across the window (`workbench/editorMode.ts`, Full): the chat column steps out of
+ * sight and the panel takes its room, its tab row starting past the window's own buttons. Styles
+ * alone, so the model's view is never mounted again.
+ */
+html[data-studio-editor="full"] [data-chat-column] {
+  display: none;
+}
+html[data-studio-editor="full"] [data-preview-panel-mode="inline"] {
+  flex: 1 1 auto;
+  width: 100% !important;
+  max-width: none;
+}
+html[data-studio-editor="full"] [data-preview-panel-mode="inline"] > div > div {
+  width: 100% !important;
+}
+html[data-studio-editor="full"] [data-right-panel-tabbar] {
+  padding-left: var(--workspace-titlebar-content-left);
+}
 /* The tab list fills the strip's height, so its tabs can stand on its bottom edge. */
 html[data-studio-focus="hardware"] [data-right-panel-tab-list] {
   align-self: stretch;
