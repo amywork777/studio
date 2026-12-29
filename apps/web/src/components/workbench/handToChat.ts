@@ -1,5 +1,6 @@
 import type { ComposerHandleRef } from "~/composerHandleContext";
 import { toastManager } from "../ui/toast";
+import { showChatBesideEditor } from "./editorMode";
 
 /**
  * Whether a job handed to the chat sends at once: it does into an empty composer; into a draft the
@@ -18,6 +19,7 @@ export function sendsAtOnce(draft: string): boolean {
 export function handToChat(composerRef: ComposerHandleRef, prompt: string): void {
   const composer = composerRef.current;
   if (composer === null) return;
+  showChatBesideEditor();
   const send = sendsAtOnce(composer.readSnapshot().value);
   if (!composer.insertTextAtEnd(prompt, { ensureLeadingBoundary: true })) {
     toastManager.add({

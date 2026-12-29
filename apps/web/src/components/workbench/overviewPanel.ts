@@ -8,6 +8,7 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "~/rightPanelStore";
+import { setChatAsks } from "./editorMode";
 import { setSimpleView } from "./simpleView";
 
 /**
@@ -125,5 +126,7 @@ export function useShowWaitingChat(
   useEffect(() => {
     if (environmentId === null || threadId === null || requestId === null) return;
     showChat(scopeThreadRef(environmentId, threadId));
+    setChatAsks(true);
+    return () => setChatAsks(false);
   }, [environmentId, threadId, requestId]);
 }
