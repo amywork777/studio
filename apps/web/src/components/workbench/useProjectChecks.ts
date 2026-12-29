@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId, STUDIO_DISMISSED_ISSUES_FILE } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -14,6 +14,7 @@ import {
   isNamedStudyPath,
   parseCheckResult,
 } from "./checkResults";
+import { type Dismissal, readDismissals } from "./dismissedIssues";
 
 /** One of the project's folders: its files and the check results among them. */
 export interface FolderChecks {
@@ -21,6 +22,8 @@ export interface FolderChecks {
   /** The folder's files, relative to it; null while it is being read. */
   readonly paths: ReadonlyArray<string> | null;
   readonly results: ReadonlyArray<CheckResult>;
+  /** The findings dismissed among them. */
+  readonly dismissals: ReadonlyArray<Dismissal>;
 }
 
 interface Target {
@@ -33,6 +36,12 @@ const listing = (environmentId: EnvironmentId, root: string) =>
 
 const reading = (environmentId: EnvironmentId, root: string, relativePath: string) =>
   projectEnvironment.readFile({ environmentId, input: { cwd: root, relativePath } });
+
+/** Reads a folder's dismissals again; the listing too, for a file that was just made. */
+export function refreshDismissals(environmentId: EnvironmentId, root: string) {
+  appAtomRegistry.refresh(listing(environmentId, root));
+  appAtomRegistry.refresh(reading(environmentId, root, STUDIO_DISMISSED_ISSUES_FILE));
+}
 
 /**
  * Each folder as last read, by environment and folder, for the session: past a listing's idle time
@@ -51,7 +60,9 @@ const checksFamily = Atom.family((key: string) =>
         AsyncResult.value(get(listing(environmentId, root))),
       )?.entries;
       const held = `${environmentId}\n${root}`;
-      if (entries === undefined) return lastRead.get(held) ?? { root, paths: null, results: [] };
+      if (entries === undefined) {
+        return lastRead.get(held) ?? { root, paths: null, results: [], dismissals: [] };
+      }
       const paths = entries
         .filter((entry) => entry.kind === "file" && entry.ignored !== true)
         .map((entry) => entry.path);
@@ -66,7 +77,14 @@ const checksFamily = Atom.family((key: string) =>
               : parseCheckResult(path, file.contents, file.modifiedAt);
           return result === null ? [] : [result];
         });
-      const folder = { root, paths, results };
+      const dismissed = present.has(STUDIO_DISMISSED_ISSUES_FILE)
+        ? Option.getOrNull(
+            AsyncResult.value(get(reading(environmentId, root, STUDIO_DISMISSED_ISSUES_FILE))),
+          )
+        : null;
+      const dismissals =
+        dismissed === null ? [] : readDismissals(dismissed.contents, dismissed.modifiedAt);
+      const folder = { root, paths, results, dismissals };
       lastRead.set(held, folder);
       return folder;
     });
@@ -91,7 +109,7 @@ export function useProjectChecks(input: {
   const folders = useAtomValue(checksFamily(key));
   const refresh = useStableCallback(() => {
     const { environmentId, folders: roots } = JSON.parse(key) as Target;
-    for (const root of roots) appAtomRegistry.refresh(listing(environmentId, root));
+    for (const root of roots) refreshDismissals(environmentId, root);
     for (const folder of appAtomRegistry.get(checksFamily(key))) {
       for (const result of folder.results) {
         appAtomRegistry.refresh(reading(environmentId, folder.root, result.path));

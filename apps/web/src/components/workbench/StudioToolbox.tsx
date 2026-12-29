@@ -38,6 +38,13 @@ import { ToolboxPopup } from "./ToolboxPopup";
 import { useProjectKinds } from "./useLeadPart";
 import { useToolboxJobs } from "./useToolboxJobs";
 
+/** Why Run works on the part it names (`usePartForJobs`). */
+const RUNS_ON_WHY = {
+  front: "open now",
+  last: "last viewed",
+  lead: "the project's main part",
+} as const;
+
 /**
  * Every job the skills can do, for the part in front (`usePartForJobs`): a tab each for Design,
  * Check, Make and Document, its starred jobs first, and a search over all. A job that does not fit is dimmed and
@@ -51,7 +58,7 @@ export function StudioToolbox(props: {
   readonly mutationId: string | null;
 }) {
   const { threadRef, composerRef } = props;
-  const { part, process } = usePartForJobs(threadRef, props.folder, props.mutationId);
+  const { part, process, from } = usePartForJobs(threadRef, props.folder, props.mutationId);
   const jobs = useToolboxJobs(threadRef.environmentId, process);
   const projectKinds = useProjectKinds(threadRef.environmentId, props.folder, props.mutationId);
   const startFor = (action: HardwareAction) =>
@@ -95,6 +102,7 @@ export function StudioToolbox(props: {
     setOpen(false);
     handToChat(composerRef, withToolLine(action.label, action.prompt(partLink(part))));
   };
+  const runsOn = part === null ? null : (part.name ?? `this ${lowerName(part.kind)}`);
   const tiles: TileProps = {
     disabled: composerRef === null,
     worksOn,
@@ -102,7 +110,7 @@ export function StudioToolbox(props: {
     onRun: run,
     onStart: start,
     pinnable: true,
-    partName: part === null ? null : (part.name ?? `this ${lowerName(part.kind)}`),
+    partName: runsOn,
     environmentId: threadRef.environmentId,
   };
 
@@ -139,6 +147,13 @@ export function StudioToolbox(props: {
               />
             </InputGroup>
           </div>
+          {runsOn === null || from === null || composerRef === null ? null : (
+            <p className="flex min-w-0 gap-1 px-3 pb-2 text-xs text-muted-foreground">
+              <span className="shrink-0">Run works on</span>
+              <span className="min-w-0 truncate font-medium text-foreground">{runsOn}</span>
+              <span className="shrink-0">· {RUNS_ON_WHY[from]}</span>
+            </p>
+          )}
           <div className="px-2">
             <ToggleGroup
               aria-label="Toolbox group"

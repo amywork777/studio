@@ -37,6 +37,23 @@ describe("shown models", () => {
     expect(shownView(ref)).toMatchObject({ path: "/work/plate.step", revision: "4" });
   });
 
+  it("ignores alternating background polls, including Windows paths, until that tab is selected", () => {
+    const foreground = { ...sync("C:\\Projects\\display.step", "1"), front: true };
+    const background = { ...sync("C:\\Projects\\other.step", "2"), front: false };
+    noteViewCall(foreground);
+    const selected = shownView(ref);
+    for (let poll = 0; poll < 4; poll++) {
+      noteViewCall(background);
+      expect(shownView(ref)).toBe(selected);
+      noteViewCall(foreground);
+      expect(shownView(ref)).toBe(selected);
+    }
+    noteViewCall({ ...background, front: true });
+    expect(shownView(ref)?.path).toBe(background.arguments.model);
+    noteViewCall({ ...foreground, front: false });
+    expect(shownView(ref)?.path).toBe(background.arguments.model);
+  });
+
   it("keeps the last model when the view goes home or a call is not a sync", () => {
     noteViewCall(sync("/work/bracket.step", "2"));
     noteViewCall({ ...sync("/work/bracket.step", "2"), arguments: { view: "v", model: null } });

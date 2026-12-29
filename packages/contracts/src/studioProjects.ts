@@ -169,6 +169,9 @@ export type StudioSyncRestoreInput = typeof StudioSyncRestoreInput.Type;
 /** Where a backup keeps the project's brief, with forward slashes: Back up writes it, Restore reads it. */
 export const STUDIO_BACKUP_BRIEF_FILE = ".studio/brief.json";
 
+/** The open issues dismissed in a project's folder, by the person in Studio or by the agent when asked. */
+export const STUDIO_DISMISSED_ISSUES_FILE = ".studio/dismissed-issues.json";
+
 export const StudioSyncRestoreResult = Schema.Struct({
   folder: TrimmedNonEmptyString,
   /** The brief the backup kept; null for a backup made before briefs came along. */

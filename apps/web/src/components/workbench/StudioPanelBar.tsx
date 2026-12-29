@@ -63,6 +63,9 @@ function usePartInFront(
   return { part, process, shown };
 }
 
+/** How a job's part was chosen: on screen, the last one on screen, or the project's lead part. */
+type JobPartFrom = "front" | "last" | "lead";
+
 /**
  * The part a job is for, the Toolbox's and ⌘K's: the part in front (`usePartInFront`), else the
  * part last on screen, else the project's lead part, so over a report, a drawing or the Overview
@@ -75,6 +78,8 @@ export function usePartForJobs(
 ): {
   readonly part: { readonly path: string; readonly kind: string; readonly name?: string } | null;
   readonly process: string | undefined;
+  /** Which of those `part` is; null with no part. */
+  readonly from: JobPartFrom | null;
 } {
   const { part: front, process, shown } = usePartInFront(threadRef, folder);
   const lead = useLeadPart(threadRef.environmentId, folder, mutationId);
@@ -85,7 +90,8 @@ export function usePartForJobs(
       : lead === null
         ? null
         : { path: lead.file.path, kind: lead.file.kind, name: lead.file.title });
-  return { part, process };
+  const from = front !== null ? "front" : shown !== null ? "last" : lead !== null ? "lead" : null;
+  return { part, process, from };
 }
 
 /**

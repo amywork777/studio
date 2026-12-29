@@ -25,6 +25,7 @@ const folders: ReadonlyArray<FolderChecks> = [
       "FEA/bracket.bracket-load.json",
     ],
     results: [study],
+    dismissals: [],
   },
 ];
 
@@ -35,6 +36,19 @@ describe("the checks of the file on screen", () => {
       ["Strength", "warnings"],
     ]);
     expect(of).toBeNull();
+  });
+
+  it("leaves out an archived result, which still leads back to its part", () => {
+    const archived = {
+      ...study,
+      path: "FEA/archive/bracket.json",
+      model: "FEA/archive/bracket.glb",
+    };
+    const put = [{ ...folders[0]!, results: [archived] }];
+    expect(shownChecks(put, "/work/bracket/parts/bracket.step").results).toEqual([]);
+    expect(shownChecks(put, "/work/bracket/FEA/archive/bracket.glb").of).toBe(
+      "/work/bracket/parts/bracket.step",
+    );
   });
 
   it("leads from a check's result back to the part it checked", () => {
@@ -64,6 +78,7 @@ describe("the checks of the file on screen", () => {
         root: "/work/plate",
         paths: ["parts/plate.py", "FEA/plate.fea.glb", "FEA/plate.fea.json"],
         results: [byId, study],
+        dismissals: [],
       },
     ];
 

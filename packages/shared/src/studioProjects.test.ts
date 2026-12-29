@@ -47,6 +47,7 @@ describe("studio projects", () => {
     expect(context).toContain("## Show your work");
     expect(context).toContain("## References");
     expect(context).toContain("`brief/references/`");
+    expect(context).toContain("`.studio/dismissed-issues.json`");
     // What Studio could not copy in goes with the message, and the agent files it unasked.
     expect(context).toContain(
       "attached to a message itself, not linked there (Studio could not copy it in): copy it into `brief/references/`",
