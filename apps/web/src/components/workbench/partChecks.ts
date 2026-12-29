@@ -1,6 +1,7 @@
 import { isDocumentId } from "@t3tools/client-runtime/state/pluginFollow";
 
 import { type CheckResult, resultsFor } from "./checkResults";
+import { isArchivedPath } from "./issuesAside";
 import { classifyProjectFile } from "./projectFiles";
 import type { FolderChecks } from "./useProjectChecks";
 
@@ -21,9 +22,10 @@ export function shownChecks(
   folders: ReadonlyArray<FolderChecks>,
   shown: string,
 ): { readonly results: ReadonlyArray<ShownCheck>; readonly of: string | null } {
-  const all = folders.flatMap((folder) =>
+  const every = folders.flatMap((folder) =>
     folder.results.map((result) => ({ root: folder.root, result })),
   );
+  const all = every.filter(({ result }) => !isArchivedPath(result.path));
   // A model's results name its document by its id.
   if (isDocumentId(shown)) {
     return { results: all.filter(({ result }) => result.part === shown), of: null };
@@ -37,7 +39,7 @@ export function shownChecks(
     file !== null && file.group === "CAD"
       ? all.filter(({ result }) => resultsFor(file, [result]).length > 0)
       : [];
-  const study = all.find(({ root, result }) => `${normal(root)}/${result.model}` === target);
+  const study = every.find(({ root, result }) => `${normal(root)}/${result.model}` === target);
   if (study === undefined) return { results, of: null };
   if (isDocumentId(study.result.part)) return { results, of: study.result.part };
   const part = study.result.part.toLowerCase();

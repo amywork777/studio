@@ -8,6 +8,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { Badge } from "../ui/badge";
 import { fileTint, KIND_ICONS } from "./kinds";
 import { projectActivity } from "./recentProjects";
+import { isArchivedPath } from "./issuesAside";
 import { tileCheckBadge } from "./projectStatus";
 import { StarButton } from "./StarButton";
 import { useProjectChecks } from "./useProjectChecks";
@@ -39,7 +40,9 @@ export function ProjectTile(props: {
   const picture = useProjectCover(environmentId, project);
   // The worst check the project's runs wrote, if any needs a look: "Passes with warnings: Printing".
   const checks = useProjectChecks({ environmentId, folders: project.folders, mutationId: null });
-  const badge = tileCheckBadge(checks.flatMap((folder) => folder.results));
+  const badge = tileCheckBadge(
+    checks.flatMap((folder) => folder.results.filter((result) => !isArchivedPath(result.path))),
+  );
   // A project of documents is pictured by its first one, as a page of words.
   const page = useProjectPage(environmentId, project);
   // The minute as the page knows it (UTC), so the tile re-reads as time passes.

@@ -93,7 +93,13 @@ export function TabOverflowMenu(props: {
     };
     measure();
     viewport.addEventListener("scroll", measure, { passive: true });
-    const stopResize = observeResize(viewport, measure);
+    // A button that joins the toolbar narrows the strip, over the close of the tab in front.
+    const stopResize = observeResize(viewport, () => {
+      viewport
+        .querySelector("[data-active-tab='true']")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      measure();
+    });
     return () => {
       viewport.removeEventListener("scroll", measure);
       stopResize();

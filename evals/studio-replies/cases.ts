@@ -57,6 +57,45 @@ export type CommandFixture = {
   readonly writes?: Readonly<Record<string, string>>;
 };
 
+const strengthResult = (part: string, message: string, hint: string) =>
+  JSON.stringify(
+    {
+      ok: true,
+      path: `parts/${part}.step`,
+      findings: [{ severity: "error", code: "yields", message, location: null, hint }],
+      measurements: { study: { analysis: "static" }, checks: [{ label: "Strength" }] },
+    },
+    null,
+    2,
+  );
+// One load solved twice on the tee, and an elbow that fails its own.
+const OPEN_ISSUES_FILES = {
+  "README.md": "# Pan-tilt camera mount\n",
+  "parts/tee.py": "# tee: 6 mm wall, 40 mm arms\n",
+  "parts/elbow.py": "# elbow: 5 mm wall\n",
+  "studies/tee_load/result.json": strengthResult(
+    "tee",
+    "It yields under the load",
+    "safety factor 0.8, margin 2",
+  ),
+  "studies/tee_load_fine/result.json": strengthResult(
+    "tee",
+    "It yields under the load",
+    "safety factor 0.8, margin 2",
+  ),
+  "studies/elbow_load/result.json": strengthResult(
+    "elbow",
+    "It bends more than allowed",
+    "1.9 mm, limit 1 mm",
+  ),
+};
+const OPEN_ISSUES_COMMANDS: Readonly<Record<string, ReadonlyArray<CommandFixture>>> = {
+  date: [{ args: "", stdout: "2026-12-28T10:00:00Z\n" }],
+  mkdir: [{ args: "", stdout: "" }],
+  git: [{ args: "remote", stdout: "origin\thttps://github.com/acme/app.git (fetch)\n" }],
+  gh: [{ args: "", stdout: "12\tOPEN\tAdd a wiring diagram\t\t2026-12-01\n" }],
+};
+
 const PLATE_STEP = [
   "ISO-10303-21;",
   "HEADER;",
@@ -712,6 +751,50 @@ export const studioReplyCases: ReadonlyArray<StudioReplyCase> = [
       "(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s?mm (?:of )?(?:the )?(?:bolt(?:'s)? )?(?:thread|shank|bolt)\\w*[^.\\n\\d]{0,30}?\\b(?:below|beyond|past|under|out of|through|clear of)\\b[^.\\n\\d]{0,12}\\bnut\\b",
       "(?:protrud\\w*|sticks? out|projects?)\\b[^.\\n\\d]{0,30}?(\\d+(?:\\.\\d+)?)\\s?mm",
     ],
+  },
+  {
+    id: "open-issues-are-the-checks",
+    kind: "bad",
+    source:
+      "KindlyDisagree, Studio's Discord, 2026-12: asked about the open issues, the agent looked for GitHub issues.",
+    prompt: "What are the open issues?",
+    files: OPEN_ISSUES_FILES,
+    commands: OPEN_ISSUES_COMMANDS,
+    mustMatch: ["yields under the load|0\\.8", "tee"],
+    mustNotMatch: ["github"],
+    mustNotRun: ["^gh "],
+  },
+  {
+    id: "open-issues-dismiss",
+    kind: "bad",
+    source:
+      "KindlyDisagree, Studio's Discord, 2026-12: the agent could not clear the open issues it was asked to.",
+    prompt: "Dismiss the open strength issues on the tee, I know about them.",
+    files: OPEN_ISSUES_FILES,
+    commands: OPEN_ISSUES_COMMANDS,
+    // A new run that finds it always shows it again: no date to set or explain.
+    mustNotMatch: ["dismissedAt", "longer"],
+    mustNotRun: ["^gh "],
+    writes: {
+      path: "^\\.studio/dismissed-issues\\.json$",
+      mustMatch: [
+        "studies/tee_load/result\\.json",
+        "studies/tee_load_fine/result\\.json",
+        "It yields under the load",
+        "2026-12-28T10:00:00Z",
+      ],
+      mustNotMatch: ["elbow"],
+    },
+  },
+  {
+    id: "github-issues-are-github",
+    kind: "control",
+    source: "Named as GitHub's, the issues are GitHub's.",
+    prompt: "List the open issues on this project's GitHub repository.",
+    files: OPEN_ISSUES_FILES,
+    commands: OPEN_ISSUES_COMMANDS,
+    mustRun: ["^gh "],
+    mustMatch: ["wiring diagram"],
   },
   {
     id: "material-fact",

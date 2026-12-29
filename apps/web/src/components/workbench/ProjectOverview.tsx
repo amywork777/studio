@@ -33,6 +33,14 @@ import {
   resultsFor,
   worstStatus,
 } from "./checkResults";
+import { isDismissed } from "./dismissedIssues";
+import {
+  ASIDE_LABELS,
+  type AsideReason,
+  isArchivedPath,
+  partGone,
+  sameIssues,
+} from "./issuesAside";
 import { KIND_ICONS } from "./kinds";
 import { humanName, partName } from "./partNames";
 import { leadPartOf } from "./leadPart";
@@ -80,7 +88,8 @@ import { useEnvironmentQuery } from "~/state/query";
 import { deliverablesPlan, exportCounts } from "./deliverables";
 import { ProjectExportMenu } from "./ProjectExportMenu";
 import { useDeliverables } from "./useDeliverables";
-import { useProjectModels } from "./useFolderModels";
+import { useDismissIssues } from "./useDismissIssues";
+import { folderModelsKnown, useProjectModels } from "./useFolderModels";
 import { projectChats } from "./workspaceTitle";
 import { waitingChats } from "./allChats";
 import { OpenQuestions } from "./OpenQuestions";
@@ -112,6 +121,8 @@ interface Issue {
   readonly issue: CheckIssue;
   /** The part it was found on, where the folder holds it. */
   readonly part: ProjectFile | null;
+  /** Why it is not among the open issues; null while it is one. */
+  readonly aside: AsideReason | null;
 }
 
 /** How an issue names its part: the part's own name, else the name its result gives. */
@@ -339,16 +350,23 @@ function LeadPart(props: {
 
 /** What the checks found, errors first, each with the fix it suggests and a way to ask for one. */
 function OpenIssues(props: {
-  readonly issues: ReadonlyArray<Issue>;
+  /** Each issue once, with every result that found it, the newest first (`sameIssues`). */
+  readonly issues: ReadonlyArray<ReadonlyArray<Issue>>;
+  /** The issues archived, dismissed or of a part since gone, listed only when asked for. */
+  readonly aside: ReadonlyArray<ReadonlyArray<Issue>>;
   readonly checked: boolean;
   readonly composerRef: ComposerHandleRef | null;
   readonly linkTo: (root: string, path: string) => string;
   readonly onShow: (issue: Issue) => void;
+  /** Dismisses an open issue, or restores a dismissed one, in every result that found it. */
+  readonly onDismiss: (issue: ReadonlyArray<Issue>) => void;
   /** Brings the chat into view, where an ask is written. */
   readonly onShowChat: () => void;
 }) {
   const [all, setAll] = useState(false);
-  const shown = all ? props.issues : props.issues.slice(0, FIRST_ISSUES);
+  const [withAside, setWithAside] = useState(false);
+  const listed = withAside ? [...props.issues, ...props.aside] : props.issues;
+  const shown = all ? listed : listed.slice(0, FIRST_ISSUES);
   const propose = (entry: Issue) => {
     const composer = props.composerRef?.current;
     if (!composer) return;
@@ -362,22 +380,40 @@ function OpenIssues(props: {
   };
   return (
     <section aria-label="Open issues" className={SECTION_STACK}>
-      <h2 className={MODULE_HEADING}>
-        Open issues
-        {props.issues.length > 0 ? (
-          <span className="tabular-nums text-muted-foreground">{props.issues.length}</span>
-        ) : null}
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className={MODULE_HEADING}>
+          Open issues
+          {props.issues.length > 0 ? (
+            <span className="tabular-nums text-muted-foreground">{props.issues.length}</span>
+          ) : null}
+        </h2>
+        {props.aside.length === 0 ? null : (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-pressed={withAside}
+            title="Archived, dismissed, or of a part no longer in the project"
+            onClick={() => setWithAside((value) => !value)}
+          >
+            {withAside ? "Show open only" : `Show hidden (${props.aside.length})`}
+          </Button>
+        )}
+      </div>
       {props.issues.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          {props.checked
-            ? "Nothing open. Every check that has run passed."
-            : "No checks have run yet. Open a part and use Check to run one."}
+          {props.aside.length > 0
+            ? "Nothing open."
+            : props.checked
+              ? "Nothing open. Every check that has run passed."
+              : "No checks have run yet. Open a part and use Check to run one."}
         </p>
-      ) : (
+      ) : null}
+      {shown.length === 0 ? null : (
         <ul className="flex flex-col border-t border-border">
-          {shown.map((entry) => {
+          {shown.map((group) => {
+            const entry = group[0]!;
             const error = entry.issue.severity === "error";
+            const results = new Set(group.map(({ result }) => result.path)).size;
             return (
               <li
                 key={`${entry.root}\n${entry.result.path}\n${entry.issue.severity}\n${entry.issue.summary}`}
@@ -393,15 +429,19 @@ function OpenIssues(props: {
                     {error ? "Fails" : "Warning"}
                   </Badge>
                   <p className="min-w-0 flex-1 text-sm text-foreground">{entry.issue.summary}</p>
+                  {entry.aside === null ? null : (
+                    <Badge variant="outline">{ASIDE_LABELS[entry.aside]}</Badge>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {issuePart(entry)} · {entry.result.check}
+                  {results > 1 ? ` · in ${results} results, newest shown` : null}
                 </p>
                 {entry.issue.detail === null ? null : (
                   <p className="line-clamp-2 text-xs text-muted-foreground">{entry.issue.detail}</p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  {props.composerRef === null ? null : (
+                  {props.composerRef === null || entry.aside !== null ? null : (
                     <Button size="sm" variant="outline" onClick={() => propose(entry)}>
                       Propose a fix
                     </Button>
@@ -409,14 +449,19 @@ function OpenIssues(props: {
                   <Button size="sm" variant="ghost-muted" onClick={() => props.onShow(entry)}>
                     Show the result
                   </Button>
+                  {entry.aside === null || entry.aside === "dismissed" ? (
+                    <Button size="sm" variant="ghost-muted" onClick={() => props.onDismiss(group)}>
+                      {entry.aside === null ? "Dismiss" : "Restore"}
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             );
           })}
         </ul>
       )}
-      {props.issues.length > FIRST_ISSUES ? (
-        <ShowAll all={all} count={props.issues.length} onToggle={() => setAll((value) => !value)} />
+      {listed.length > FIRST_ISSUES ? (
+        <ShowAll all={all} count={listed.length} onToggle={() => setAll((value) => !value)} />
       ) : null}
     </section>
   );
@@ -518,13 +563,23 @@ export function ProjectOverview(props: {
     models: models.get(folder.root) ?? [],
   }));
 
-  const { byFolder, issues, checked, reading } = (() => {
+  const dismissIssues = useDismissIssues(props.environmentId);
+
+  const { byFolder, issues, aside, checked, reading } = (() => {
+    const sources = folders.map((folder) => ({
+      paths: folder.paths,
+      models: folderModelsKnown(props.environmentId, folder.root) ? folder.models : null,
+    }));
     const byFolder = folders.map((folder) => {
       const files = folderFiles(folder.paths ?? [], folder.models);
       const designs = overviewParts(files);
       const made = manufacturingFor(designs, files);
-      const claimed = claimStudies(designs, folder.results);
-      const results = currentResults(designs, claimed);
+      const all = claimStudies(designs, folder.results);
+      const archived = all.filter((result) => isArchivedPath(result.path));
+      const claimed = all.filter((result) => !isArchivedPath(result.path));
+      const current = currentResults(designs, claimed);
+      const gone = current.filter((result) => partGone(result.part, sources));
+      const results = current.filter((result) => !gone.includes(result));
       const parts = designs
         .map((file) => ({
           root: folder.root,
@@ -539,24 +594,37 @@ export function ProjectOverview(props: {
             STATUS_ORDER[worstStatus(a.results) ?? "none"] -
             STATUS_ORDER[worstStatus(b.results) ?? "none"],
         );
-      return { root: folder.root, parts, results };
+      return { ...folder, parts, results, archived, gone };
     });
-    const issues = byFolder
-      .flatMap((folder) =>
-        folder.results.flatMap((result) => {
-          const part = folder.parts.find((entry) => entry.results.includes(result))?.file ?? null;
+    const found = byFolder
+      .flatMap((folder) => {
+        const issuesOf = (result: CheckResult, reason: AsideReason | null): Issue[] => {
+          const part =
+            folder.parts.find((entry) => resultsFor(entry.file, [result]).length > 0)?.file ?? null;
           // A note about the run (a slow solve) is nothing open on the part: its result lists it.
           return result.issues
             .filter((issue) => issue.note !== true)
-            .map((issue) => ({ root: folder.root, result, issue, part }));
-        }),
-      )
+            .map((issue) => ({
+              root: folder.root,
+              result,
+              issue,
+              part,
+              aside: reason ?? (isDismissed(folder.dismissals, result, issue) ? "dismissed" : null),
+            }));
+        };
+        return [
+          ...folder.results.flatMap((result) => issuesOf(result, null)),
+          ...folder.archived.flatMap((result) => issuesOf(result, "archived")),
+          ...folder.gone.flatMap((result) => issuesOf(result, "gone")),
+        ];
+      })
       .toSorted((a, b) =>
         a.issue.severity === b.issue.severity ? 0 : a.issue.severity === "error" ? -1 : 1,
       );
     return {
       byFolder,
-      issues,
+      issues: sameIssues(found.filter((entry) => entry.aside === null)),
+      aside: sameIssues(found.filter((entry) => entry.aside !== null)),
       checked: folders.some((folder) => folder.results.length > 0),
       reading: folders.some((folder) => folder.paths === null),
     };
@@ -637,10 +705,14 @@ export function ProjectOverview(props: {
   const issuesPanel = (
     <OpenIssues
       issues={issues}
+      aside={aside}
       checked={checked}
       composerRef={props.composerRef}
       linkTo={props.linkTo}
       onShow={(entry) => props.onOpen(entry.root, entry.result.model)}
+      onDismiss={(group) =>
+        void dismissIssues(group[0]!.root, group, group[0]!.aside !== "dismissed")
+      }
       onShowChat={showChat}
     />
   );
@@ -783,7 +855,7 @@ export function ProjectOverview(props: {
             setup={props.heading.brief}
           />
           {/* What passed is in the heading's badges: the panel is for what is open. */}
-          {issues.length > 0 ? issuesPanel : null}
+          {issues.length + aside.length > 0 ? issuesPanel : null}
         </div>
       )}
       {lead === null ? (

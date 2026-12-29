@@ -1,4 +1,5 @@
 import {
+  STUDIO_DISMISSED_ISSUES_FILE,
   type StudioProject,
   type StudioProjectBrief,
   usualGeneralTolerance,
@@ -199,6 +200,29 @@ const SHOW_YOUR_WORK = [
   "- Call parts and documents by their names (the servo bracket, its drawing, the FEA report), not by file names. When you point to a file, write its path in code formatting (`parts/servo_bracket.step`): Studio shows it as the part it is, one click from opening it.",
 ].join("\n");
 
+/** The list the person sees on the Overview (`ProjectOverview.tsx`), and the file that dismisses from it. */
+const OPEN_ISSUES = [
+  "When the person says open issues, or just issues, they mean the Open issues list on Studio's Overview: what the checks run on this project's parts found (strength, manufacturing, a drawing check and so on). They do not mean GitHub or another issue tracker, whose tools you use only when they name it or link to it, nor the README's open questions.",
+  "",
+  "- To read them, open the checks' result files in every folder of the project: `studies/<name>/result.json`, and files ending `.fea.json` or `.drawing-check.json`. Each entry in `findings` with `severity` `error` or `warning` is an issue, except code `solver_note`. Leave out a result in an archive folder, one of a part no longer in the project, one written before its part last changed, and what is dismissed. Several results that say the same of one part are one issue.",
+  "- To clear one for good, change the part and run its check again into the same folder.",
+  `- To dismiss one, only when the person asks, add an entry for each result that holds it to \`dismissed\` in \`${STUDIO_DISMISSED_ISSUES_FILE}\`, in the project folder that holds the result, and keep the entries already there:`,
+  "",
+  "```json",
+  "{",
+  '  "dismissed": [',
+  "    {",
+  '      "result": "studies/tip-load/result.json",',
+  '      "issue": "<the finding\'s message, word for word>",',
+  '      "dismissedAt": "<the time now in UTC, from the clock, as 2026-01-31T09:30:00Z>"',
+  "    }",
+  "  ]",
+  "}",
+  "```",
+  "",
+  "  Leave `issue` out for a drawing check, to dismiss all it found. A later run that finds it again shows it again. To restore one, take its entry out. Never edit or delete a result to clear an issue. Say which issue you dismissed, that its check still fails and that a new run that finds it brings it back.",
+].join("\n");
+
 /** How an answer cites what it rests on; Studio reads the closing block (`splitSources`). */
 const SOURCES = [
   "When you answer a question about this project, mark each claim with the source it comes from: [1], [2], numbered in the order you first cite them. End the answer with a block that starts with a line reading exactly `Sources:`, one source a line:",
@@ -376,6 +400,7 @@ export function studioProjectContext(
     ...section("Talking to the person", TALKING_TO_THE_PERSON),
     ...section("Questions and recommendations", RECOMMEND),
     ...section("Show your work", SHOW_YOUR_WORK),
+    ...section("Open issues", OPEN_ISSUES),
     ...section("Sources", SOURCES),
     ...section("The README", THE_README),
     ...section("Starting a project", startingAProject(record)),
